@@ -25,7 +25,27 @@ export interface OrganizationUpdate {
   is_public?: boolean;
 }
 
+export interface OrganizationBySlug extends Pick<Organization, 'id' | 'name' | 'slug'> {
+  is_public: boolean;
+}
+
+export interface JoinOrganizationResponse {
+  organization_id: string;
+  membership_id: string;
+  role: OrganizationMemberRole;
+  already_member: boolean;
+}
+
 export const organizationsApi = {
+  getBySlug: (slug: string) =>
+    api.get<OrganizationBySlug>(`/api/v1/organizations/by-slug/${encodeURIComponent(slug)}`),
+
+  joinBySlug: (slug: string) =>
+    api.post<JoinOrganizationResponse>(
+      `/api/v1/organizations/by-slug/${encodeURIComponent(slug)}/join`,
+      {}
+    ),
+
   listPublic: () =>
     api.get<Pick<Organization, 'id' | 'name' | 'slug'>>('/api/v1/organizations/public'),
 

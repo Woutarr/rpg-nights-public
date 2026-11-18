@@ -11,15 +11,21 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { NightBookingButton } from '@/components/nights/NightBookingButton';
 import { RichTextContent } from '@/components/nights/RichTextContent';
+import { useOptionalOrg } from '@/contexts/OrgContext';
+import { scopedPath } from '@/lib/orgPaths';
 
 export default function NightTableDetailPage() {
   const params = useParams();
   const tableId = params.id as string;
   const t = useTranslations('NightTable');
+  const tn = useTranslations('Nights');
   const locale = useLocale();
   const { isAuthenticated, user } = useAuth();
   const { showSuccess, showError } = useToast();
   const router = useRouter();
+  const org = useOptionalOrg();
+  const orgSlug = org?.slug;
+  const scoped = (path: string) => scopedPath(orgSlug, path);
 
   const [table, setTable] = useState<NightTable | null>(null);
   const [userBooking, setUserBooking] = useState<NightBooking | null>(null);
@@ -81,7 +87,7 @@ export default function NightTableDetailPage() {
     return (
       <div className="max-w-2xl mx-auto space-y-4">
         <p className="text-red-600">{error ?? 'Not found'}</p>
-        <Link href="/nights">
+        <Link href={scoped('/nights')}>
           <Button variant="secondary">{t('backToNights')}</Button>
         </Link>
       </div>
@@ -101,12 +107,12 @@ export default function NightTableDetailPage() {
       return;
     }
     showSuccess(t('tableCancelled'));
-    router.push('/nights');
+    router.push(scoped('/nights'));
   };
 
   return (
     <div className="max-w-2xl mx-auto space-y-6">
-      <Link href="/nights" className="text-sm text-slate-600 dark:text-slate-400 hover:underline">
+      <Link href={scoped('/nights')} className="text-sm text-slate-600 dark:text-slate-400 hover:underline">
         ← {t('backToNights')}
       </Link>
 
@@ -115,7 +121,7 @@ export default function NightTableDetailPage() {
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{table.title}</h1>
           <div className="flex flex-wrap gap-2">
             {isHost && (table.status === 'DRAFT' || table.status === 'PUBLISHED') && (
-              <Link href={`/nights/tables/${table.id}/edit`}>
+              <Link href={scoped(`/nights/tables/${table.id}/edit`)}>
                 <Button variant="secondary" size="sm">
                   {t('editTable')}
                 </Button>
@@ -161,6 +167,11 @@ export default function NightTableDetailPage() {
           {table.language && <Badge>{table.language.toUpperCase()}</Badge>}
           {table.min_age != null && table.min_age > 0 && (
             <Badge>{t('minAge', { age: table.min_age })}</Badge>
+          )}
+          {table.min_players != null && table.min_players > 0 && (
+            <Badge variant="default">
+              {tn('minPlayers')}: {table.min_players}
+            </Badge>
           )}
           {table.max_players != null && (
             <Badge variant="default">

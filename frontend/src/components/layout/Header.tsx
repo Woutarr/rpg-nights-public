@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
+import { useOrgFromPath } from '@/hooks/useOrgFromPath';
 import { Button } from '@/components/ui';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
@@ -11,9 +12,14 @@ import { ThemeToggle } from './ThemeToggle';
 export function Header() {
   const t = useTranslations('Common');
   const { user, isAuthenticated, isOrgPlatformAdmin, logout } = useAuth();
+  const org = useOrgFromPath();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
+  const homeHref = org ? `/${org.slug}` : '/';
+  const nightsHref = org ? `/${org.slug}/nights` : '/nights';
+  const loginHref = org ? `/${org.slug}/auth/login` : '/auth/login';
+  const registerHref = org ? `/${org.slug}/auth/register` : '/auth/register';
 
   return (
     <header
@@ -26,16 +32,24 @@ export function Header() {
       <div className="container mx-auto px-4">
         <div className="flex items-center justify-between h-16">
           {/* Logo */}
-          <Link href="/" className="flex items-center space-x-2">
+          <Link href={homeHref} className="flex items-center space-x-2">
             <span className="text-xl font-bold text-ludis-primary">
               Structura Ludis
             </span>
+            {org && (
+              <span
+                className="text-sm font-medium hidden sm:inline"
+                style={{ color: 'var(--color-text-secondary)' }}
+              >
+                · {org.name}
+              </span>
+            )}
           </Link>
 
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center space-x-6">
             <Link
-              href="/nights"
+              href={nightsHref}
               className="transition-colors"
               style={{ color: 'var(--color-text-secondary)' }}
             >
@@ -87,12 +101,12 @@ export function Header() {
               </div>
             ) : (
               <div className="flex items-center space-x-2">
-                <Link href="/auth/login">
+                <Link href={loginHref}>
                   <Button variant="ghost" size="sm">
                     {t('login')}
                   </Button>
                 </Link>
-                <Link href="/auth/register">
+                <Link href={registerHref}>
                   <Button variant="primary" size="sm">
                     {t('register')}
                   </Button>
@@ -128,7 +142,7 @@ export function Header() {
           >
             <nav className="flex flex-col space-y-3">
               <Link
-                href="/nights"
+                href={nightsHref}
                 className="px-2 py-2 rounded-lg transition-colors"
                 style={{ color: 'var(--color-text-primary)' }}
                 onClick={closeMobileMenu}
@@ -183,12 +197,12 @@ export function Header() {
                 </>
               ) : (
                 <div className="flex flex-col space-y-2 px-2">
-                  <Link href="/auth/login" onClick={closeMobileMenu}>
+                  <Link href={loginHref} onClick={closeMobileMenu}>
                     <Button variant="ghost" size="sm" className="w-full">
                       {t('login')}
                     </Button>
                   </Link>
-                  <Link href="/auth/register" onClick={closeMobileMenu}>
+                  <Link href={registerHref} onClick={closeMobileMenu}>
                     <Button variant="primary" size="sm" className="w-full">
                       {t('register')}
                     </Button>

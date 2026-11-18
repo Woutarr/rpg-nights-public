@@ -6,6 +6,7 @@ import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
 import { organizationsApi, Organization, OrganizationCreate } from '@/lib/api/endpoints/organizations';
 import { Button, Card, Input, Badge, Modal } from '@/components/ui';
+import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { useToast } from '@/contexts/ToastContext';
 
 export default function AdminOrganizationsPage() {
@@ -95,6 +96,7 @@ export default function AdminOrganizationsPage() {
                   <p className="text-sm text-slate-500">{org.slug}</p>
                 </div>
                 <div className="flex items-center gap-2">
+                  <InviteLinkButton slug={org.slug} />
                   <Badge variant={org.is_public ? 'success' : 'default'}>
                     {org.is_public ? t('public') : t('private')}
                   </Badge>

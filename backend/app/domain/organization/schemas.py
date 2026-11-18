@@ -5,8 +5,9 @@ from datetime import datetime
 from typing import Optional, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
+from app.domain.organization.reserved_slugs import RESERVED_ORGANIZATION_SLUGS
 from app.domain.shared.entity import OrganizationMembershipRole
 
 
@@ -20,6 +21,13 @@ class OrganizationBase(BaseModel):
 class OrganizationCreate(OrganizationBase):
     """Schema for creating a new organization."""
     slug: str = Field(..., min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")
+
+    @field_validator("slug")
+    @classmethod
+    def slug_not_reserved(cls, value: str) -> str:
+        if value in RESERVED_ORGANIZATION_SLUGS:
+            raise ValueError(f"Slug '{value}' is reserved and cannot be used")
+        return value
 
 
 class OrganizationUpdate(BaseModel):
@@ -53,6 +61,24 @@ class OrganizationPublicRead(BaseModel):
     slug: str
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class OrganizationBySlugRead(BaseModel):
+    """Organisation resolved from invite / org URL slug."""
+    id: UUID
+    name: str
+    slug: str
+    is_public: bool
+
+    model_config = ConfigDict(from_attributes=True)
+
+
+class JoinOrganizationResponse(BaseModel):
+    """Result of joining an organisation via invite link."""
+    organization_id: UUID
+    membership_id: UUID
+    role: OrganizationMembershipRole
+    already_member: bool = False
 
 
 class OrganizationMemberCreate(BaseModel):

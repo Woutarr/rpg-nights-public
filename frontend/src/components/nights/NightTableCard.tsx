@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { Card, Badge, Button } from '@/components/ui';
 import type { NightTable } from '@/lib/api/endpoints/nights';
+import { scopedPath } from '@/lib/orgPaths';
 import { htmlToPlainExcerpt } from './richTextUtils';
 
 interface NightTableCardProps {
@@ -11,12 +12,14 @@ interface NightTableCardProps {
   locale?: string;
   currentUserId?: string | null;
   isAuthenticated?: boolean;
+  orgSlug?: string;
 }
 
 export function NightTableCard({
   table,
   currentUserId,
   isAuthenticated,
+  orgSlug,
 }: NightTableCardProps) {
   const t = useTranslations('Nights');
   const tTable = useTranslations('NightTable');
@@ -33,7 +36,7 @@ export function NightTableCard({
         <div className="flex items-start justify-between gap-2">
           <div className="flex-1 min-w-0">
             <Link
-              href={`/nights/tables/${table.id}`}
+              href={scopedPath(orgSlug, `/nights/tables/${table.id}`)}
               className="font-semibold text-slate-900 dark:text-white line-clamp-2 hover:underline"
             >
               {table.title}
@@ -70,7 +73,16 @@ export function NightTableCard({
         )}
 
         <p className="text-sm text-slate-600 dark:text-slate-400">
-          {t('seats', { confirmed: table.confirmed_count, max: table.max_players })}
+          {table.min_players != null && table.min_players > 0
+            ? t('seatsRange', {
+                min: table.min_players,
+                confirmed: table.confirmed_count,
+                max: table.max_players ?? 0,
+              })
+            : t('seats', {
+                confirmed: table.confirmed_count,
+                max: table.max_players ?? 0,
+              })}
           {table.waitlist_count > 0 && ` · ${table.waitlist_count} waitlist`}
         </p>
 
@@ -101,7 +113,7 @@ export function NightTableCard({
           {table.min_age != null && table.min_age > 0 && (
             <Badge size="sm">{tTable('minAge', { age: table.min_age })}</Badge>
           )}
-          <Link href={`/nights/tables/${table.id}`} className="ml-auto">
+          <Link href={scopedPath(orgSlug, `/nights/tables/${table.id}`)} className="ml-auto">
             <Button variant="ghost" size="sm">
               {tTable('viewTable')}
             </Button>

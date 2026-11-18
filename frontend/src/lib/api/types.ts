@@ -69,6 +69,7 @@ export interface RegisterRequest {
   email: string;
   password: string;
   full_name?: string;
+  organization_slug: string;
   accept_privacy_policy: boolean;
 }
 

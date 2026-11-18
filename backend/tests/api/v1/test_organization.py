@@ -200,3 +200,91 @@ class TestDeleteOrganization:
         response = await admin_client.delete(f"/api/v1/organizations/{fake_id}")
 
         assert response.status_code == 404
+
+
+class TestOrganizationBySlug:
+    """Tests for GET /api/v1/organizations/by-slug/{slug}"""
+
+    async def test_get_by_slug_public(self, admin_client: AsyncClient):
+        payload = {"name": "Slug Org", "slug": "slug-org"}
+        create = await admin_client.post("/api/v1/organizations/", json=payload)
+        assert create.status_code == 201
+
+        response = await admin_client.get("/api/v1/organizations/by-slug/slug-org")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["slug"] == "slug-org"
+        assert data["name"] == "Slug Org"
+        assert "is_public" in data
+
+    async def test_get_by_slug_private(self, admin_client: AsyncClient):
+        payload = {"name": "Private Slug", "slug": "private-slug-org"}
+        create = await admin_client.post("/api/v1/organizations/", json=payload)
+        org_id = create.json()["id"]
+        await admin_client.patch(
+            f"/api/v1/organizations/{org_id}/public",
+            json={"is_public": False},
+        )
+
+        response = await admin_client.get(
+            "/api/v1/organizations/by-slug/private-slug-org"
+        )
+        assert response.status_code == 200
+        assert response.json()["is_public"] is False
+
+    async def test_get_by_slug_not_found(self, client: AsyncClient):
+        response = await client.get("/api/v1/organizations/by-slug/does-not-exist")
+        assert response.status_code == 404
+
+
+class TestJoinOrganizationBySlug:
+    """Tests for POST /api/v1/organizations/by-slug/{slug}/join"""
+
+    async def test_join_creates_membership(
+        self, client: AsyncClient, db_session, admin_client: AsyncClient
+    ):
+        from app.domain.user.entity import User
+        from app.core.security import get_password_hash
+        from app.domain.shared.entity import GlobalRole
+        from uuid import uuid4
+
+        payload = {"name": "Join Org", "slug": "join-org"}
+        await admin_client.post("/api/v1/organizations/", json=payload)
+
+        user = User(
+            id=uuid4(),
+            email="joiner@example.com",
+            hashed_password=get_password_hash("password123"),
+            global_role=GlobalRole.USER,
+            is_active=True,
+        )
+        db_session.add(user)
+        await db_session.commit()
+
+        from app.core.security import create_access_token
+
+        token = create_access_token(subject=str(user.id))
+        response = await client.post(
+            "/api/v1/organizations/by-slug/join-org/join",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["role"] == "MEMBER"
+        assert data["already_member"] is False
+
+        again = await client.post(
+            "/api/v1/organizations/by-slug/join-org/join",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert again.status_code == 200
+        assert again.json()["already_member"] is True
+
+
+class TestReservedOrganizationSlugs:
+    """Reserved slugs cannot be used when creating organisations."""
+
+    async def test_create_reserved_slug_rejected(self, admin_client: AsyncClient):
+        payload = {"name": "Bad", "slug": "admin"}
+        response = await admin_client.post("/api/v1/organizations/", json=payload)
+        assert response.status_code == 422

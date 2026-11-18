@@ -7,6 +7,8 @@ import { Link, useRouter } from '@/i18n/routing';
 import { Button, Card } from '@/components/ui';
 import { nightsApi } from '@/lib/api';
 import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalOrg } from '@/contexts/OrgContext';
+import { scopedPath } from '@/lib/orgPaths';
 import {
   NightTableFormFields,
   NightTableFormValues,
@@ -20,6 +22,8 @@ export default function EditNightTablePage() {
   const tc = useTranslations('Common');
   const router = useRouter();
   const { isAuthenticated, user, isLoading: authLoading } = useAuth();
+  const orgSlug = useOptionalOrg()?.slug;
+  const scoped = (path: string) => scopedPath(orgSlug, path);
   const [form, setForm] = useState<NightTableFormValues | null>(null);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
@@ -35,7 +39,7 @@ export default function EditNightTablePage() {
     }
     const table = res.data;
     if (!user || table.created_by_user_id !== user.id) {
-      router.replace(`/nights/tables/${tableId}`);
+      router.replace(scoped(`/nights/tables/${tableId}`));
       return;
     }
     setStatus(table.status);
@@ -44,6 +48,8 @@ export default function EditNightTablePage() {
       gameSystemName: table.game_system_name ?? '',
       language: (table.language as 'nl' | 'en') ?? 'nl',
       maxPlayers: table.max_players ?? 5,
+      useMinPlayers: table.min_players != null && table.min_players > 0,
+      minPlayers: table.min_players ?? '',
       useAgeLimit: table.min_age != null && table.min_age > 0,
       minAge: table.min_age ?? '',
       description: table.description ?? '',
@@ -54,7 +60,7 @@ export default function EditNightTablePage() {
   useEffect(() => {
     if (authLoading) return;
     if (!isAuthenticated) {
-      router.push('/auth/login');
+      router.push(orgSlug ? `/${orgSlug}/auth/login` : '/auth/login');
       return;
     }
     load();
@@ -66,6 +72,8 @@ export default function EditNightTablePage() {
     description: form!.description || undefined,
     language: form!.language,
     max_players: form!.maxPlayers,
+    min_players:
+      form!.useMinPlayers && form!.minPlayers !== '' ? form!.minPlayers : null,
     min_age: form!.useAgeLimit && form!.minAge !== '' ? form!.minAge : null,
   });
 
@@ -81,12 +89,16 @@ export default function EditNightTablePage() {
       setError(res.error.message);
       return;
     }
-    router.push(`/nights/tables/${tableId}`);
+    router.push(scoped(`/nights/tables/${tableId}`));
   };
 
   const publish = async () => {
     if (!form) return;
     setError('');
+    if (!form.maxPlayers || form.maxPlayers < 1) {
+      setError(tn('maxPlayersRequired'));
+      return;
+    }
     const updateRes = await nightsApi.updateTable(tableId, patchPayload());
     if (updateRes.error) {
       setError(updateRes.error.message);
@@ -97,7 +109,7 @@ export default function EditNightTablePage() {
       setError(pubRes.error.message);
       return;
     }
-    router.push('/nights');
+    router.push(scoped('/nights'));
   };
 
   if (loading || !form) {
@@ -107,7 +119,7 @@ export default function EditNightTablePage() {
   return (
     <div className="max-w-xl mx-auto space-y-4">
       <Link
-        href={`/nights/tables/${tableId}`}
+        href={scoped(`/nights/tables/${tableId}`)}
         className="text-sm text-slate-600 dark:text-slate-400 hover:underline"
       >
         ← {t('title')}
@@ -123,7 +135,10 @@ export default function EditNightTablePage() {
               {tn('publishTable')}
             </Button>
           )}
-          <Button variant="secondary" onClick={() => router.push(`/nights/tables/${tableId}`)}>
+          <Button
+            variant="secondary"
+            onClick={() => router.push(scoped(`/nights/tables/${tableId}`))}
+          >
             {tc('cancel')}
           </Button>
         </div>

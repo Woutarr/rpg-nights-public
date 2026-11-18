@@ -36,15 +36,15 @@ Global role changes (`PATCH /api/v1/admin/users/{id}/role`) accept only **USER**
 | Area | Guest | USER | Org ADMIN / GM | SUPER_ADMIN |
 |------|-------|------|----------------|-------------|
 | Club nights | Yes | Yes | Yes | Yes |
-| My agenda | No | Yes | Yes | Yes |
+| Settings | No | Yes | Yes | Yes |
 | Admin | No | No | Org **ADMIN** only | Yes |
 
 ### Admin panel navigation
 
 `frontend/src/app/[locale]/admin/layout.tsx`:
 
-- **Org ADMIN + SUPER_ADMIN:** dashboard, sessions, exhibitions, venues, night series, game systems, members.
-- **SUPER_ADMIN only:** users, organizations, event requests.
+- **Org ADMIN + SUPER_ADMIN:** dashboard, night sessions, members, venues, night series, game systems.
+- **SUPER_ADMIN only:** users, organisations.
 
 Non-admins are redirected away from `/admin`. Org admin scope uses `GET /api/v1/users/me/organization-memberships` in the auth context.
 
@@ -52,24 +52,23 @@ Non-admins are redirected away from `/admin`. Org admin scope uses `GET /api/v1/
 
 ## Guest (not logged in)
 
-**See:** Home, club nights (public organisers, open occurrences, published tables), exhibition list, published night table details (no host/player roster).
+**See:** Home, club nights (public organisers, open occurrences, published tables), published night table details (limited roster).
 
-**Do:** Register, login, browse.
+**Do:** Register (via organisation invite link or global register with organisation choice), login, browse.
 
-**Cannot:** Book night seats, propose tables, access admin or my-agenda.
+**Org URLs:** Each organisation has routes under `/{locale}/{org-slug}/` (landing, login, register, club nights). Registering through `/{locale}/{org-slug}/auth/register` creates a **MEMBER** membership for that org automatically.
+
+**Cannot:** Book night seats, propose tables, or access admin.
 
 ---
 
 ## USER (default global role)
 
-**See:** Everything guest sees, plus my agenda, my events (when exhibition roles are assigned), my event requests; on published night tables when logged in: GM and player lists.
+**See:** Everything a guest sees; on published night tables when logged in: GM and player lists (per visibility rules).
 
 **Do:**
 
-- Book, cancel, or waitlist on published club night tables.
-- Book exhibition sessions (validated sessions).
-- Propose exhibition sessions: draft, then submit for moderation.
-- Submit event requests (verified email required).
+- Book, cancel, or waitlist on published club night tables (verified email required).
 - Account settings.
 
 With org **GM** or **ADMIN** membership: suggest and host club night tables for those orgs.
@@ -85,12 +84,12 @@ With org **GM** or **ADMIN** membership: suggest and host club night tables for 
 **Do:**
 
 - Org GM hosting capabilities.
-- Cancel night tables in org; close tables (payments, store credits).
+- Cancel night tables in org; close tables (payments, store credits) where implemented.
 - CRUD venues, rooms, physical tables, night series.
-- Manage org members (GM/MEMBER; not org ADMIN assignment—that is **SUPER_ADMIN**).
+- Manage org members (**GM** / **MEMBER**; not org **ADMIN** assignment—that is **SUPER_ADMIN**).
 
 ---
 
 ## SUPER_ADMIN
 
-Full platform access: all orgs, user global roles (**USER** / **SUPER_ADMIN**), organisation memberships, event request moderation, and unrestricted night/exhibition operations where implemented.
+Full platform access: all orgs, user global roles (**USER** / **SUPER_ADMIN**), organisation memberships, and unrestricted night operations where implemented.

@@ -8,12 +8,14 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_user_optional
+from app.api.deps import get_current_active_user, get_current_user_optional
 from app.api.deps.permissions import assert_same_organization, require_super_admin
 from app.api.v1.endpoint.admin import require_admin
 from app.core.database import get_db
 from app.domain.organization import Organization
 from app.domain.organization.schemas import (
+    JoinOrganizationResponse,
+    OrganizationBySlugRead,
     OrganizationCreate,
     OrganizationMemberCreate,
     OrganizationMemberRead,
@@ -25,6 +27,7 @@ from app.domain.organization.schemas import (
 )
 from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.domain.user.entity import User
+from app.services.organization import OrganizationService
 from app.services.organization_membership import OrganizationMembershipService
 
 router = APIRouter()
@@ -46,6 +49,50 @@ async def list_public_organizations(
     )
     result = await db.execute(query)
     return result.scalars().all()
+
+
+@router.get("/by-slug/{slug}", response_model=OrganizationBySlugRead)
+async def get_organization_by_slug(
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+):
+    """Resolve an organisation for org-scoped URLs and invite links."""
+    organization = await OrganizationService(db).get_by_slug(slug)
+    if organization is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+    return organization
+
+
+@router.post(
+    "/by-slug/{slug}/join",
+    response_model=JoinOrganizationResponse,
+)
+async def join_organization_by_slug(
+    slug: str,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    """Join an organisation via invite link (idempotent)."""
+    organization = await OrganizationService(db).get_by_slug(slug)
+    if organization is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+    service = OrganizationMembershipService(db)
+    membership, already_member = await service.join_as_member(
+        current_user.id, organization.id
+    )
+    await db.commit()
+    return JoinOrganizationResponse(
+        organization_id=organization.id,
+        membership_id=membership.id,
+        role=OrganizationMembershipRole(membership.role),
+        already_member=already_member,
+    )
 
 
 @router.get("/", response_model=list[OrganizationRead])

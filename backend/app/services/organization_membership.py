@@ -126,6 +126,27 @@ class OrganizationMembershipService:
         )
         return list(result.all())
 
+    async def join_as_member(
+        self, user_id: UUID, organization_id: UUID
+    ) -> tuple[OrganizationMembership, bool]:
+        """
+        Add MEMBER membership without committing.
+
+        Returns (membership, already_member).
+        """
+        existing = await self.get_membership(user_id, organization_id)
+        if existing:
+            return existing, True
+        membership = OrganizationMembership(
+            user_id=user_id,
+            organization_id=organization_id,
+            role=OrganizationMembershipRole.MEMBER.value,
+        )
+        self.db.add(membership)
+        await self.db.flush()
+        await self.db.refresh(membership)
+        return membership, False
+
     async def add_member(
         self,
         organization_id: UUID,

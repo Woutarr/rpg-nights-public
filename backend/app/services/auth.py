@@ -15,6 +15,8 @@ from app.core.security import verify_password, get_password_hash, create_access_
 from app.domain.user.entity import User
 from app.domain.auth.schemas import LoginRequest, RegisterRequest, Token
 from app.domain.shared.entity import GlobalRole
+from app.services.organization import OrganizationService
+from app.services.organization_membership import OrganizationMembershipService
 
 
 class PrivacyPolicyNotAcceptedError(Exception):
@@ -24,6 +26,11 @@ class PrivacyPolicyNotAcceptedError(Exception):
 
 class AccountDeactivatedError(Exception):
     """Raised when user tries to login but account is deactivated."""
+    pass
+
+
+class OrganizationNotFoundForRegistrationError(Exception):
+    """Raised when register references an unknown organisation slug."""
     pass
 
 
@@ -106,6 +113,10 @@ class AuthService:
         if result.scalar_one_or_none():
             return None
 
+        org = await OrganizationService(self.db).get_by_slug(data.organization_slug)
+        if org is None:
+            raise OrganizationNotFoundForRegistrationError()
+
         user = User(
             id=uuid4(),
             email=data.email,
@@ -120,6 +131,9 @@ class AuthService:
         self.db.add(user)
         await self.db.flush()
         await self.db.refresh(user)
+
+        mem_svc = OrganizationMembershipService(self.db)
+        await mem_svc.join_as_member(user.id, org.id)
 
         return user
 

@@ -13,12 +13,16 @@ import {
 } from '@/components/nights/NightTableFormFields';
 import { formatDate, formatTime } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
+import { useOptionalOrg } from '@/contexts/OrgContext';
+import { scopedPath } from '@/lib/orgPaths';
 
 const emptyForm: NightTableFormValues = {
   title: '',
   gameSystemName: '',
   language: 'nl',
   maxPlayers: 5,
+  useMinPlayers: false,
+  minPlayers: '',
   useAgeLimit: false,
   minAge: '',
   description: '',
@@ -30,8 +34,13 @@ export default function SuggestNightTablePage() {
   const locale = useLocale();
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
+  const org = useOptionalOrg();
+  const orgSlug = org?.slug;
+  const fixedOrganizationId = org?.id;
+  const scoped = (path: string) => scopedPath(orgSlug, path);
   const searchParams = useSearchParams();
-  const initialOrgId = searchParams.get('organizationId') ?? '';
+  const initialOrgId =
+    fixedOrganizationId ?? searchParams.get('organizationId') ?? '';
   const initialOccId = searchParams.get('occurrenceId') ?? '';
   const [hostOrgs, setHostOrgs] = useState<{ id: string; name: string }[]>([]);
   const [organizationId, setOrganizationId] = useState(initialOrgId);
@@ -46,22 +55,26 @@ export default function SuggestNightTablePage() {
   useEffect(() => {
     if (authLoading) return;
     if (!isAuthenticated) {
-      router.push('/auth/login');
+      router.push(orgSlug ? `/${orgSlug}/auth/login` : '/auth/login');
       return;
     }
     nightsApi.listHostOrganizers().then((res) => {
-      if (res.data?.length) {
-        setHostOrgs(res.data);
+      const data = res.data ?? [];
+      const allowed = fixedOrganizationId
+        ? data.filter((o) => o.id === fixedOrganizationId)
+        : data;
+      if (allowed.length) {
+        setHostOrgs(allowed);
         const pick =
-          initialOrgId && res.data.some((o) => o.id === initialOrgId)
+          initialOrgId && allowed.some((o) => o.id === initialOrgId)
             ? initialOrgId
-            : res.data[0].id;
+            : allowed[0].id;
         setOrganizationId(pick);
       } else {
-        router.replace('/nights');
+        router.replace(scoped('/nights'));
       }
     });
-  }, [authLoading, isAuthenticated, user, router, initialOrgId]);
+  }, [authLoading, isAuthenticated, user, router, initialOrgId, orgSlug, fixedOrganizationId]);
 
   useEffect(() => {
   if (!organizationId) return;
@@ -96,6 +109,8 @@ export default function SuggestNightTablePage() {
     description: form.description || undefined,
     language: form.language,
     max_players: form.maxPlayers,
+    min_players:
+      form.useMinPlayers && form.minPlayers !== '' ? form.minPlayers : undefined,
     min_age: form.useAgeLimit && form.minAge !== '' ? form.minAge : undefined,
   });
 
@@ -112,7 +127,7 @@ export default function SuggestNightTablePage() {
       setError(res.error.message || 'Error');
       return;
     }
-    router.push(`/nights/tables/${res.data!.id}/edit`);
+    router.push(scoped(`/nights/tables/${res.data!.id}/edit`));
   };
 
   const publish = async () => {
@@ -125,6 +140,18 @@ export default function SuggestNightTablePage() {
       setError(t('publishRequired'));
       return;
     }
+    if (!form.maxPlayers || form.maxPlayers < 1) {
+      setError(t('maxPlayersRequired'));
+      return;
+    }
+    if (
+      form.useMinPlayers &&
+      form.minPlayers !== '' &&
+      form.minPlayers > form.maxPlayers
+    ) {
+      setError(t('minPlayersExceedsMax'));
+      return;
+    }
     setSubmitting(true);
     const res = await nightsApi.createTable(buildPayload(true));
     setSubmitting(false);
@@ -132,7 +159,7 @@ export default function SuggestNightTablePage() {
       setError(res.error.message || 'Error');
       return;
     }
-    router.push('/nights');
+    router.push(scoped('/nights'));
   };
 
   const occurrenceOptions = occurrences.map((o) => ({
@@ -145,7 +172,7 @@ export default function SuggestNightTablePage() {
       <Card className="p-6 space-y-4">
         <h1 className="text-xl font-bold text-slate-900 dark:text-white">{t('suggestTable')}</h1>
 
-        {hostOrgs.length > 1 && (
+        {hostOrgs.length > 1 && !fixedOrganizationId && (
           <Select
             label={t('selectOrganizer')}
             value={organizationId}
@@ -189,7 +216,7 @@ export default function SuggestNightTablePage() {
           <Button onClick={publish} disabled={submitting}>
             {t('publishTable')}
           </Button>
-          <Button variant="secondary" onClick={() => router.push('/nights')}>
+          <Button variant="secondary" onClick={() => router.push(scoped('/nights'))}>
             {tc('cancel')}
           </Button>
         </div>

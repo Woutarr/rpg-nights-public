@@ -1,10 +1,12 @@
 import { htmlToPlainExcerpt, RichTextContent } from '../RichTextContent';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 
 describe('RichTextContent', () => {
-  it('strips scripts from rendered output', () => {
+  it('strips scripts from rendered output', async () => {
     render(<RichTextContent html='<p>Hello</p><script>alert(1)</script>' />);
-    expect(screen.getByText('Hello')).toBeInTheDocument();
+    await waitFor(() => {
+      expect(screen.getByText('Hello')).toBeInTheDocument();
+    });
     expect(document.querySelector('script')).toBeNull();
   });
 
