@@ -788,7 +788,6 @@
     },
     "globalRoles": {
       "SUPER_ADMIN": "Super Admin",
-      "ADMIN": "Administrateur",
       "USER": "Utilisateur"
     },
     "exhibitionStatuses": {
@@ -997,5 +996,25 @@
     "cancelling": "Annulation...",
     "confirmCancel": "Êtes-vous sûr de vouloir annuler cette demande ?",
     "showArchived": "Afficher les demandes archivées ({count})"
+  },
+  "Nights": {
+    "venuePath": "Lieu",
+    "organization": "Organisation",
+    "venue": "Lieu",
+    "address": "Adresse",
+    "room": "Salle",
+    "table": "Table",
+    "addVenue": "Ajouter un lieu",
+    "addRoom": "Ajouter une salle",
+    "addTable": "Ajouter une table",
+    "createSeries": "Créer une série",
+    "proposalCloseHours": "Clôture des propositions (heures avant le début)",
+    "frequency": "Fréquence",
+    "frequencyWeekly": "Hebdomadaire",
+    "frequencyMonthly": "Mensuel",
+    "frequencyOnce": "Ponctuel",
+    "occursOn": "Date",
+    "weekday": "Jour de la semaine",
+    "dayOfMonth": "Jour du mois"
   }
 }

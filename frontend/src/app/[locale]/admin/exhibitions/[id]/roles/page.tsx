@@ -13,7 +13,7 @@ import {
   Zone,
   UserSearchResult,
 } from '@/lib/api';
-import { Card, Button, Select, Input, ConfirmDialog, Badge } from '@/components/ui';
+import { Card, Button, Select, Input, ConfirmDialog, Badge, Modal } from '@/components/ui';
 import { useToast } from '@/contexts/ToastContext';
 
 export default function ExhibitionRolesPage() {
@@ -278,18 +278,11 @@ export default function ExhibitionRolesPage() {
             {t('title', { exhibition: exhibition?.title })}
           </h2>
         </div>
-        {!showAddForm && (
-          <Button onClick={() => setShowAddForm(true)}>{t('addRole')}</Button>
-        )}
+        <Button onClick={() => setShowAddForm(true)}>{t('addRole')}</Button>
       </div>
 
-      {/* Add role form */}
-      {showAddForm && (
-        <Card>
-          <Card.Header>
-            <Card.Title>{t('assignRole')}</Card.Title>
-          </Card.Header>
-          <Card.Content className="space-y-4">
+      <Modal isOpen={showAddForm} onClose={resetForm} title={t('assignRole')}>
+        <div className="space-y-4">
             {/* User search */}
             <div ref={searchRef} className="relative">
               <label
@@ -311,7 +304,7 @@ export default function ExhibitionRolesPage() {
               {/* Search results dropdown */}
               {showSearchResults && (searchResults.length > 0 || isSearching) && (
                 <div
-                  className="absolute z-10 w-full mt-1 rounded-md shadow-lg max-h-60 overflow-auto"
+                  className="absolute z-[60] w-full mt-1 rounded-md shadow-lg max-h-60 overflow-auto"
                   style={{ backgroundColor: 'var(--color-bg-primary)', border: '1px solid var(--color-border)' }}
                 >
                   {isSearching ? (
@@ -404,17 +397,16 @@ export default function ExhibitionRolesPage() {
             )}
 
             {/* Actions */}
-            <div className="flex gap-2 pt-2">
-              <Button onClick={handleAddRole} disabled={isSubmitting || !selectedUser}>
-                {isSubmitting ? tCommon('saving') : t('assign')}
-              </Button>
-              <Button variant="ghost" onClick={resetForm}>
-                {tCommon('cancel')}
-              </Button>
-            </div>
-          </Card.Content>
-        </Card>
-      )}
+          <div className="flex gap-2 pt-2 justify-end">
+            <Button variant="ghost" onClick={resetForm}>
+              {tCommon('cancel')}
+            </Button>
+            <Button onClick={handleAddRole} disabled={isSubmitting || !selectedUser}>
+              {isSubmitting ? tCommon('saving') : t('assign')}
+            </Button>
+          </div>
+        </div>
+      </Modal>
 
       {/* Current roles list */}
       <Card>

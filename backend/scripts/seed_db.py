@@ -24,10 +24,12 @@ Usage:
 
 Test accounts (password: password123):
     Super Admin:  admin@structura-ludis.dev
-    Organizer:    orga@octogones.org
-    Partner:      contact@les12singes.com, contact@arkhane.com
+    Organizer:    orga@leidenrpg.nl
+    Partner:      partner@spellentafel.nl, partner@tafeltop.nl
     GMs:          gm1@example.com, gm2@example.com, gm3@example.com
     Players:      player1@example.com ... player12@example.com
+
+Includes a sample exhibition (Leiden) and club night venues / series for Leiden RPG Nights.
 """
 import asyncio
 import json
@@ -67,14 +69,37 @@ from app.domain.shared.entity import (
     SessionStatus,
     ParticipantRole,
     BookingStatus,
+    NightSeriesFrequency,
+    NightOccurrenceStatus,
+    OrganizationMembershipRole,
 )
 from app.domain.exhibition.entity import SafetyTool as SafetyToolEntity
+from app.domain.night.entity import (
+    GameSystem,
+    GameSystemAlias,
+    NightBooking,
+    NightOccurrence,
+    NightSeries,
+    NightTable,
+    Room,
+    RoomTable,
+    Venue,
+)
 
 
 async def clear_data(session):
     """Clear all seeded data for fresh start."""
     print("Clearing existing data...")
     # Delete in reverse order of dependencies
+    await session.execute(delete(NightBooking))
+    await session.execute(delete(NightTable))
+    await session.execute(delete(NightOccurrence))
+    await session.execute(delete(NightSeries))
+    await session.execute(delete(GameSystemAlias))
+    await session.execute(delete(GameSystem))
+    await session.execute(delete(RoomTable))
+    await session.execute(delete(Room))
+    await session.execute(delete(Venue))
     await session.execute(delete(Booking))
     await session.execute(delete(GameSession))
     await session.execute(delete(SafetyToolEntity))
@@ -93,20 +118,108 @@ async def clear_data(session):
     await session.commit()
 
 
+async def _admin_user(session):
+    result = await session.execute(
+        select(User).filter_by(email="admin@structura-ludis.dev")
+    )
+    return result.scalar_one_or_none()
+
+
+async def _has_partial_seed(session) -> bool:
+    """True when fixture rows exist but the seed did not finish (e.g. failed mid-run)."""
+    admin = await _admin_user(session)
+    if admin:
+        return False
+    cat = await session.execute(select(GameCategory.id).limit(1))
+    return cat.scalar_one_or_none() is not None
+
+
+async def seed_club_nights(session, organization_id, tz_name: str = "Europe/Amsterdam"):
+    """Venues, tables, and a weekly night series for the main organisation."""
+    from datetime import time
+    from zoneinfo import ZoneInfo
+
+    from app.services.night.recurrence import occurrence_bounds_for_date
+
+    venue = Venue(
+        id=uuid4(),
+        organization_id=organization_id,
+        name="Grotius Centre",
+        address="Steenschuur 25, 2311 ES Leiden",
+    )
+    room_main = Room(id=uuid4(), venue_id=venue.id, name="Main hall")
+    venue.rooms = [room_main]
+    tables = [
+        RoomTable(id=uuid4(), room_id=room_main.id, label=f"T{i}")
+        for i in range(1, 5)
+    ]
+    room_main.tables = tables
+    session.add(venue)
+
+    series = NightSeries(
+        id=uuid4(),
+        organization_id=organization_id,
+        name="Wednesday RPG Night",
+        timezone=tz_name,
+        local_start_time=time(19, 0),
+        local_end_time=time(23, 0),
+        frequency=NightSeriesFrequency.WEEKLY.value,
+        weekday=2,
+        open_weeks=8,
+        proposal_close_hours_before=24,
+    )
+    session.add(series)
+    await session.flush()
+
+    tz = ZoneInfo(tz_name)
+    today = datetime.now(tz=tz).date()
+    days_ahead = (2 - today.weekday()) % 7
+    if days_ahead == 0:
+        days_ahead = 7
+    next_wed = today + timedelta(days=days_ahead)
+    starts_at, ends_at = occurrence_bounds_for_date(
+        tz_name, next_wed, series.local_start_time, series.local_end_time
+    )
+    session.add(
+        NightOccurrence(
+            id=uuid4(),
+            series_id=series.id,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            status=NightOccurrenceStatus.SCHEDULED.value,
+        )
+    )
+
+    session.add(
+        GameSystem(
+            id=uuid4(),
+            name="Dungeons & Dragons 5e",
+            normalized_name="dungeons and dragons 5e",
+        )
+    )
+    session.add(
+        GameSystem(
+            id=uuid4(),
+            name="Call of Cthulhu",
+            normalized_name="call of cthulhu",
+        )
+    )
+
+
 async def seed(force: bool = False):
     """Main seed function."""
     async with AsyncSessionLocal() as session:
-        # Check if already seeded
-        result = await session.execute(
-            select(User).filter_by(email="admin@structura-ludis.dev")
-        )
-        existing = result.scalar_one_or_none()
+        existing = await _admin_user(session)
 
         if existing and not force:
             print("Database already seeded. Use --force to reseed.")
             return
 
-        if existing and force:
+        if force or await _has_partial_seed(session):
+            if await _has_partial_seed(session):
+                print("Partial seed detected; clearing incomplete data...")
+            elif force:
+                print("Force reseed: clearing existing data...")
             await clear_data(session)
 
         print("Seeding database...")
@@ -123,7 +236,7 @@ async def seed(force: bool = False):
             hashed_password=password_hash,
             full_name="Admin Structura",
             global_role=GlobalRole.SUPER_ADMIN,
-            locale="fr",
+            locale="en",
             birth_date=date(1985, 3, 15),
             privacy_accepted_at=datetime.now(timezone.utc),
             email_verified=True,
@@ -132,11 +245,11 @@ async def seed(force: bool = False):
         # Main Organizer (will be assigned ORGANIZER role for the exhibition)
         organizer = User(
             id=uuid4(),
-            email="orga@octogones.org",
+            email="orga@leidenrpg.nl",
             hashed_password=password_hash,
-            full_name="Marie Dupont",
+            full_name="Sanne de Vries",
             global_role=GlobalRole.USER,
-            locale="fr",
+            locale="nl",
             birth_date=date(1988, 7, 22),
             privacy_accepted_at=datetime.now(timezone.utc),
             email_verified=True,
@@ -145,11 +258,11 @@ async def seed(force: bool = False):
         # Partner staff (will be assigned PARTNER role for specific zones)
         partner_12singes = User(
             id=uuid4(),
-            email="contact@les12singes.com",
+            email="partner@spellentafel.nl",
             hashed_password=password_hash,
-            full_name="Laurent Bernasconi",
+            full_name="Pieter Jansen",
             global_role=GlobalRole.USER,
-            locale="fr",
+            locale="nl",
             birth_date=date(1975, 11, 8),
             privacy_accepted_at=datetime.now(timezone.utc),
             email_verified=True,
@@ -157,11 +270,11 @@ async def seed(force: bool = False):
 
         partner_arkhane = User(
             id=uuid4(),
-            email="contact@arkhane.com",
+            email="partner@tafeltop.nl",
             hashed_password=password_hash,
-            full_name="Julien Collas",
+            full_name="Emma Bakker",
             global_role=GlobalRole.USER,
-            locale="fr",
+            locale="nl",
             birth_date=date(1979, 4, 30),
             privacy_accepted_at=datetime.now(timezone.utc),
             email_verified=True,
@@ -172,9 +285,9 @@ async def seed(force: bool = False):
             id=uuid4(),
             email="gm1@example.com",
             hashed_password=password_hash,
-            full_name="Jean-Pierre Martin",
+            full_name="Tom van Dijk",
             global_role=GlobalRole.USER,
-            locale="fr",
+            locale="nl",
             birth_date=date(1982, 9, 12),
             privacy_accepted_at=datetime.now(timezone.utc),
             email_verified=True,
@@ -184,9 +297,9 @@ async def seed(force: bool = False):
             id=uuid4(),
             email="gm2@example.com",
             hashed_password=password_hash,
-            full_name="Sophie Leclerc",
+            full_name="Lisa Vermeer",
             global_role=GlobalRole.USER,
-            locale="fr",
+            locale="nl",
             birth_date=date(1990, 1, 25),
             privacy_accepted_at=datetime.now(timezone.utc),
             email_verified=True,
@@ -196,9 +309,9 @@ async def seed(force: bool = False):
             id=uuid4(),
             email="gm3@example.com",
             hashed_password=password_hash,
-            full_name="Nicolas Flamel",
+            full_name="Mark de Boer",
             global_role=GlobalRole.USER,
-            locale="fr",
+            locale="nl",
             birth_date=date(1978, 6, 3),
             privacy_accepted_at=datetime.now(timezone.utc),
             email_verified=True,
@@ -207,18 +320,18 @@ async def seed(force: bool = False):
         # Players (12 players for realistic session filling)
         # Varied ages: adults and some teenagers for testing age restrictions
         player_data = [
-            ("Alice Moreau", date(1995, 5, 10)),      # 30 ans
-            ("Bob Petit", date(2000, 8, 22)),         # 25 ans
-            ("Claire Dubois", date(1988, 12, 3)),    # 37 ans
-            ("David Bernard", date(2008, 3, 15)),    # 17 ans (mineur)
-            ("Emma Leroy", date(2010, 7, 8)),        # 15 ans (mineur)
-            ("François Thomas", date(1992, 11, 28)), # 33 ans
-            ("Géraldine Roux", date(2007, 2, 14)),   # 18 ans
-            ("Hugo Martinez", date(2009, 9, 5)),    # 16 ans (mineur)
-            ("Isabelle Chen", date(1985, 4, 19)),   # 40 ans
-            ("Julien Nguyen", date(1998, 6, 30)),   # 27 ans
-            ("Karine Schmitt", date(2011, 1, 12)),  # 14 ans (mineur)
-            ("Lucas Weber", date(1993, 10, 7)),     # 32 ans
+            ("Anna de Groot", date(1995, 5, 10)),
+            ("Bas Smit", date(2000, 8, 22)),
+            ("Carla Visser", date(1988, 12, 3)),
+            ("Daan Meijer", date(2008, 3, 15)),
+            ("Eva Mulder", date(2010, 7, 8)),
+            ("Finn Bos", date(1992, 11, 28)),
+            ("Greet Hendriks", date(2007, 2, 14)),
+            ("Hugo van Leeuwen", date(2009, 9, 5)),
+            ("Iris Chen", date(1985, 4, 19)),
+            ("Jasper Nguyen", date(1998, 6, 30)),
+            ("Kim de Wit", date(2011, 1, 12)),
+            ("Luuk Peters", date(1993, 10, 7)),
         ]
         players = [
             User(
@@ -227,7 +340,7 @@ async def seed(force: bool = False):
                 hashed_password=password_hash,
                 full_name=name,
                 global_role=GlobalRole.USER,
-                locale="fr",
+                locale="nl",
                 birth_date=birth_date,
                 privacy_accepted_at=datetime.now(timezone.utc),
                 email_verified=True,
@@ -244,51 +357,87 @@ async def seed(force: bool = False):
         # Main festival organization
         org_fdj = Organization(
             id=uuid4(),
-            name="OctoGônes",
-            slug="octogones",
+            name="Leiden RPG Nights",
+            slug="leiden-rpg-nights",
+            contact_email="info@leidenrpg.nl",
+            is_public=True,
         )
 
         # Partner exhibitor organizations
         org_12singes = Organization(
             id=uuid4(),
-            name="Les XII Singes",
-            slug="les-12-singes",
+            name="Spellentafel Leiden",
+            slug="spellentafel-leiden",
+            contact_email="partner@spellentafel.nl",
         )
 
         org_arkhane = Organization(
             id=uuid4(),
-            name="Arkhane Asylum Publishing",
-            slug="arkhane-asylum",
+            name="Tafeltop Den Haag",
+            slug="tafeltop-den-haag",
+            contact_email="partner@tafeltop.nl",
         )
 
         session.add_all([org_fdj, org_12singes, org_arkhane])
+
+        org_admin = User(
+            id=uuid4(),
+            email="orgadmin@leidenrpg.nl",
+            hashed_password=password_hash,
+            full_name="Leiden Nights Admin",
+            global_role=GlobalRole.USER,
+            organization_id=org_fdj.id,
+            locale="nl",
+            birth_date=date(1990, 1, 1),
+            privacy_accepted_at=datetime.now(timezone.utc),
+            email_verified=True,
+        )
+        session.add(org_admin)
+
+        from app.domain.organization.entity import OrganizationMembership
+
+        session.add(
+            OrganizationMembership(
+                user_id=org_admin.id,
+                organization_id=org_fdj.id,
+                role=OrganizationMembershipRole.ADMIN.value,
+            )
+        )
+        for gm in (gm1, gm2, gm3):
+            session.add(
+                OrganizationMembership(
+                    user_id=gm.id,
+                    organization_id=org_fdj.id,
+                    role=OrganizationMembershipRole.GM.value,
+                )
+            )
 
         # User groups
         staff_fdj = UserGroup(
             id=uuid4(),
             organization_id=org_fdj.id,
-            name="Staff FdJ",
+            name="Leiden RPG staff",
             type=UserGroupType.STAFF,
         )
 
         club_jdr_lyon = UserGroup(
             id=uuid4(),
             organization_id=org_fdj.id,
-            name="Club JdR Lyon",
+            name="Leiden RPG Club",
             type=UserGroupType.ASSOCIATION,
         )
 
         team_12singes = UserGroup(
             id=uuid4(),
             organization_id=org_12singes.id,
-            name="Équipe XII Singes",
+            name="Spellentafel team",
             type=UserGroupType.EXHIBITOR,
         )
 
         team_arkhane = UserGroup(
             id=uuid4(),
             organization_id=org_arkhane.id,
-            name="Équipe Arkhane",
+            name="Tafeltop team",
             type=UserGroupType.EXHIBITOR,
         )
 
@@ -347,21 +496,21 @@ async def seed(force: bool = False):
             id=uuid4(),
             name="Role-Playing Game",
             slug="rpg",
-            name_i18n={"fr": "Jeu de rôle", "en": "Role-Playing Game"},
+            name_i18n={"nl": "Rollenspel", "en": "Role-Playing Game"},
         )
 
         cat_board = GameCategory(
             id=uuid4(),
             name="Board Game",
             slug="board-game",
-            name_i18n={"fr": "Jeu de plateau", "en": "Board Game"},
+            name_i18n={"nl": "Bordspel", "en": "Board Game"},
         )
 
         cat_card = GameCategory(
             id=uuid4(),
             name="Card Game",
             slug="card-game",
-            name_i18n={"fr": "Jeu de cartes", "en": "Card Game"},
+            name_i18n={"nl": "Kaartspel", "en": "Card Game"},
         )
 
         session.add_all([cat_rpg, cat_board, cat_card])
@@ -435,7 +584,7 @@ async def seed(force: bool = False):
                 category_id=cat_board.id,
                 title="Wingspan",
                 publisher="Stonemaier Games",
-                description="Jeu de collection d'oiseaux",
+                description="Bird-themed engine-building board game",
                 complexity=GameComplexity.INTERMEDIATE,
                 min_players=1,
                 max_players=5,
@@ -445,7 +594,7 @@ async def seed(force: bool = False):
                 category_id=cat_board.id,
                 title="Catan",
                 publisher="Kosmos",
-                description="Le classique des jeux de gestion",
+                description="Classic settlement and trade board game",
                 complexity=GameComplexity.BEGINNER,
                 min_players=3,
                 max_players=4,
@@ -476,33 +625,36 @@ async def seed(force: bool = False):
         catan = games_by_title.get("Catan", board_games[1])
 
         # =====================================================================
-        # 5. EXHIBITION - OctoGônes 16
+        # 5. EXHIBITION - one-off weekend in Leiden (separate from recurring club nights)
         # =====================================================================
-        # Fixed dates for OctoGônes 16: May 22-24, 2026
         from zoneinfo import ZoneInfo
-        paris_tz = ZoneInfo("Europe/Paris")
-        event_start = datetime(2026, 5, 22, 14, 0, 0, tzinfo=paris_tz)
-        event_end = datetime(2026, 5, 24, 18, 0, 0, tzinfo=paris_tz)
+
+        ams_tz = ZoneInfo("Europe/Amsterdam")
+        event_start = datetime(2026, 6, 12, 10, 0, 0, tzinfo=ams_tz)
+        event_end = datetime(2026, 6, 14, 18, 0, 0, tzinfo=ams_tz)
 
         exhibition = Exhibition(
             id=uuid4(),
             organization_id=org_fdj.id,
             created_by_id=organizer.id,  # Main organizer (#99)
-            title="OctoGônes 16",
-            slug="octogones-16",
-            description="Convention du Jeu et de l'Imaginaire",
-            title_i18n={"fr": "OctoGônes 16", "en": "OctoGônes 16"},
+            title="Leiden Tabletop Weekend 2026",
+            slug="leiden-tabletop-weekend-2026",
+            description="Weekend of board games and RPGs in Leiden",
+            title_i18n={
+                "nl": "Leiden Tabletop Weekend 2026",
+                "en": "Leiden Tabletop Weekend 2026",
+            },
             start_date=event_start,
             end_date=event_end,
-            location_name="Eurexpo Lyon",
-            city="Chassieu",
-            country_code="FR",
-            region="AUVERGNE_RHONE_ALPES",
-            timezone="Europe/Paris",
+            location_name="Grotius Centre",
+            city="Leiden",
+            country_code="NL",
+            region="ZUID_HOLLAND",
+            timezone="Europe/Amsterdam",
             grace_period_minutes=15,
             requires_registration=True,
             is_registration_open=True,
-            primary_language="fr",
+            primary_language="nl",
             secondary_languages=["en"],
             status=ExhibitionStatus.PUBLISHED,
         )
@@ -517,11 +669,11 @@ async def seed(force: bool = False):
                 exhibition_id=exhibition.id,
                 name="X-Card",
                 slug="x-card",
-                description="Permet de signaler un malaise sans explication",
-                name_i18n={"en": "X-Card", "fr": "X-Card"},
+                description="Signal discomfort without explanation",
+                name_i18n={"en": "X-Card", "nl": "X-Card"},
                 description_i18n={
                     "en": "Allows to signal discomfort without explanation",
-                    "fr": "Permet de signaler un malaise sans explication",
+                    "nl": "Geef ongemak aan zonder uitleg",
                 },
                 is_required=False,
                 display_order=1,
@@ -531,11 +683,11 @@ async def seed(force: bool = False):
                 exhibition_id=exhibition.id,
                 name="Lines & Veils",
                 slug="lines-veils",
-                description="Définir les limites et ce qu'on suggère seulement",
-                name_i18n={"en": "Lines & Veils", "fr": "Lignes et Voiles"},
+                description="Define hard limits and soft veils",
+                name_i18n={"en": "Lines & Veils", "nl": "Lines & Veils"},
                 description_i18n={
                     "en": "Define hard limits and what is only suggested",
-                    "fr": "Définir les limites et ce qu'on suggère seulement",
+                    "nl": "Leg harde grenzen en suggesties vast",
                 },
                 is_required=False,
                 display_order=2,
@@ -545,11 +697,11 @@ async def seed(force: bool = False):
                 exhibition_id=exhibition.id,
                 name="Script Change",
                 slug="script-change",
-                description="Pause, avance rapide, retour arrière",
-                name_i18n={"en": "Script Change", "fr": "Changement de Script"},
+                description="Pause, fast-forward, or rewind the scene",
+                name_i18n={"en": "Script Change", "nl": "Script Change"},
                 description_i18n={
                     "en": "Pause, fast forward, rewind",
-                    "fr": "Pause, avance rapide, retour arrière",
+                    "nl": "Pauze, versnel of spoel terug",
                 },
                 is_required=False,
                 display_order=3,
@@ -563,8 +715,8 @@ async def seed(force: bool = False):
         zone_rpg = Zone(
             id=uuid4(),
             exhibition_id=exhibition.id,
-            name="Espace JdR",
-            name_i18n={"fr": "Espace JdR", "en": "RPG Area"},
+            name="RPG area",
+            name_i18n={"nl": "Rollenspelruimte", "en": "RPG area"},
             type=ZoneType.RPG,
             table_prefix="JdR-",  # Issue #93
             delegated_to_group_id=club_jdr_lyon.id,
@@ -575,8 +727,8 @@ async def seed(force: bool = False):
         zone_12singes = Zone(
             id=uuid4(),
             exhibition_id=exhibition.id,
-            name="Stand XII Singes",
-            name_i18n={"fr": "Stand XII Singes", "en": "XII Singes Booth"},
+            name="Spellentafel booth",
+            name_i18n={"nl": "Spellentafel stand", "en": "Spellentafel booth"},
             type=ZoneType.RPG,
             table_prefix="12S-",  # Issue #93
             delegated_to_group_id=team_12singes.id,
@@ -587,8 +739,8 @@ async def seed(force: bool = False):
         zone_board = Zone(
             id=uuid4(),
             exhibition_id=exhibition.id,
-            name="Espace Jeux de Plateau",
-            name_i18n={"fr": "Espace Jeux de Plateau", "en": "Board Game Area"},
+            name="Board game area",
+            name_i18n={"nl": "Bordspelruimte", "en": "Board game area"},
             type=ZoneType.BOARD_GAME,
             table_prefix="Plateau-",  # Issue #93
             allow_public_proposals=True,  # Public can propose sessions
@@ -668,18 +820,17 @@ async def seed(force: bool = False):
         # =====================================================================
         # 8. TIME SLOTS (now zone-level, Issue #105)
         # Each zone has its own schedule with different time slots
-        # OctoGônes 16: Fri 22/05 14:00 - Sun 24/05 18:00
+        # Leiden Tabletop Weekend: Fri 12/06 - Sun 14/06 2026
         # =====================================================================
         time_slots = []
         rpg_slots = []  # Keep track of RPG zone slots for session creation
-        singes_slots = []  # Keep track of XII Singes slots
+        singes_slots = []  # Keep track of partner booth slots
         board_slots = []  # Keep track of board game slots
 
-        # Day definitions for OctoGônes 16
         days = [
-            (datetime(2026, 5, 22, tzinfo=paris_tz), "Vendredi"),   # Friday
-            (datetime(2026, 5, 23, tzinfo=paris_tz), "Samedi"),     # Saturday
-            (datetime(2026, 5, 24, tzinfo=paris_tz), "Dimanche"),   # Sunday
+            (datetime(2026, 6, 12, tzinfo=ams_tz), "Friday"),
+            (datetime(2026, 6, 13, tzinfo=ams_tz), "Saturday"),
+            (datetime(2026, 6, 14, tzinfo=ams_tz), "Sunday"),
         ]
 
         for day_offset, (day, day_name) in enumerate(days):
@@ -693,7 +844,7 @@ async def seed(force: bool = False):
                 rpg_morning = TimeSlot(
                     id=uuid4(),
                     zone_id=zone_rpg.id,
-                    name=f"{day_name} Matin",
+                    name=f"{day_name} morning",
                     start_time=day.replace(hour=9, minute=0),
                     end_time=day.replace(hour=13, minute=0),
                     max_duration_minutes=240,
@@ -707,7 +858,7 @@ async def seed(force: bool = False):
             rpg_afternoon = TimeSlot(
                 id=uuid4(),
                 zone_id=zone_rpg.id,
-                name=f"{day_name} Après-midi",
+                name=f"{day_name} afternoon",
                 start_time=day.replace(hour=14, minute=0),
                 end_time=day.replace(hour=afternoon_end, minute=0),
                 max_duration_minutes=240,
@@ -721,7 +872,7 @@ async def seed(force: bool = False):
                 rpg_evening = TimeSlot(
                     id=uuid4(),
                     zone_id=zone_rpg.id,
-                    name=f"{day_name} Soirée",
+                    name=f"{day_name} evening",
                     start_time=day.replace(hour=20, minute=0),
                     end_time=(day + timedelta(days=1)).replace(hour=1, minute=0),
                     max_duration_minutes=300,
@@ -736,7 +887,7 @@ async def seed(force: bool = False):
                 singes_morning = TimeSlot(
                     id=uuid4(),
                     zone_id=zone_12singes.id,
-                    name=f"{day_name} Matin",
+                    name=f"{day_name} morning",
                     start_time=day.replace(hour=10, minute=0),
                     end_time=day.replace(hour=13, minute=0),
                     max_duration_minutes=120,
@@ -749,7 +900,7 @@ async def seed(force: bool = False):
             singes_afternoon = TimeSlot(
                 id=uuid4(),
                 zone_id=zone_12singes.id,
-                name=f"{day_name} Après-midi",
+                name=f"{day_name} afternoon",
                 start_time=day.replace(hour=14, minute=0),
                 end_time=day.replace(hour=18, minute=0),
                 max_duration_minutes=120,
@@ -831,7 +982,7 @@ async def seed(force: bool = False):
                 "max_players": 5,
                 "safety_tools": ["x-card", "lines-veils"],
                 "min_age": 16,
-                "language": "fr",
+                "language": "nl",
                 "players": players[:2],  # Alice, Bob
             },
             # Session 1: D&D - FULL with waitlist - Friday Evening
@@ -846,7 +997,7 @@ async def seed(force: bool = False):
                 "max_players": 4,
                 "safety_tools": ["x-card"],
                 "min_age": 12,
-                "language": "fr",
+                "language": "nl",
                 "players": players[:4],  # Alice, Bob, Claire, David
                 "waitlist": players[4:6],  # Emma, François
             },
@@ -877,7 +1028,7 @@ async def seed(force: bool = False):
                 "max_players": 6,
                 "safety_tools": ["x-card"],
                 "min_age": 10,
-                "language": "fr",
+                "language": "nl",
                 "is_accessible": True,
                 "players": players[4:7],  # Emma, François, Géraldine
             },
@@ -893,7 +1044,7 @@ async def seed(force: bool = False):
                 "max_players": 4,
                 "safety_tools": ["x-card", "lines-veils"],
                 "min_age": 16,
-                "language": "fr",
+                "language": "nl",
                 "players": players[6:9],  # Géraldine, Hugo, Isabelle
             },
             # Session 5: Maléfices by Arkhane partner - Sunday Morning
@@ -908,7 +1059,7 @@ async def seed(force: bool = False):
                 "max_players": 5,
                 "safety_tools": ["x-card"],
                 "min_age": 14,
-                "language": "fr",
+                "language": "nl",
                 "players": players[2:5],  # Claire, David, Emma
             },
             # Session 6: Kult - Mature, 2 players - Sunday Morning (different table)
@@ -923,7 +1074,7 @@ async def seed(force: bool = False):
                 "max_players": 4,
                 "safety_tools": ["x-card", "lines-veils", "script-change"],
                 "min_age": 18,
-                "language": "fr",
+                "language": "nl",
                 "players": players[8:10],  # Isabelle, Julien
             },
             # Session 7: Star Wars - Empty (just opened) - Sunday Afternoon
@@ -938,7 +1089,7 @@ async def seed(force: bool = False):
                 "max_players": 5,
                 "safety_tools": ["x-card"],
                 "min_age": 12,
-                "language": "fr",
+                "language": "nl",
                 "players": [],
             },
 
@@ -955,7 +1106,7 @@ async def seed(force: bool = False):
                 "max_players": 5,
                 "safety_tools": [],
                 "min_age": 8,
-                "language": "fr",
+                "language": "nl",
                 "is_accessible": True,
                 "group": team_12singes,
                 "players": players[:5],  # Full table
@@ -972,7 +1123,7 @@ async def seed(force: bool = False):
                 "max_players": 4,
                 "safety_tools": ["x-card"],
                 "min_age": 14,
-                "language": "fr",
+                "language": "nl",
                 "group": team_12singes,
                 "players": players[5:8],  # François, Géraldine, Hugo
             },
@@ -991,7 +1142,7 @@ async def seed(force: bool = False):
                 "max_players": 4,
                 "safety_tools": ["x-card"],
                 "min_age": 16,
-                "language": "fr",
+                "language": "nl",
                 "players": players[8:10],  # 2 checked-in players (Isabelle, Julien)
                 "checked_in": True,
             },
@@ -1008,7 +1159,7 @@ async def seed(force: bool = False):
                 "max_players": 5,
                 "safety_tools": [],
                 "min_age": 12,
-                "language": "fr",
+                "language": "nl",
                 "players": [],
             },
 
@@ -1024,7 +1175,7 @@ async def seed(force: bool = False):
                 "max_players": 5,
                 "safety_tools": ["x-card"],
                 "min_age": 16,
-                "language": "fr",
+                "language": "nl",
                 "players": [],
             },
 
@@ -1040,7 +1191,7 @@ async def seed(force: bool = False):
                 "max_players": 5,
                 "safety_tools": ["x-card"],
                 "min_age": 14,
-                "language": "fr",
+                "language": "nl",
                 "players": [],
             },
 
@@ -1056,7 +1207,7 @@ async def seed(force: bool = False):
                 "max_players": 4,
                 "safety_tools": [],
                 "min_age": 10,
-                "language": "fr",
+                "language": "nl",
                 "players": players[0:3],  # Alice, Bob, Claire
             },
             {
@@ -1070,7 +1221,7 @@ async def seed(force: bool = False):
                 "max_players": 4,
                 "safety_tools": [],
                 "min_age": 8,
-                "language": "fr",
+                "language": "nl",
                 "players": players[3:6],  # David, Emma, François
                 "waitlist": [players[6]],  # Géraldine on waitlist
             },
@@ -1090,7 +1241,7 @@ async def seed(force: bool = False):
                 provided_by_group_id=data.get("group", club_jdr_lyon if data["game"].category_id == cat_rpg.id else None).id if data.get("group") or data["game"].category_id == cat_rpg.id else None,
                 created_by_user_id=data["gm"].id,
                 title=data["title"],
-                description=f"Session de {data['game'].title}",
+                description=f"Session: {data['game'].title}",
                 language=data["language"],
                 min_age=data["min_age"],
                 max_players_count=data["max_players"],
@@ -1153,6 +1304,11 @@ async def seed(force: bool = False):
                 exhibition_id=exhibition.id,
             ))
 
+        # =====================================================================
+        # 11. CLUB NIGHTS (recurring evenings — separate from exhibition)
+        # =====================================================================
+        await seed_club_nights(session, org_fdj.id, "Europe/Amsterdam")
+
         await session.commit()
 
         # Summary
@@ -1161,19 +1317,22 @@ async def seed(force: bool = False):
         print("=" * 60)
         print("\nTest accounts (password: password123):")
         print(f"  Super Admin:  admin@structura-ludis.dev")
-        print(f"  Organizer:    orga@octogones.org")
-        print(f"  Partner:      contact@les12singes.com, contact@arkhane.com")
+        print(f"  Org Admin:    orgadmin@leidenrpg.nl (Leiden RPG Nights)")
+        print(f"  Organizer:    orga@leidenrpg.nl")
+        print(f"  Partner:      partner@spellentafel.nl, partner@tafeltop.nl")
         print(f"  GMs:          gm1@example.com, gm2@example.com, gm3@example.com")
         print(f"  Players:      player1@example.com ... player12@example.com")
         print(f"\nExhibition: {exhibition.title}")
-        print(f"  Dates: 22-24 mai 2026")
-        print(f"  Lieu: {exhibition.location_name}, {exhibition.city}")
+        print(f"  Dates: 12-14 June 2026")
+        print(f"  Venue: {exhibition.location_name}, {exhibition.city}, NL")
         print(f"  - {len(games)} games ({len([g for g in games if g.category_id == cat_rpg.id])} RPGs)")
         print(f"  - {len(game_sessions)} game sessions")
         print(f"  - {len(rpg_tables)} RPG tables + {len(singes_tables)} booth tables + {len(board_tables)} board game tables")
         print(f"  - {len(time_slots)} time slots")
         print(f"  - 13 exhibition registrations (3 GMs + 10 players)")
-        print(f"  - 2 unregistered players (Karine, Lucas)")
+        print(f"  - 2 unregistered players (Kim, Luuk)")
+        print(f"\nClub nights: organisation {org_fdj.name}")
+        print(f"  - Venue Grotius Centre (4 tables), weekly Wednesday series + next occurrence")
         print("=" * 60)
 
 

@@ -6,6 +6,7 @@ erDiagram
         string slug UK
         string legal_registration_number
         string contact_email
+        boolean is_public "Club night organiser visibility"
         datetime created_at
         datetime updated_at
     }
@@ -27,13 +28,24 @@ erDiagram
         string action
     }
 
+    OrganizationMembership {
+        uuid id PK
+        uuid user_id FK
+        uuid organization_id FK
+        enum role "ADMIN|GM|MEMBER"
+        datetime created_at
+        datetime updated_at
+    }
+
     %% ===== USER DOMAIN =====
     User {
         uuid id PK
         string email UK
         string hashed_password
         string full_name
-        enum global_role "SUPER_ADMIN|ADMIN|USER"
+        enum global_role "SUPER_ADMIN|USER"
+        int store_credits
+        uuid organization_id FK "Required for ADMIN"
         string timezone
         string locale
         date birth_date "Issue 73 - JS.X2"
@@ -304,8 +316,108 @@ erDiagram
         datetime created_at
     }
 
+    %% ===== CLUB NIGHT DOMAIN =====
+    Venue {
+        uuid id PK
+        uuid organization_id FK
+        string name
+        string address
+        datetime created_at
+        datetime updated_at
+    }
+
+    Room {
+        uuid id PK
+        uuid venue_id FK
+        string name
+        datetime created_at
+        datetime updated_at
+    }
+
+    RoomTable {
+        uuid id PK
+        uuid room_id FK
+        string label
+        datetime created_at
+        datetime updated_at
+    }
+
+    GameSystem {
+        uuid id PK
+        string name
+        string normalized_name UK
+        datetime created_at
+        datetime updated_at
+    }
+
+    GameSystemAlias {
+        uuid id PK
+        uuid game_system_id FK
+        string normalized_alias UK
+        datetime created_at
+        datetime updated_at
+    }
+
+    NightSeries {
+        uuid id PK
+        uuid organization_id FK
+        string name
+        string timezone
+        time local_start_time
+        time local_end_time
+        enum frequency "WEEKLY|MONTHLY|ONCE"
+        int weekday
+        int day_of_month
+        date occurs_on
+        int open_weeks
+        boolean moderation_required
+        int proposal_close_hours_before
+        datetime created_at
+        datetime updated_at
+    }
+
+    NightOccurrence {
+        uuid id PK
+        uuid series_id FK
+        datetime starts_at
+        datetime ends_at
+        enum status "SCHEDULED|CANCELLED"
+        datetime created_at
+        datetime updated_at
+    }
+
+    NightTable {
+        uuid id PK
+        uuid occurrence_id FK "nullable for drafts"
+        uuid room_table_id FK "nullable for drafts"
+        uuid game_system_id FK "nullable for drafts"
+        uuid created_by_user_id FK
+        string title
+        text description
+        string language "nullable for drafts"
+        int min_age
+        int max_players "nullable for drafts"
+        enum status "DRAFT|PUBLISHED|SESSION_COMPLETED|COMPLETED|ARCHIVED|CANCELLED"
+        datetime cancelled_at
+        datetime room_table_reserved_at "draft table hold anchor UTC"
+        boolean close_credit_awarded
+        datetime created_at
+        datetime updated_at
+    }
+
+    NightBooking {
+        uuid id PK
+        uuid night_table_id FK
+        uuid user_id FK
+        enum status "CONFIRMED|WAITING_LIST|CANCELLED"
+        boolean paid
+        datetime created_at
+        datetime updated_at
+    }
+
     %% ===== RELATIONSHIPS =====
     Organization ||--o{ UserGroup : "has"
+    Organization ||--o{ OrganizationMembership : "has members"
     Organization ||--o{ Exhibition : "organizes"
 
     UserGroup ||--o{ GroupPermission : "has"
@@ -314,6 +426,7 @@ erDiagram
     UserGroup ||--o{ GameSession : "provides"
 
     User ||--o{ UserGroupMembership : "belongs to"
+    User ||--o{ OrganizationMembership : "org roles"
     User ||--o{ UserExhibitionRole : "has exhibition roles"
     User ||--o{ ExhibitionRegistration : "registers to (Issue 77)"
     User ||--o{ Exhibition : "creates (main organizer)"
@@ -346,3 +459,16 @@ erDiagram
     User ||--o{ EventRequest : "reviews (Issue 92)"
     EventRequest ||--o| Exhibition : "creates (Issue 92)"
     EventRequest ||--o| Organization : "creates (Issue 92)"
+
+    Organization ||--o{ Venue : "has"
+    Organization ||--o{ NightSeries : "runs"
+    Venue ||--o{ Room : "has"
+    Room ||--o{ RoomTable : "has"
+    GameSystem ||--o{ GameSystemAlias : "has"
+    GameSystem ||--o{ NightTable : "used by"
+    NightSeries ||--o{ NightOccurrence : "generates"
+    NightOccurrence ||--o{ NightTable : "hosts sessions"
+    RoomTable ||--o{ NightTable : "assigned"
+    User ||--o{ NightTable : "proposes"
+    User ||--o{ NightBooking : "books"
+    NightTable ||--o{ NightBooking : "has"

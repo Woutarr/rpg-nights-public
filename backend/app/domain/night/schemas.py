@@ -1,0 +1,271 @@
+"""Pydantic schemas for club nights."""
+from __future__ import annotations
+
+from datetime import date, datetime, time
+from typing import Literal, Optional
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+from app.domain.shared.entity import NightSeriesFrequency
+
+
+class VenueCreate(BaseModel):
+    organization_id: UUID
+    name: str = Field(..., min_length=1, max_length=255)
+    address: Optional[str] = Field(None, max_length=500)
+
+
+class VenueRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    organization_id: UUID
+    name: str
+    address: Optional[str] = None
+
+
+class RoomCreate(BaseModel):
+    venue_id: UUID
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class RoomRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    venue_id: UUID
+    name: str
+
+
+class RoomTableCreate(BaseModel):
+    room_id: UUID
+    label: str = Field(..., min_length=1, max_length=50)
+
+
+class RoomTableRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    room_id: UUID
+    label: str
+
+
+class NightSeriesCreate(BaseModel):
+    organization_id: UUID
+    name: str = Field(..., min_length=1, max_length=255)
+    timezone: str = Field(default="Europe/Amsterdam", max_length=64)
+    local_start_time: time
+    local_end_time: time
+    frequency: NightSeriesFrequency
+    weekday: Optional[int] = Field(None, ge=0, le=6)
+    day_of_month: Optional[int] = Field(None, ge=1, le=31)
+    occurs_on: Optional[date] = None
+    open_weeks: int = Field(default=4, ge=1, le=52)
+    moderation_required: bool = False
+    proposal_close_hours_before: Optional[int] = Field(None, ge=0, le=720)
+
+    @model_validator(mode="after")
+    def validate_recurrence_fields(self) -> NightSeriesCreate:
+        if self.frequency == NightSeriesFrequency.WEEKLY:
+            if self.weekday is None:
+                raise ValueError("weekday is required for weekly series")
+        elif self.frequency == NightSeriesFrequency.MONTHLY:
+            if self.day_of_month is None:
+                raise ValueError("day_of_month is required for monthly series")
+        elif self.frequency == NightSeriesFrequency.ONCE:
+            if self.occurs_on is None:
+                raise ValueError("occurs_on is required for one-off series")
+        return self
+
+
+class NightSeriesUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    timezone: Optional[str] = Field(None, max_length=64)
+    local_start_time: Optional[time] = None
+    local_end_time: Optional[time] = None
+    frequency: Optional[NightSeriesFrequency] = None
+    weekday: Optional[int] = Field(None, ge=0, le=6)
+    day_of_month: Optional[int] = Field(None, ge=1, le=31)
+    occurs_on: Optional[date] = None
+    open_weeks: Optional[int] = Field(None, ge=1, le=52)
+    moderation_required: Optional[bool] = None
+    proposal_close_hours_before: Optional[int] = Field(None, ge=0, le=720)
+
+
+class NightSeriesRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    organization_id: UUID
+    name: str
+    timezone: str
+    local_start_time: time
+    local_end_time: time
+    frequency: str
+    weekday: Optional[int] = None
+    day_of_month: Optional[int] = None
+    occurs_on: Optional[date] = None
+    open_weeks: int
+    moderation_required: bool
+    proposal_close_hours_before: Optional[int] = None
+
+
+class NightOccurrenceRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    series_id: UUID
+    organization_id: UUID
+    starts_at: datetime
+    ends_at: datetime
+    status: str
+
+
+class GameSystemRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    name: str
+
+
+class GameSystemCreate(BaseModel):
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class GameSystemMergeRequest(BaseModel):
+    source_id: UUID
+    target_id: UUID
+
+
+class NightTableCreate(BaseModel):
+    title: str = Field(..., min_length=1, max_length=255)
+    publish: bool = False
+    occurrence_id: Optional[UUID] = None
+    room_table_id: Optional[UUID] = None
+    game_system_name: Optional[str] = Field(None, min_length=1, max_length=255)
+    description: Optional[str] = None
+    language: Optional[Literal["nl", "en"]] = None
+    min_age: Optional[int] = Field(None, ge=0, le=99)
+    max_players: Optional[int] = Field(None, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def validate_publish_fields(self) -> NightTableCreate:
+        if not self.publish:
+            return self
+        missing = []
+        if self.occurrence_id is None:
+            missing.append("occurrence_id")
+        if self.room_table_id is None:
+            missing.append("room_table_id")
+        if not self.game_system_name:
+            missing.append("game_system_name")
+        if self.language is None:
+            missing.append("language")
+        if self.max_players is None:
+            missing.append("max_players")
+        if missing:
+            raise ValueError(
+                f"Publishing requires: {', '.join(missing)}"
+            )
+        return self
+
+
+class NightTableUpdate(BaseModel):
+    title: Optional[str] = Field(None, min_length=1, max_length=255)
+    description: Optional[str] = None
+    occurrence_id: Optional[UUID] = None
+    room_table_id: Optional[UUID] = None
+    game_system_name: Optional[str] = Field(None, min_length=1, max_length=255)
+    language: Optional[Literal["nl", "en"]] = None
+    min_age: Optional[int] = Field(None, ge=0, le=99)
+    max_players: Optional[int] = Field(None, ge=1, le=20)
+
+    @model_validator(mode="after")
+    def require_at_least_one_field(self) -> NightTableUpdate:
+        if not self.model_dump(exclude_unset=True):
+            raise ValueError("At least one field must be provided")
+        return self
+
+
+class NightBookingPaymentItem(BaseModel):
+    booking_id: UUID
+    paid: bool
+
+
+class NightTableCloseRequest(BaseModel):
+    payments: list[NightBookingPaymentItem] = Field(default_factory=list)
+
+
+class NightTableAdminBookingRead(BaseModel):
+    id: UUID
+    user_id: UUID
+    display_name: str
+    status: str
+    paid: bool
+
+
+class NightTableAdminRead(BaseModel):
+    id: UUID
+    title: str
+    status: str
+    host_user_id: UUID
+    host_name: str
+    host_store_credits: int
+    organization_id: Optional[UUID] = None
+    organization_name: Optional[str] = None
+    occurrence_starts_at: Optional[datetime] = None
+    venue_path: Optional[str] = None
+    game_system_name: Optional[str] = None
+    confirmed_count: int = 0
+    paid_count: int = 0
+    cancelled_at: Optional[datetime] = None
+
+
+class NightTableParticipantRead(BaseModel):
+    user_id: UUID
+    display_name: str
+
+
+class NightTableRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    occurrence_id: Optional[UUID] = None
+    room_table_id: Optional[UUID] = None
+    game_system_id: Optional[UUID] = None
+    game_system_name: Optional[str] = None
+    created_by_user_id: UUID
+    title: str
+    description: Optional[str] = None
+    language: Optional[str] = None
+    min_age: Optional[int] = None
+    max_players: Optional[int] = None
+    status: str
+    cancelled_at: Optional[datetime] = None
+    confirmed_count: int = 0
+    waitlist_count: int = 0
+    organization_id: Optional[UUID] = None
+    occurrence_starts_at: Optional[datetime] = None
+    occurrence_ends_at: Optional[datetime] = None
+    venue_path: Optional[str] = None
+    host: Optional[NightTableParticipantRead] = None
+    confirmed_players: Optional[list[NightTableParticipantRead]] = None
+    waitlist_players: Optional[list[NightTableParticipantRead]] = None
+
+
+class NightBookingRead(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: UUID
+    night_table_id: UUID
+    user_id: UUID
+    status: str
+    paid: bool = False
+
+
+class VenuePathRead(BaseModel):
+    organization: str
+    venue: str
+    room: str
+    table_label: str

@@ -3,7 +3,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { zonesApi, PhysicalTable } from '@/lib/api';
-import { Button, Badge, ConfirmDialog } from '@/components/ui';
+import { Button, Badge, ConfirmDialog, Modal } from '@/components/ui';
 import { BatchTableCreator } from './BatchTableCreator';
 import { useToast } from '@/contexts/ToastContext';
 
@@ -130,34 +130,22 @@ export function PhysicalTableList({ zoneId, zonePrefix }: PhysicalTableListProps
         </div>
       )}
 
-      {/* Batch creator */}
-      {showBatchCreator ? (
-        <div
-          className="p-4 border rounded-lg"
-          style={{ borderColor: 'var(--color-border)' }}
-        >
-          <h5
-            className="font-medium mb-3"
-            style={{ color: 'var(--color-text-primary)' }}
-          >
-            {t('addTables')}
-          </h5>
-          <BatchTableCreator
-            zoneId={zoneId}
-            zonePrefix={zonePrefix}
-            onTablesCreated={handleTablesCreated}
-            onCancel={() => setShowBatchCreator(false)}
-          />
-        </div>
-      ) : (
-        <Button
-          variant="secondary"
-          size="sm"
-          onClick={() => setShowBatchCreator(true)}
-        >
-          {t('addTables')}
-        </Button>
-      )}
+      <Button variant="secondary" size="sm" onClick={() => setShowBatchCreator(true)}>
+        {t('addTables')}
+      </Button>
+
+      <Modal
+        isOpen={showBatchCreator}
+        onClose={() => setShowBatchCreator(false)}
+        title={t('addTables')}
+      >
+        <BatchTableCreator
+          zoneId={zoneId}
+          zonePrefix={zonePrefix}
+          onTablesCreated={handleTablesCreated}
+          onCancel={() => setShowBatchCreator(false)}
+        />
+      </Modal>
 
       {/* Table list */}
       {sortedTables.length === 0 ? (

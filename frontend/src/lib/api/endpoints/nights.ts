@@ -1,0 +1,272 @@
+import { api, ApiResponse } from '../client';
+
+export interface OrganizationSummary {
+  id: string;
+  name: string;
+  slug: string;
+}
+
+export interface Venue {
+  id: string;
+  organization_id: string;
+  name: string;
+  address?: string;
+}
+
+export interface Room {
+  id: string;
+  venue_id: string;
+  name: string;
+}
+
+export interface RoomTable {
+  id: string;
+  room_id: string;
+  label: string;
+}
+
+export interface NightOccurrence {
+  id: string;
+  series_id: string;
+  organization_id: string;
+  starts_at: string;
+  ends_at: string;
+  status: string;
+}
+
+export type NightSeriesFrequency = 'WEEKLY' | 'MONTHLY' | 'ONCE';
+
+export interface NightSeries {
+  id: string;
+  organization_id: string;
+  name: string;
+  timezone: string;
+  local_start_time: string;
+  local_end_time: string;
+  frequency: NightSeriesFrequency;
+  weekday?: number | null;
+  day_of_month?: number | null;
+  occurs_on?: string | null;
+  open_weeks: number;
+  moderation_required: boolean;
+  proposal_close_hours_before?: number | null;
+}
+
+export interface GameSystem {
+  id: string;
+  name: string;
+}
+
+export interface NightTableParticipant {
+  user_id: string;
+  display_name: string;
+}
+
+export interface NightTable {
+  id: string;
+  occurrence_id?: string | null;
+  room_table_id?: string | null;
+  game_system_id?: string | null;
+  game_system_name?: string;
+  created_by_user_id: string;
+  title: string;
+  description?: string;
+  language?: string | null;
+  min_age?: number;
+  max_players?: number | null;
+  status: string;
+  cancelled_at?: string | null;
+  confirmed_count: number;
+  waitlist_count: number;
+  organization_id?: string;
+  occurrence_starts_at?: string;
+  occurrence_ends_at?: string;
+  venue_path?: string;
+  host?: NightTableParticipant;
+  confirmed_players?: NightTableParticipant[];
+  waitlist_players?: NightTableParticipant[];
+}
+
+export interface NightBooking {
+  id: string;
+  night_table_id: string;
+  user_id: string;
+  status: string;
+  paid?: boolean;
+}
+
+export interface NightTableAdminRow {
+  id: string;
+  title: string;
+  status: string;
+  host_user_id: string;
+  host_name: string;
+  host_store_credits: number;
+  organization_id?: string | null;
+  organization_name?: string | null;
+  occurrence_starts_at?: string | null;
+  venue_path?: string | null;
+  game_system_name?: string | null;
+  confirmed_count: number;
+  paid_count: number;
+  cancelled_at?: string | null;
+}
+
+export interface NightTableAdminBooking {
+  id: string;
+  user_id: string;
+  display_name: string;
+  status: string;
+  paid: boolean;
+}
+
+export const nightsApi = {
+  listNightOrganizers: () =>
+    api.get<OrganizationSummary[]>('/api/v1/nights/organizers'),
+
+  listHostOrganizers: () =>
+    api.get<OrganizationSummary[]>('/api/v1/nights/organizers/host'),
+
+  listOrganizations: () =>
+    api.get<OrganizationSummary[]>('/api/v1/organizations/'),
+
+  listVenues: (organizationId: string) =>
+    api.get<Venue[]>(`/api/v1/nights/organizations/${organizationId}/venues`),
+  createVenue: (data: { organization_id: string; name: string; address?: string }) =>
+    api.post<Venue>('/api/v1/nights/venues', data),
+  listRooms: (venueId: string) =>
+    api.get<Room[]>(`/api/v1/nights/venues/${venueId}/rooms`),
+  createRoom: (data: { venue_id: string; name: string }) =>
+    api.post<Room>('/api/v1/nights/rooms', data),
+  listRoomTables: (roomId: string) =>
+    api.get<RoomTable[]>(`/api/v1/nights/rooms/${roomId}/tables`),
+  createRoomTable: (data: { room_id: string; label: string }) =>
+    api.post<RoomTable>('/api/v1/nights/room-tables', data),
+
+  listSeries: () => api.get<NightSeries[]>('/api/v1/nights/series'),
+  createSeries: (data: {
+    organization_id: string;
+    name: string;
+    timezone?: string;
+    local_start_time: string;
+    local_end_time: string;
+    frequency: NightSeriesFrequency;
+    weekday?: number;
+    day_of_month?: number;
+    occurs_on?: string;
+    open_weeks?: number;
+    moderation_required?: boolean;
+    proposal_close_hours_before?: number | null;
+  }) => api.post<NightSeries>('/api/v1/nights/series', data),
+  updateSeries: (id: string, data: Partial<NightSeries>) =>
+    api.patch<NightSeries>(`/api/v1/nights/series/${id}`, data),
+  cancelOccurrence: (id: string) =>
+    api.post<NightOccurrence>(`/api/v1/nights/occurrences/${id}/cancel`, {}),
+
+  listOpenOccurrences: (organizationId?: string) => {
+    const q = organizationId
+      ? `?organization_id=${encodeURIComponent(organizationId)}`
+      : '';
+    return api.get<NightOccurrence[]>(`/api/v1/nights/occurrences/open${q}`);
+  },
+
+  getTable: (nightTableId: string) =>
+    api.get<NightTable>(`/api/v1/nights/tables/${nightTableId}`),
+
+  getMyBooking: (nightTableId: string) =>
+    api.get<NightBooking | null>(`/api/v1/nights/tables/${nightTableId}/my-booking`),
+  listOccurrenceTables: (occurrenceId: string) =>
+    api.get<NightTable[]>(`/api/v1/nights/occurrences/${occurrenceId}/tables`),
+  takenTablesForOccurrence: (occurrenceId: string) =>
+    api.get<{ room_table_ids: string[] }>(
+      `/api/v1/nights/occurrences/${occurrenceId}/taken-tables`
+    ),
+
+  searchGameSystems: (q: string) =>
+    api.get<GameSystem[]>(`/api/v1/nights/game-systems?q=${encodeURIComponent(q)}`),
+  createGameSystem: (name: string) =>
+    api.post<GameSystem>('/api/v1/nights/game-systems', { name }),
+  listAllGameSystems: () => api.get<GameSystem[]>('/api/v1/nights/game-systems/all'),
+  mergeGameSystems: (sourceId: string, targetId: string) =>
+    api.post<GameSystem>('/api/v1/nights/game-systems/merge', {
+      source_id: sourceId,
+      target_id: targetId,
+    }),
+
+  createTable: (data: {
+    title: string;
+    publish?: boolean;
+    occurrence_id?: string;
+    room_table_id?: string;
+    game_system_name?: string;
+    description?: string;
+    language?: 'nl' | 'en';
+    min_age?: number;
+    max_players?: number;
+  }) => api.post<NightTable>('/api/v1/nights/tables', data),
+
+  suggestTable: (data: {
+    title: string;
+    publish?: boolean;
+    occurrence_id?: string;
+    room_table_id?: string;
+    game_system_name?: string;
+    description?: string;
+    language?: 'nl' | 'en';
+    min_age?: number;
+    max_players?: number;
+  }) => api.post<NightTable>('/api/v1/nights/tables', data),
+
+  updateTable: (
+    nightTableId: string,
+    data: {
+      title?: string;
+      description?: string;
+      game_system_name?: string;
+      language?: 'nl' | 'en';
+      min_age?: number | null;
+      max_players?: number;
+      occurrence_id?: string;
+      room_table_id?: string;
+    }
+  ) => api.patch<NightTable>(`/api/v1/nights/tables/${nightTableId}`, data),
+
+  publishTable: (nightTableId: string) =>
+    api.post<NightTable>(`/api/v1/nights/tables/${nightTableId}/publish`, {}),
+
+  cancelTable: (nightTableId: string) =>
+    api.post<NightTable>(`/api/v1/nights/tables/${nightTableId}/cancel`, {}),
+
+  listAdminTables: (params?: {
+    search?: string;
+    status?: string;
+    organization_id?: string;
+    attention?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.search) q.set('search', params.search);
+    if (params?.status) q.set('status', params.status);
+    if (params?.organization_id) q.set('organization_id', params.organization_id);
+    if (params?.attention) q.set('attention', params.attention);
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return api.get<NightTableAdminRow[]>(`/api/v1/nights/admin/tables${suffix}`);
+  },
+
+  listAdminTableBookings: (nightTableId: string) =>
+    api.get<NightTableAdminBooking[]>(
+      `/api/v1/nights/admin/tables/${nightTableId}/bookings`
+    ),
+
+  closeAdminTable: (
+    nightTableId: string,
+    payments: { booking_id: string; paid: boolean }[]
+  ) =>
+    api.post<NightTable>(`/api/v1/nights/admin/tables/${nightTableId}/close`, {
+      payments,
+    }),
+
+  bookTable: (nightTableId: string) =>
+    api.post<NightBooking>(`/api/v1/nights/tables/${nightTableId}/bookings`, {}),
+  cancelBooking: (bookingId: string) =>
+    api.post<NightBooking>(`/api/v1/nights/bookings/${bookingId}/cancel`, {}),
+};

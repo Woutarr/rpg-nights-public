@@ -1,0 +1,585 @@
+"""
+Club night API: venues, series, game systems, table proposals, bookings.
+"""
+from typing import List, Optional
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, Query
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.api.deps import get_current_active_user, get_current_user_optional
+from app.api.deps.permissions import assert_same_organization
+from app.api.v1.endpoint.admin import require_admin
+from app.core.database import get_db
+from app.domain.night.schemas import (
+    GameSystemCreate,
+    GameSystemMergeRequest,
+    GameSystemRead,
+    NightBookingRead,
+    NightOccurrenceRead,
+    NightSeriesCreate,
+    NightSeriesRead,
+    NightSeriesUpdate,
+    NightTableAdminBookingRead,
+    NightTableAdminRead,
+    NightTableCloseRequest,
+    NightTableCreate,
+    NightTableRead,
+    NightTableUpdate,
+    RoomCreate,
+    RoomRead,
+    RoomTableCreate,
+    RoomTableRead,
+    VenueCreate,
+    VenueRead,
+)
+from app.domain.organization.schemas import OrganizationPublicRead
+from app.domain.user.entity import User
+from app.services.night_service import NightService
+
+router = APIRouter()
+
+
+def get_night_service(db: AsyncSession = Depends(get_db)) -> NightService:
+    return NightService(db)
+
+
+async def _to_night_table_read(
+    service: NightService,
+    table,
+    *,
+    system_name: Optional[str] = None,
+    occ=None,
+    current_user: Optional[User] = None,
+) -> NightTableRead:
+    confirmed, waitlist = await service.booking_counts(table.id)
+    organization_id = None
+    occurrence_starts_at = None
+    occurrence_ends_at = None
+    if occ is not None:
+        organization_id = occ.series.organization_id
+        occurrence_starts_at = occ.starts_at
+        occurrence_ends_at = occ.ends_at
+    venue_path = await service.venue_path_for_room_table(table.room_table_id)
+    host = None
+    confirmed_players = None
+    waitlist_players = None
+    if current_user is not None:
+        host, confirmed_players, waitlist_players = await service.roster_for_table(table)
+    return NightTableRead(
+        id=table.id,
+        occurrence_id=table.occurrence_id,
+        room_table_id=table.room_table_id,
+        game_system_id=table.game_system_id,
+        game_system_name=system_name,
+        created_by_user_id=table.created_by_user_id,
+        title=table.title,
+        description=table.description,
+        language=table.language,
+        min_age=table.min_age,
+        max_players=table.max_players,
+        status=table.status,
+        cancelled_at=table.cancelled_at,
+        confirmed_count=confirmed,
+        waitlist_count=waitlist,
+        organization_id=organization_id,
+        occurrence_starts_at=occurrence_starts_at,
+        occurrence_ends_at=occurrence_ends_at,
+        venue_path=venue_path,
+        host=host,
+        confirmed_players=confirmed_players,
+        waitlist_players=waitlist_players,
+    )
+
+
+
+
+# --- Venues (admin write, public read for picker) ---------------------------------
+
+@router.get("/organizations/{organization_id}/venues", response_model=List[VenueRead])
+async def list_venues(
+    organization_id: UUID,
+    service: NightService = Depends(get_night_service),
+):
+    return await service.list_venues(organization_id)
+
+
+@router.post("/venues", response_model=VenueRead, status_code=201)
+async def create_venue(
+    data: VenueCreate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    await assert_same_organization(current_user, data.organization_id, db)
+    return await service.create_venue(data.organization_id, data.name, data.address)
+
+
+@router.get("/venues/{venue_id}/rooms", response_model=List[RoomRead])
+async def list_rooms(
+    venue_id: UUID,
+    service: NightService = Depends(get_night_service),
+):
+    return await service.list_rooms(venue_id)
+
+
+@router.post("/rooms", response_model=RoomRead, status_code=201)
+async def create_room(
+    data: RoomCreate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    org_id = await service._venue_organization_id(data.venue_id)
+    await assert_same_organization(current_user, org_id, db)
+    return await service.create_room(data.venue_id, data.name)
+
+
+@router.get("/rooms/{room_id}/tables", response_model=List[RoomTableRead])
+async def list_room_tables(
+    room_id: UUID,
+    service: NightService = Depends(get_night_service),
+):
+    return await service.list_room_tables(room_id)
+
+
+@router.post("/room-tables", response_model=RoomTableRead, status_code=201)
+async def create_room_table(
+    data: RoomTableCreate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    org_id = await service._room_organization_id(data.room_id)
+    await assert_same_organization(current_user, org_id, db)
+    return await service.create_room_table(data.room_id, data.label)
+
+
+# --- Series (admin) ----------------------------------------------------------------
+
+@router.get("/series", response_model=List[NightSeriesRead])
+async def list_series(
+    current_user: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    admin_org_ids = await service._admin_organization_ids(current_user)
+    if admin_org_ids is not None:
+        return await service.list_series(organization_ids=admin_org_ids)
+    return await service.list_series()
+
+
+@router.post("/series", response_model=NightSeriesRead, status_code=201)
+async def create_series(
+    data: NightSeriesCreate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    await assert_same_organization(current_user, data.organization_id, db)
+    return await service.create_series(data)
+
+
+@router.patch("/series/{series_id}", response_model=NightSeriesRead)
+async def update_series(
+    series_id: UUID,
+    data: NightSeriesUpdate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    series = await service._get_series(series_id)
+    await assert_same_organization(current_user, series.organization_id, db)
+    return await service.update_series(series_id, data)
+
+
+@router.post("/occurrences/{occurrence_id}/cancel", response_model=NightOccurrenceRead)
+async def cancel_occurrence(
+    occurrence_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    occ = await service._get_occurrence(occurrence_id)
+    await assert_same_organization(current_user, occ.series.organization_id, db)
+    occ = await service.cancel_occurrence(occurrence_id)
+    return NightOccurrenceRead(
+        id=occ.id,
+        series_id=occ.series_id,
+        organization_id=occ.series.organization_id,
+        starts_at=occ.starts_at,
+        ends_at=occ.ends_at,
+        status=occ.status,
+    )
+
+
+# --- Public organisers, occurrences & tables ---------------------------------------
+
+@router.get("/organizers", response_model=List[OrganizationPublicRead])
+async def list_night_organizers(
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    service: NightService = Depends(get_night_service),
+):
+    return await service.list_night_organizers(current_user)
+
+
+@router.get("/organizers/host", response_model=List[OrganizationPublicRead])
+async def list_host_night_organizers(
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    return await service.list_host_organizers(current_user)
+
+
+@router.get("/occurrences/open", response_model=List[NightOccurrenceRead])
+async def list_open_occurrences(
+    organization_id: Optional[UUID] = None,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    service: NightService = Depends(get_night_service),
+):
+    occurrences = await service.list_open_occurrences(
+        organization_id=organization_id,
+        viewer=current_user,
+    )
+    return [
+        NightOccurrenceRead(
+            id=occ.id,
+            series_id=occ.series_id,
+            organization_id=occ.series.organization_id,
+            starts_at=occ.starts_at,
+            ends_at=occ.ends_at,
+            status=occ.status,
+        )
+        for occ in occurrences
+    ]
+
+
+@router.get(
+    "/occurrences/{occurrence_id}/tables",
+    response_model=List[NightTableRead],
+    response_model_exclude_none=True,
+)
+async def list_occurrence_tables(
+    occurrence_id: UUID,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    service: NightService = Depends(get_night_service),
+):
+    occ = await service._get_occurrence(occurrence_id)
+    if not await service._user_can_access_org_nights(
+        current_user, occ.series.organization_id
+    ):
+        return []
+
+    tables = await service.list_tables_for_occurrence(occurrence_id)
+    out: list[NightTableRead] = []
+    for t in tables:
+        system_name = None
+        if t.game_system_id:
+            system = await service._get_game_system(t.game_system_id)
+            system_name = system.name
+        out.append(
+            await _to_night_table_read(
+                service,
+                t,
+                system_name=system_name,
+                occ=occ,
+                current_user=current_user,
+            )
+        )
+    return out
+
+
+@router.get(
+    "/tables/{night_table_id}",
+    response_model=NightTableRead,
+    response_model_exclude_none=True,
+)
+async def get_night_table(
+    night_table_id: UUID,
+    current_user: Optional[User] = Depends(get_current_user_optional),
+    service: NightService = Depends(get_night_service),
+):
+    table, system, occ = await service.get_table_detail(
+        night_table_id, viewer=current_user
+    )
+    return await _to_night_table_read(
+        service,
+        table,
+        system_name=system.name if system else None,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.get("/tables/{night_table_id}/my-booking", response_model=Optional[NightBookingRead])
+async def get_my_night_booking(
+    night_table_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    await service.get_table_detail(night_table_id, viewer=current_user)
+    booking = await service.get_my_booking(night_table_id, current_user.id)
+    if not booking:
+        return None
+    return NightBookingRead.model_validate(booking)
+
+
+@router.get("/occurrences/{occurrence_id}/taken-tables")
+async def taken_tables_for_occurrence(
+    occurrence_id: UUID,
+    service: NightService = Depends(get_night_service),
+):
+    ids = await service.taken_room_table_ids_for_occurrence(occurrence_id)
+    return {"room_table_ids": [str(i) for i in ids]}
+
+
+# --- Game systems ------------------------------------------------------------------
+
+@router.get("/game-systems", response_model=List[GameSystemRead])
+async def search_game_systems(
+    q: str = Query("", max_length=100),
+    limit: int = Query(20, ge=1, le=50),
+    service: NightService = Depends(get_night_service),
+):
+    return await service.search_game_systems(q, limit)
+
+
+@router.post("/game-systems", response_model=GameSystemRead, status_code=201)
+async def create_game_system(
+    data: GameSystemCreate,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    return await service.get_or_create_game_system(data)
+
+
+@router.get("/game-systems/all", response_model=List[GameSystemRead])
+async def list_all_game_systems(
+    _: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    return await service.list_game_systems_admin()
+
+
+@router.post("/game-systems/merge", response_model=GameSystemRead)
+async def merge_game_systems(
+    data: GameSystemMergeRequest,
+    _: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    return await service.merge_game_systems(data)
+
+
+# --- GM proposals ------------------------------------------------------------------
+
+@router.post(
+    "/tables",
+    response_model=NightTableRead,
+    status_code=201,
+    response_model_exclude_none=True,
+)
+async def create_night_table(
+    data: NightTableCreate,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service.create_table(data, current_user)
+    system_name = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+        system_name = system.name
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service,
+        table,
+        system_name=system_name,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.patch(
+    "/tables/{night_table_id}",
+    response_model=NightTableRead,
+    response_model_exclude_none=True,
+)
+async def update_night_table(
+    night_table_id: UUID,
+    data: NightTableUpdate,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service.update_table(night_table_id, current_user, data)
+    system_name = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+        system_name = system.name
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service,
+        table,
+        system_name=system_name,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.post(
+    "/tables/{night_table_id}/publish",
+    response_model=NightTableRead,
+    response_model_exclude_none=True,
+)
+async def publish_night_table(
+    night_table_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service.publish_table(night_table_id, current_user)
+    system_name = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+        system_name = system.name
+    occ = await service._get_occurrence(table.occurrence_id)
+    return await _to_night_table_read(
+        service,
+        table,
+        system_name=system_name,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.post(
+    "/tables/{night_table_id}/cancel",
+    response_model=NightTableRead,
+    response_model_exclude_none=True,
+)
+async def cancel_night_table(
+    night_table_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service.cancel_table(night_table_id, current_user)
+    system_name = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+        system_name = system.name
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service,
+        table,
+        system_name=system_name,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.get("/admin/tables", response_model=List[NightTableAdminRead])
+async def list_admin_night_tables(
+    search: Optional[str] = None,
+    status: Optional[str] = Query(None, alias="status"),
+    organization_id: Optional[UUID] = None,
+    attention: Optional[str] = None,
+    current_user: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    att: Optional[str] = None
+    if attention in ("unpaid", "started", "cancelled"):
+        att = attention
+    return await service.list_tables_admin(
+        current_user,
+        search=search,
+        status_filter=status,
+        organization_id=organization_id,
+        attention=att,
+    )
+
+
+@router.get(
+    "/admin/tables/{night_table_id}/bookings",
+    response_model=List[NightTableAdminBookingRead],
+)
+async def list_admin_table_bookings(
+    night_table_id: UUID,
+    current_user: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    rows = await service.admin_bookings_for_table(night_table_id, current_user)
+    return [
+        NightTableAdminBookingRead(
+            id=b.id,
+            user_id=b.user_id,
+            display_name=u.full_name or u.email,
+            status=b.status,
+            paid=b.paid,
+        )
+        for b, u in rows
+    ]
+
+
+@router.post(
+    "/admin/tables/{night_table_id}/close",
+    response_model=NightTableRead,
+    response_model_exclude_none=True,
+)
+async def close_night_table(
+    night_table_id: UUID,
+    data: NightTableCloseRequest,
+    current_user: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service.close_table(night_table_id, current_user, data)
+    system_name = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+        system_name = system.name
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service,
+        table,
+        system_name=system_name,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+# --- Player bookings ---------------------------------------------------------------
+
+@router.post(
+    "/tables/{night_table_id}/bookings",
+    response_model=NightBookingRead,
+    status_code=201,
+)
+async def book_night_table(
+    night_table_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    return await service.book_table(night_table_id, current_user)
+
+
+@router.post(
+    "/bookings/{booking_id}/cancel",
+    response_model=NightBookingRead,
+)
+async def cancel_night_booking(
+    booking_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    return await service.cancel_booking(booking_id, current_user)
