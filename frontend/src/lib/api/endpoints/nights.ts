@@ -1,4 +1,4 @@
-import { api, ApiResponse } from '../client';
+import { api } from '../client';
 
 export interface OrganizationSummary {
   id: string;

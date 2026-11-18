@@ -38,7 +38,7 @@ class TestListUsers:
         response = await auth_client.get("/api/v1/admin/users")
 
         assert response.status_code == 403
-        assert "Admin" in response.json()["detail"]
+        assert "admin" in response.json()["detail"].lower()
 
     async def test_list_users_unauthorized(self, client: AsyncClient):
         """Unauthenticated request returns 401."""
@@ -72,17 +72,27 @@ class TestGetUser:
 class TestUpdateUserRole:
     """Tests for PATCH /api/v1/admin/users/{id}/role"""
 
-    async def test_promote_to_admin(
+    async def test_promote_to_super_admin(
         self, admin_client: AsyncClient, test_user: dict
     ):
-        """Super admin can promote user to ADMIN (#99)."""
+        """Super admin can promote a user to SUPER_ADMIN."""
         response = await admin_client.patch(
             f"/api/v1/admin/users/{test_user['id']}/role",
-            json={"global_role": "ADMIN"},
+            json={"global_role": "SUPER_ADMIN"},
         )
 
         assert response.status_code == 200
-        assert response.json()["global_role"] == "ADMIN"
+        assert response.json()["global_role"] == "SUPER_ADMIN"
+
+    async def test_rejects_legacy_global_roles(
+        self, admin_client: AsyncClient, test_user: dict
+    ):
+        for role in ("ADMIN", "GM"):
+            response = await admin_client.patch(
+                f"/api/v1/admin/users/{test_user['id']}/role",
+                json={"global_role": role},
+            )
+            assert response.status_code in (400, 422)
 
     async def test_demote_to_user(
         self, admin_client: AsyncClient, test_organizer: dict
@@ -114,7 +124,7 @@ class TestUpdateUserRole:
         """Non-admin users cannot change roles (#99)."""
         response = await auth_client.patch(
             f"/api/v1/admin/users/{test_user['id']}/role",
-            json={"global_role": "ADMIN"},
+            json={"global_role": "SUPER_ADMIN"},
         )
 
         assert response.status_code == 403
@@ -167,35 +177,52 @@ class TestUpdateUserStatus:
         assert "yourself" in response.json()["detail"]
 
 
-class TestListAllExhibitions:
-    """Tests for GET /api/v1/admin/exhibitions"""
+class TestUserOrganizationMemberships:
+    """GET/PUT /api/v1/admin/users/{id}/organization-memberships"""
 
-    async def test_list_all_exhibitions(
-        self, admin_client: AsyncClient, auth_client: AsyncClient, test_organizer: dict
+    async def test_sync_memberships(
+        self,
+        admin_client: AsyncClient,
+        test_user: dict,
+        test_organization: dict,
+        second_test_user: dict,
     ):
-        """Super admin can list all exhibitions."""
-        # Create an exhibition first
-        payload = {
-            "title": "Admin List Test",
-            "slug": "admin-list-test",
-            "start_date": "2026-07-01T08:00:00Z",
-            "end_date": "2026-07-03T22:00:00Z",
-            "organization_id": test_organizer["organization_id"],
-        }
-        await auth_client.post("/api/v1/exhibitions/", json=payload)
+        user_id = second_test_user["id"]
+        put = await admin_client.put(
+            f"/api/v1/admin/users/{user_id}/organization-memberships",
+            json={
+                "memberships": [
+                    {
+                        "organization_id": test_organization["id"],
+                        "role": "GM",
+                    }
+                ]
+            },
+        )
+        assert put.status_code == 200
+        assert put.json()[0]["role"] == "GM"
 
-        response = await admin_client.get("/api/v1/admin/exhibitions")
+        get = await admin_client.get(
+            f"/api/v1/admin/users/{user_id}/organization-memberships"
+        )
+        assert get.status_code == 200
+        assert len(get.json()) == 1
 
-        assert response.status_code == 200
-        data = response.json()
-        assert len(data) >= 1
+        replace = await admin_client.put(
+            f"/api/v1/admin/users/{user_id}/organization-memberships",
+            json={"memberships": []},
+        )
+        assert replace.status_code == 200
+        assert replace.json() == []
 
-    async def test_list_exhibitions_forbidden_for_organizer(
-        self, auth_client: AsyncClient
+    async def test_memberships_forbidden_for_org_admin(
+        self,
+        org_admin_client: AsyncClient,
+        test_user: dict,
     ):
-        """Organizer cannot access admin exhibitions list."""
-        response = await auth_client.get("/api/v1/admin/exhibitions")
-
+        response = await org_admin_client.get(
+            f"/api/v1/admin/users/{test_user['id']}/organization-memberships"
+        )
         assert response.status_code == 403
 
 
@@ -211,12 +238,12 @@ class TestPlatformStats:
         assert response.status_code == 200
         data = response.json()
         assert "users" in data
-        assert "exhibitions" in data
         assert "total" in data["users"]
         assert "by_role" in data["users"]
 
-    async def test_stats_forbidden_for_organizer(self, auth_client: AsyncClient):
-        """Organizer cannot access platform stats."""
-        response = await auth_client.get("/api/v1/admin/stats")
+    async def test_stats_allowed_for_org_admin(self, org_admin_client: AsyncClient):
+        """Org admin can access scoped platform stats."""
+        response = await org_admin_client.get("/api/v1/admin/stats")
 
-        assert response.status_code == 403
+        assert response.status_code == 200
+        assert "users" in response.json()

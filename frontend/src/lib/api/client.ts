@@ -7,7 +7,9 @@
  * - Typed error handling
  */
 
-import { ApiResponse } from './types';
+import type { ApiResponse } from './types';
+
+export type { ApiResponse } from './types';
 
 // Client-side API calls use relative URLs (/api/*)
 // Next.js rewrites proxy them to the backend (configured via API_URL env var)
@@ -34,13 +36,13 @@ export function getAccessToken(): string | null {
 }
 
 /**
- * Get current locale from URL path (e.g., /fr/... -> fr)
+ * Get current locale from URL path (e.g., /nl/... -> nl)
  */
 function getCurrentLocale(): string {
-  if (typeof window === 'undefined') return 'en';
+  if (typeof window === 'undefined') return 'nl';
   const path = window.location.pathname;
   const match = path.match(/^\/([a-z]{2})(\/|$)/);
-  return match ? match[1] : 'en';
+  return match ? match[1] : 'nl';
 }
 
 /**

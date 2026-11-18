@@ -12,7 +12,6 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from app.domain.game.entity import Booking, GameSession
 from app.domain.night.entity import (
     GameSystem,
     GameSystemAlias,
@@ -36,13 +35,11 @@ from app.domain.night.schemas import (
     NightTableUpdate,
 )
 from app.domain.shared.entity import (
-    BookingStatus,
     GlobalRole,
     NightBookingStatus,
     NightOccurrenceStatus,
     NightSeriesFrequency,
     NightTableStatus,
-    SessionStatus,
 )
 from app.api.deps.night_permissions import (
     assert_can_cancel_night_table,
@@ -1404,24 +1401,7 @@ class NightService:
         if exclude_table_id:
             q = q.where(NightBooking.night_table_id != exclude_table_id)
         night_hit = await self.db.execute(q.limit(1))
-        if night_hit.scalar_one_or_none():
-            return True
-
-        session_q = (
-            select(GameSession)
-            .join(Booking, Booking.game_session_id == GameSession.id)
-            .where(
-                Booking.user_id == user_id,
-                Booking.status.notin_([BookingStatus.CANCELLED]),
-                GameSession.status.notin_(
-                    [SessionStatus.CANCELLED, SessionStatus.REJECTED]
-                ),
-                GameSession.scheduled_start < end,
-                GameSession.scheduled_end > start,
-            )
-        )
-        session_hit = await self.db.execute(session_q.limit(1))
-        return session_hit.scalar_one_or_none() is not None
+        return night_hit.scalar_one_or_none() is not None
 
     async def _get_series(self, series_id: UUID) -> NightSeries:
         result = await self.db.execute(

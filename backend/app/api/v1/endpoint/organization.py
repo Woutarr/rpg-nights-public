@@ -1,31 +1,69 @@
 """
 Organization API endpoints.
 """
+from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.api.deps import get_current_user_optional
+from app.api.deps.permissions import assert_same_organization, require_super_admin
+from app.api.v1.endpoint.admin import require_admin
 from app.core.database import get_db
 from app.domain.organization import Organization
 from app.domain.organization.schemas import (
     OrganizationCreate,
+    OrganizationMemberCreate,
+    OrganizationMemberRead,
+    OrganizationMemberRoleUpdate,
+    OrganizationPublicRead,
+    OrganizationPublicUpdate,
     OrganizationRead,
     OrganizationUpdate,
 )
+from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
+from app.domain.user.entity import User
+from app.services.organization_membership import OrganizationMembershipService
 
 router = APIRouter()
+
+
+@router.get("/public", response_model=list[OrganizationPublicRead])
+async def list_public_organizations(
+    db: AsyncSession = Depends(get_db),
+    skip: int = 0,
+    limit: int = 100,
+):
+    """List organisations visible on the public site (id, name, slug only)."""
+    query = (
+        select(Organization)
+        .where(Organization.is_public.is_(True))
+        .order_by(Organization.name)
+        .offset(skip)
+        .limit(limit)
+    )
+    result = await db.execute(query)
+    return result.scalars().all()
 
 
 @router.get("/", response_model=list[OrganizationRead])
 async def list_organizations(
     db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
     skip: int = 0,
     limit: int = 100,
 ):
-    """Retrieve all organizations with pagination."""
-    query = select(Organization).offset(skip).limit(limit)
+    """List organisations (admin). Org admins see only their organisation."""
+    query = select(Organization).order_by(Organization.name)
+    if current_user.global_role != GlobalRole.SUPER_ADMIN:
+        svc = OrganizationMembershipService(db)
+        org_ids = await svc.admin_organization_ids(current_user)
+        if not org_ids:
+            return []
+        query = query.where(Organization.id.in_(org_ids))
+    query = query.offset(skip).limit(limit)
     result = await db.execute(query)
     return result.scalars().all()
 
@@ -34,9 +72,9 @@ async def list_organizations(
 async def create_organization(
     org_in: OrganizationCreate,
     db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_super_admin),
 ):
-    """Create a new organization."""
-    # Check if slug already exists
+    """Create a new organization (super admin only)."""
     existing = await db.execute(
         select(Organization).where(Organization.slug == org_in.slug)
     )
@@ -58,8 +96,9 @@ async def create_organization(
 async def get_organization(
     organization_id: UUID,
     db: AsyncSession = Depends(get_db),
+    current_user: Optional[User] = Depends(get_current_user_optional),
 ):
-    """Retrieve a single organization by ID."""
+    """Retrieve a single organization by ID (admin or public if is_public)."""
     result = await db.execute(
         select(Organization).where(Organization.id == organization_id)
     )
@@ -71,7 +110,25 @@ async def get_organization(
             detail="Organization not found",
         )
 
-    return organization
+    if organization.is_public:
+        return organization
+
+    if current_user is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
+
+    if current_user.global_role == GlobalRole.SUPER_ADMIN:
+        return organization
+
+    from app.services.organization_membership import OrganizationMembershipService
+
+    mem_svc = OrganizationMembershipService(db)
+    if await mem_svc.get_membership(current_user.id, organization_id):
+        return organization
+
+    if await mem_svc.can_manage_org(current_user, organization_id):
+        return organization
+
+    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
 
 @router.put("/{organization_id}", response_model=OrganizationRead)
@@ -79,8 +136,9 @@ async def update_organization(
     organization_id: UUID,
     org_in: OrganizationUpdate,
     db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_super_admin),
 ):
-    """Update an existing organization."""
+    """Update an existing organization (super admin only)."""
     result = await db.execute(
         select(Organization).where(Organization.id == organization_id)
     )
@@ -102,12 +160,39 @@ async def update_organization(
     return organization
 
 
+@router.patch("/{organization_id}/public", response_model=OrganizationRead)
+async def update_organization_public_flag(
+    organization_id: UUID,
+    body: OrganizationPublicUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Org admin toggles public visibility for their organisation."""
+    result = await db.execute(
+        select(Organization).where(Organization.id == organization_id)
+    )
+    organization = result.scalar_one_or_none()
+
+    if not organization:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+
+    await assert_same_organization(current_user, organization_id, db)
+    organization.is_public = body.is_public
+    await db.flush()
+    await db.refresh(organization)
+    return organization
+
+
 @router.delete("/{organization_id}", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_organization(
     organization_id: UUID,
     db: AsyncSession = Depends(get_db),
+    _: User = Depends(require_super_admin),
 ):
-    """Delete an organization."""
+    """Delete an organization (super admin only)."""
     result = await db.execute(
         select(Organization).where(Organization.id == organization_id)
     )
@@ -120,3 +205,123 @@ async def delete_organization(
         )
 
     await db.delete(organization)
+
+
+def _membership_service(db: AsyncSession = Depends(get_db)) -> OrganizationMembershipService:
+    return OrganizationMembershipService(db)
+
+
+def _member_read(
+    membership, user: User, organization_id: UUID
+) -> OrganizationMemberRead:
+    return OrganizationMemberRead(
+        membership_id=membership.id,
+        user_id=user.id,
+        organization_id=organization_id,
+        email=user.email,
+        full_name=user.full_name,
+        role=OrganizationMembershipRole(membership.role),
+    )
+
+
+@router.get(
+    "/{organization_id}/members",
+    response_model=list[OrganizationMemberRead],
+)
+async def list_organization_members(
+    organization_id: UUID,
+    current_user: User = Depends(require_admin),
+    service: OrganizationMembershipService = Depends(_membership_service),
+):
+    await service.assert_can_manage_org(current_user, organization_id)
+    rows = await service.list_members(organization_id)
+    return [_member_read(m, u, organization_id) for m, u in rows]
+
+
+@router.post(
+    "/{organization_id}/members",
+    response_model=OrganizationMemberRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def add_organization_member(
+    organization_id: UUID,
+    body: OrganizationMemberCreate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: OrganizationMembershipService = Depends(_membership_service),
+):
+    await service.assert_can_manage_org(current_user, organization_id)
+    is_super = current_user.global_role == GlobalRole.SUPER_ADMIN
+    if body.role == OrganizationMembershipRole.ADMIN and not is_super:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only SUPER_ADMIN can assign organisation ADMIN",
+        )
+    if not is_super and body.role not in (
+        OrganizationMembershipRole.GM,
+        OrganizationMembershipRole.MEMBER,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Org admins may assign GM or MEMBER only",
+        )
+
+    if body.user_id:
+        user = await db.get(User, body.user_id)
+    else:
+        result = await db.execute(select(User).where(User.email == body.email))
+        user = result.scalar_one_or_none()
+    if user is None:
+        raise HTTPException(status_code=404, detail="User not found")
+
+    membership = await service.add_member(organization_id, user, body.role)
+    return _member_read(membership, user, organization_id)
+
+
+@router.patch(
+    "/{organization_id}/members/{user_id}",
+    response_model=OrganizationMemberRead,
+)
+async def update_organization_member(
+    organization_id: UUID,
+    user_id: UUID,
+    body: OrganizationMemberRoleUpdate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: OrganizationMembershipService = Depends(_membership_service),
+):
+    await service.assert_can_manage_org(current_user, organization_id)
+    is_super = current_user.global_role == GlobalRole.SUPER_ADMIN
+    if body.role == OrganizationMembershipRole.ADMIN and not is_super:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only SUPER_ADMIN can assign organisation ADMIN",
+        )
+    if not is_super and body.role not in (
+        OrganizationMembershipRole.GM,
+        OrganizationMembershipRole.MEMBER,
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Org admins may assign GM or MEMBER only",
+        )
+
+    membership = await service.update_member_role(
+        organization_id, user_id, body.role
+    )
+    user = await db.get(User, user_id)
+    return _member_read(membership, user, organization_id)
+
+
+@router.delete(
+    "/{organization_id}/members/{user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_organization_member(
+    organization_id: UUID,
+    user_id: UUID,
+    current_user: User = Depends(require_admin),
+    service: OrganizationMembershipService = Depends(_membership_service),
+):
+    await service.assert_can_manage_org(current_user, organization_id)
+    await service.remove_member(organization_id, user_id)

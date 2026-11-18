@@ -1,0 +1,78 @@
+import { api } from '../client';
+
+export interface Organization {
+  id: string;
+  name: string;
+  slug: string;
+  legal_registration_number?: string | null;
+  contact_email?: string | null;
+  is_public: boolean;
+  created_at: string;
+  updated_at?: string | null;
+}
+
+export interface OrganizationCreate {
+  name: string;
+  slug: string;
+  legal_registration_number?: string;
+  contact_email?: string;
+}
+
+export interface OrganizationUpdate {
+  name?: string;
+  legal_registration_number?: string;
+  contact_email?: string;
+  is_public?: boolean;
+}
+
+export const organizationsApi = {
+  listPublic: () =>
+    api.get<Pick<Organization, 'id' | 'name' | 'slug'>>('/api/v1/organizations/public'),
+
+  listAdmin: () => api.get<Organization[]>('/api/v1/organizations/'),
+
+  create: (data: OrganizationCreate) =>
+    api.post<Organization>('/api/v1/organizations/', data),
+
+  update: (id: string, data: OrganizationUpdate) =>
+    api.put<Organization>(`/api/v1/organizations/${id}`, data),
+
+  updatePublicFlag: (id: string, isPublic: boolean) =>
+    api.patch<Organization>(`/api/v1/organizations/${id}/public`, { is_public: isPublic }),
+
+  listMembers: (organizationId: string) =>
+    api.get<OrganizationMember[]>(`/api/v1/organizations/${organizationId}/members`),
+
+  addMember: (
+    organizationId: string,
+    data: { user_id?: string; email?: string; role: OrganizationMemberRole }
+  ) =>
+    api.post<OrganizationMember>(
+      `/api/v1/organizations/${organizationId}/members`,
+      data
+    ),
+
+  updateMemberRole: (
+    organizationId: string,
+    userId: string,
+    role: OrganizationMemberRole
+  ) =>
+    api.patch<OrganizationMember>(
+      `/api/v1/organizations/${organizationId}/members/${userId}`,
+      { role }
+    ),
+
+  removeMember: (organizationId: string, userId: string) =>
+    api.delete<void>(`/api/v1/organizations/${organizationId}/members/${userId}`),
+};
+
+export type OrganizationMemberRole = 'ADMIN' | 'GM' | 'MEMBER';
+
+export interface OrganizationMember {
+  membership_id: string;
+  user_id: string;
+  organization_id: string;
+  email: string;
+  full_name?: string | null;
+  role: OrganizationMemberRole;
+}

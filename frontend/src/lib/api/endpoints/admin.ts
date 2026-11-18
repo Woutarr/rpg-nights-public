@@ -10,8 +10,6 @@ import {
   AdminUser,
   GlobalRole,
   PlatformStats,
-  Exhibition,
-  ExhibitionCreate,
 } from '../types';
 
 interface ListUsersParams {
@@ -21,10 +19,12 @@ interface ListUsersParams {
   limit?: number;
 }
 
-interface ListExhibitionsParams {
-  status?: string;
-  skip?: number;
-  limit?: number;
+export type UserOrgMembershipRole = 'ADMIN' | 'GM' | 'MEMBER';
+
+export interface UserOrganizationMembership {
+  organization_id: string;
+  organization_name: string;
+  role: UserOrgMembershipRole;
 }
 
 export const adminApi = {
@@ -64,6 +64,24 @@ export const adminApi = {
     });
   },
 
+  getUserOrganizationMemberships: async (
+    userId: string
+  ): Promise<ApiResponse<UserOrganizationMembership[]>> => {
+    return api.get<UserOrganizationMembership[]>(
+      `/api/v1/admin/users/${userId}/organization-memberships`
+    );
+  },
+
+  setUserOrganizationMemberships: async (
+    userId: string,
+    memberships: { organization_id: string; role: UserOrgMembershipRole }[]
+  ): Promise<ApiResponse<UserOrganizationMembership[]>> => {
+    return api.put<UserOrganizationMembership[]>(
+      `/api/v1/admin/users/${userId}/organization-memberships`,
+      { memberships }
+    );
+  },
+
   /**
    * Activate or deactivate a user.
    * Requires: SUPER_ADMIN
@@ -78,34 +96,10 @@ export const adminApi = {
   },
 
   /**
-   * List all exhibitions across all organizations.
-   * Requires: SUPER_ADMIN
-   */
-  listExhibitions: async (
-    params?: ListExhibitionsParams
-  ): Promise<ApiResponse<Exhibition[]>> => {
-    const searchParams = new URLSearchParams();
-    if (params?.status) searchParams.set('status', params.status);
-    if (params?.skip !== undefined) searchParams.set('skip', String(params.skip));
-    if (params?.limit !== undefined) searchParams.set('limit', String(params.limit));
-
-    const query = searchParams.toString();
-    return api.get<Exhibition[]>(`/api/v1/admin/exhibitions${query ? `?${query}` : ''}`);
-  },
-
-  /**
    * Get platform-wide statistics.
    * Requires: SUPER_ADMIN
    */
   getStats: async (): Promise<ApiResponse<PlatformStats>> => {
     return api.get<PlatformStats>('/api/v1/admin/stats');
-  },
-
-  /**
-   * Create a new exhibition.
-   * Requires: ORGANIZER or SUPER_ADMIN
-   */
-  createExhibition: async (data: ExhibitionCreate): Promise<ApiResponse<Exhibition>> => {
-    return api.post<Exhibition>('/api/v1/exhibitions/', data);
   },
 };

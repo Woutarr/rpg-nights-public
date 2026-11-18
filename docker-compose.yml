@@ -73,7 +73,7 @@ services:
       - "3000:3000"
     networks:
       - sl-network
-    command: sh -c "rm -rf .next && npm run dev"
+    command: sh -c "npm ci && rm -rf .next && npm run dev"
 
 networks:
   sl-network:

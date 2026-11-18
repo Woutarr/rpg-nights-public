@@ -1,16 +1,29 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
+import { useRouter } from '@/i18n/routing';
 import { adminApi, AdminUser, GlobalRole } from '@/lib/api';
+import { organizationsApi, Organization } from '@/lib/api/endpoints/organizations';
 import { Card, Input, Select, Badge, Button, ConfirmDialog } from '@/components/ui';
+import {
+  OrgMembershipEntry,
+  UserOrganizationMembershipEditor,
+} from '@/components/admin/UserOrganizationMembershipEditor';
 import { useToast } from '@/contexts/ToastContext';
 import { useAuth } from '@/contexts/AuthContext';
 
-// Global roles (platform-wide) - Issue #99
-// Note: ORGANIZER and PARTNER are now event-scoped (ExhibitionRole)
-const ROLES: GlobalRole[] = ['SUPER_ADMIN', 'ADMIN', 'USER'];
+const ROLES: GlobalRole[] = ['SUPER_ADMIN', 'USER'];
+
+function entriesFromApi(
+  data: { organization_id: string; role: OrgMembershipEntry['role'] }[]
+): OrgMembershipEntry[] {
+  return data.map((m) => ({
+    organizationId: m.organization_id,
+    role: m.role,
+  }));
+}
 
 export default function AdminUsersPage() {
   const t = useTranslations('SuperAdmin.userManagement');
@@ -19,21 +32,56 @@ export default function AdminUsersPage() {
   const searchParams = useSearchParams();
   const { showSuccess, showError } = useToast();
   const { user: currentUser } = useAuth();
+  const router = useRouter();
 
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [membershipCounts, setMembershipCounts] = useState<Record<string, number>>({});
+  const [membershipSummaries, setMembershipSummaries] = useState<Record<string, string>>({});
 
-  // Filters
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>(searchParams.get('role') || '');
-  const [statusFilter, setStatusFilter] = useState<string>('');
+  const [statusFilter, setStatusFilter] = useState('');
 
-  // Dialogs
   const [roleChangeUser, setRoleChangeUser] = useState<AdminUser | null>(null);
   const [newRole, setNewRole] = useState<GlobalRole | null>(null);
+
+  const [orgManageUser, setOrgManageUser] = useState<AdminUser | null>(null);
+  const [orgMembershipDraft, setOrgMembershipDraft] = useState<OrgMembershipEntry[]>([]);
+
   const [statusChangeUser, setStatusChangeUser] = useState<AdminUser | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const roleLabels = useMemo(
+    () => ({
+      ADMIN: t('roleAdmin'),
+      GM: t('roleGm'),
+      MEMBER: t('roleMember'),
+    }),
+    [t]
+  );
+
+  const refreshMembershipMeta = useCallback(async (userIds: string[]) => {
+    const counts: Record<string, number> = {};
+    const summaries: Record<string, string> = {};
+    await Promise.all(
+      userIds.map(async (id) => {
+        const r = await adminApi.getUserOrganizationMemberships(id);
+        const list = r.data ?? [];
+        counts[id] = list.length;
+        if (list.length > 0) {
+          summaries[id] =
+            list.length > 1
+              ? `${list[0].organization_name} +${list.length - 1}`
+              : list[0].organization_name;
+        }
+      })
+    );
+    setMembershipCounts((prev) => ({ ...prev, ...counts }));
+    setMembershipSummaries((prev) => ({ ...prev, ...summaries }));
+  }, []);
 
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
@@ -50,16 +98,24 @@ export default function AdminUsersPage() {
       setError(response.error.message);
     } else if (response.data) {
       setUsers(response.data);
+      void refreshMembershipMeta(response.data.map((u) => u.id));
     }
 
     setIsLoading(false);
-  }, [roleFilter, statusFilter]);
+  }, [roleFilter, statusFilter, refreshMembershipMeta]);
 
   useEffect(() => {
     loadUsers();
   }, [loadUsers]);
 
-  // Filter users by search term (client-side)
+  useEffect(() => {
+    if (currentUser?.global_role !== 'SUPER_ADMIN') {
+      router.push('/admin');
+      return;
+    }
+    organizationsApi.listAdmin().then((r) => r.data && setOrganizations(r.data));
+  }, [currentUser, router]);
+
   const filteredUsers = users.filter((user) => {
     if (!search) return true;
     const searchLower = search.toLowerCase();
@@ -80,7 +136,7 @@ export default function AdminUsersPage() {
 
     setIsSubmitting(true);
     const response = await adminApi.updateUserRole(roleChangeUser.id, newRole);
-
+    setIsSubmitting(false);
     if (response.error) {
       showError(response.error.message);
     } else if (response.data) {
@@ -90,9 +146,35 @@ export default function AdminUsersPage() {
       showSuccess(t('roleUpdated'));
     }
 
-    setIsSubmitting(false);
     setRoleChangeUser(null);
     setNewRole(null);
+  };
+
+  const openOrgManage = async (user: AdminUser) => {
+    setOrgManageUser(user);
+    const res = await adminApi.getUserOrganizationMemberships(user.id);
+    setOrgMembershipDraft(res.data ? entriesFromApi(res.data) : []);
+  };
+
+  const saveOrgMemberships = async () => {
+    if (!orgManageUser) return;
+    setIsSubmitting(true);
+    const res = await adminApi.setUserOrganizationMemberships(
+      orgManageUser.id,
+      orgMembershipDraft.map((e) => ({
+        organization_id: e.organizationId,
+        role: e.role,
+      }))
+    );
+    setIsSubmitting(false);
+    if (res.error) {
+      showError(res.error.message);
+      return;
+    }
+    showSuccess(t('organizationsSaved'));
+    void refreshMembershipMeta([orgManageUser.id]);
+    setOrgManageUser(null);
+    setOrgMembershipDraft([]);
   };
 
   const handleStatusToggle = (user: AdminUser) => {
@@ -149,7 +231,6 @@ export default function AdminUsersPage() {
         {t('title')}
       </h2>
 
-      {/* Filters */}
       <div className="flex flex-col sm:flex-row gap-4">
         <div className="flex-1">
           <Input
@@ -174,7 +255,6 @@ export default function AdminUsersPage() {
         </div>
       </div>
 
-      {/* Users table */}
       <Card>
         <Card.Content className="p-0">
           {isLoading ? (
@@ -199,40 +279,28 @@ export default function AdminUsersPage() {
                     className="border-b"
                     style={{ borderColor: 'var(--color-border)' }}
                   >
-                    <th
-                      className="text-left p-4 font-medium"
-                      style={{ color: 'var(--color-text-secondary)' }}
-                    >
+                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                       {t('name')}
                     </th>
-                    <th
-                      className="text-left p-4 font-medium"
-                      style={{ color: 'var(--color-text-secondary)' }}
-                    >
+                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                       {t('email')}
                     </th>
-                    <th
-                      className="text-left p-4 font-medium"
-                      style={{ color: 'var(--color-text-secondary)' }}
-                    >
+                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                       {t('role')}
                     </th>
-                    <th
-                      className="text-left p-4 font-medium"
-                      style={{ color: 'var(--color-text-secondary)' }}
-                    >
+                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+                      {t('organization')}
+                    </th>
+                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                       {t('status')}
                     </th>
-                    <th
-                      className="text-left p-4 font-medium"
-                      style={{ color: 'var(--color-text-secondary)' }}
-                    >
+                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
+                      {t('storeCredits')}
+                    </th>
+                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                       {t('lastLogin')}
                     </th>
-                    <th
-                      className="text-right p-4 font-medium"
-                      style={{ color: 'var(--color-text-secondary)' }}
-                    >
+                    <th className="text-right p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                       {t('actions')}
                     </th>
                   </tr>
@@ -254,10 +322,7 @@ export default function AdminUsersPage() {
                           {user.email}
                         </span>
                         {!user.email_verified && (
-                          <span
-                            className="ml-2 text-xs"
-                            style={{ color: 'var(--color-text-warning)' }}
-                          >
+                          <span className="ml-2 text-xs" style={{ color: 'var(--color-text-warning)' }}>
                             ({t('unverified')})
                           </span>
                         )}
@@ -275,10 +340,32 @@ export default function AdminUsersPage() {
                           className="w-40"
                         />
                       </td>
+                      <td className="p-4 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                        {user.id === currentUser?.id ? (
+                          '—'
+                        ) : (
+                          <Button variant="ghost" size="sm" onClick={() => openOrgManage(user)}>
+                            {membershipCounts[user.id]
+                              ? t('manageOrganizationsCount', {
+                                  count: membershipCounts[user.id],
+                                })
+                              : membershipSummaries[user.id]
+                                ? t('manageOrganizationsShort', {
+                                    label: membershipSummaries[user.id],
+                                  })
+                                : t('manageOrganizations')}
+                          </Button>
+                        )}
+                      </td>
                       <td className="p-4">
                         <Badge variant={user.is_active ? 'success' : 'danger'}>
                           {user.is_active ? t('active') : t('inactive')}
                         </Badge>
+                      </td>
+                      <td className="p-4">
+                        <span style={{ color: 'var(--color-text-secondary)' }}>
+                          {user.store_credits ?? 0}
+                        </span>
                       </td>
                       <td className="p-4">
                         <span style={{ color: 'var(--color-text-muted)' }}>
@@ -289,10 +376,7 @@ export default function AdminUsersPage() {
                       </td>
                       <td className="p-4 text-right">
                         {user.id === currentUser?.id ? (
-                          <span
-                            className="text-sm"
-                            style={{ color: 'var(--color-text-muted)' }}
-                          >
+                          <span className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
                             {t('currentUser')}
                           </span>
                         ) : (
@@ -314,7 +398,6 @@ export default function AdminUsersPage() {
         </Card.Content>
       </Card>
 
-      {/* Role change confirmation */}
       <ConfirmDialog
         isOpen={!!roleChangeUser && !!newRole}
         onClose={() => {
@@ -332,7 +415,32 @@ export default function AdminUsersPage() {
         isLoading={isSubmitting}
       />
 
-      {/* Status change confirmation */}
+      <ConfirmDialog
+        isOpen={!!orgManageUser}
+        onClose={() => {
+          setOrgManageUser(null);
+          setOrgMembershipDraft([]);
+        }}
+        onConfirm={saveOrgMemberships}
+        title={t('organizationsModalTitle', {
+          name: orgManageUser?.full_name || orgManageUser?.email || '',
+        })}
+        message={t('organizationsModalHint')}
+        confirmLabel={tCommon('save')}
+        cancelLabel={tCommon('cancel')}
+        isLoading={isSubmitting}
+      >
+        <UserOrganizationMembershipEditor
+          organizations={organizations}
+          value={orgMembershipDraft}
+          onChange={setOrgMembershipDraft}
+          roleLabels={roleLabels}
+          selectOrganizationsLabel={t('selectOrganizations')}
+          membershipRoleLabel={t('membershipRole')}
+          disabled={isSubmitting}
+        />
+      </ConfirmDialog>
+
       <ConfirmDialog
         isOpen={!!statusChangeUser}
         onClose={() => setStatusChangeUser(null)}

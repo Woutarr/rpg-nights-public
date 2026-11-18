@@ -10,7 +10,7 @@ import { ThemeToggle } from './ThemeToggle';
 
 export function Header() {
   const t = useTranslations('Common');
-  const { user, isAuthenticated, logout } = useAuth();
+  const { user, isAuthenticated, isOrgPlatformAdmin, logout } = useAuth();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
@@ -35,31 +35,13 @@ export function Header() {
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center space-x-6">
             <Link
-              href="/exhibitions"
+              href="/nights"
               className="transition-colors"
               style={{ color: 'var(--color-text-secondary)' }}
             >
-              {t('exhibitions')}
+              {t('clubNights')}
             </Link>
-            {isAuthenticated && (
-              <Link
-                href="/my/agenda"
-                className="transition-colors"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                {t('myAgenda')}
-              </Link>
-            )}
-            {isAuthenticated && (
-              <Link
-                href="/my/events"
-                className="transition-colors"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                {t('myEvents')}
-              </Link>
-            )}
-            {(user?.global_role === 'SUPER_ADMIN' || user?.global_role === 'ADMIN') && (
+            {isOrgPlatformAdmin && (
               <Link
                 href="/admin"
                 className="transition-colors font-medium"
@@ -146,34 +128,14 @@ export function Header() {
           >
             <nav className="flex flex-col space-y-3">
               <Link
-                href="/exhibitions"
+                href="/nights"
                 className="px-2 py-2 rounded-lg transition-colors"
                 style={{ color: 'var(--color-text-primary)' }}
                 onClick={closeMobileMenu}
               >
-                {t('exhibitions')}
+                {t('clubNights')}
               </Link>
-              {isAuthenticated && (
-                <>
-                  <Link
-                    href="/my/agenda"
-                    className="px-2 py-2 rounded-lg transition-colors"
-                    style={{ color: 'var(--color-text-primary)' }}
-                    onClick={closeMobileMenu}
-                  >
-                    {t('myAgenda')}
-                  </Link>
-                  <Link
-                    href="/my/events"
-                    className="px-2 py-2 rounded-lg transition-colors"
-                    style={{ color: 'var(--color-text-primary)' }}
-                    onClick={closeMobileMenu}
-                  >
-                    {t('myEvents')}
-                  </Link>
-                </>
-              )}
-              {(user?.global_role === 'SUPER_ADMIN' || user?.global_role === 'ADMIN') && (
+              {isOrgPlatformAdmin && (
                 <Link
                   href="/admin"
                   className="px-2 py-2 rounded-lg transition-colors font-medium"

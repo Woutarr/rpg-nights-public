@@ -289,12 +289,13 @@ class TestJWTAuthentication:
         assert login_resp.status_code == 200
         token = login_resp.json()["access_token"]
 
-        # Access protected route (list organizations - should work)
-        orgs_resp = await client.get(
-            "/api/v1/organizations/",
+        # Access protected route (profile - should work for any logged-in user)
+        profile_resp = await client.get(
+            "/api/v1/users/me",
             headers={"Authorization": f"Bearer {token}"},
         )
-        assert orgs_resp.status_code == 200
+        assert profile_resp.status_code == 200
+        assert profile_resp.json()["email"] == "flow@example.com"
 
 
 class TestEmailVerification:

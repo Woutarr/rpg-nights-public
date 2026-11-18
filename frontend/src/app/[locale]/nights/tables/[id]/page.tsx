@@ -1,0 +1,211 @@
+'use client';
+
+import { useCallback, useEffect, useState } from 'react';
+import { useParams } from 'next/navigation';
+import { useTranslations, useLocale } from 'next-intl';
+import { Link, useRouter } from '@/i18n/routing';
+import { Button, Card, Badge } from '@/components/ui';
+import { nightsApi, NightTable, NightBooking } from '@/lib/api';
+import { formatDate, formatTime } from '@/lib/utils';
+import { useAuth } from '@/contexts/AuthContext';
+import { useToast } from '@/contexts/ToastContext';
+import { NightBookingButton } from '@/components/nights/NightBookingButton';
+import { RichTextContent } from '@/components/nights/RichTextContent';
+
+export default function NightTableDetailPage() {
+  const params = useParams();
+  const tableId = params.id as string;
+  const t = useTranslations('NightTable');
+  const locale = useLocale();
+  const { isAuthenticated, user } = useAuth();
+  const { showSuccess, showError } = useToast();
+  const router = useRouter();
+
+  const [table, setTable] = useState<NightTable | null>(null);
+  const [userBooking, setUserBooking] = useState<NightBooking | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [bookingLoading, setBookingLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const fetchTable = useCallback(async () => {
+    setLoading(true);
+    const [tableRes, bookingRes] = await Promise.all([
+      nightsApi.getTable(tableId),
+      isAuthenticated
+        ? nightsApi.getMyBooking(tableId)
+        : Promise.resolve({ data: null, error: null }),
+    ]);
+    if (tableRes.data) {
+      setTable(tableRes.data);
+    } else {
+      setError(tableRes.error?.message ?? 'Not found');
+    }
+    setUserBooking(bookingRes.data ?? null);
+    setLoading(false);
+  }, [tableId, isAuthenticated]);
+
+  useEffect(() => {
+    fetchTable();
+  }, [fetchTable]);
+
+  const handleBook = async () => {
+    if (!table) return;
+    setBookingLoading(true);
+    const res = await nightsApi.bookTable(table.id);
+    if (res.error) {
+      showError(res.error.message);
+    } else {
+      showSuccess(t('bookSeat'));
+      await fetchTable();
+    }
+    setBookingLoading(false);
+  };
+
+  const handleCancel = async () => {
+    if (!userBooking) return;
+    setBookingLoading(true);
+    const res = await nightsApi.cancelBooking(userBooking.id);
+    if (res.error) {
+      showError(res.error.message);
+    } else {
+      await fetchTable();
+    }
+    setBookingLoading(false);
+  };
+
+  if (loading) {
+    return <p className="text-slate-600 dark:text-slate-300">…</p>;
+  }
+
+  if (!table || error) {
+    return (
+      <div className="max-w-2xl mx-auto space-y-4">
+        <p className="text-red-600">{error ?? 'Not found'}</p>
+        <Link href="/nights">
+          <Button variant="secondary">{t('backToNights')}</Button>
+        </Link>
+      </div>
+    );
+  }
+
+  const isHost = user?.id === table.created_by_user_id;
+  const canCancel =
+    isHost &&
+    (table.status === 'DRAFT' || table.status === 'PUBLISHED');
+
+  const handleCancelTable = async () => {
+    if (!window.confirm(t('confirmCancelTable'))) return;
+    const res = await nightsApi.cancelTable(table.id);
+    if (res.error) {
+      showError(res.error.message);
+      return;
+    }
+    showSuccess(t('tableCancelled'));
+    router.push('/nights');
+  };
+
+  return (
+    <div className="max-w-2xl mx-auto space-y-6">
+      <Link href="/nights" className="text-sm text-slate-600 dark:text-slate-400 hover:underline">
+        ← {t('backToNights')}
+      </Link>
+
+      <Card className="p-6 space-y-4">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{table.title}</h1>
+          <div className="flex flex-wrap gap-2">
+            {isHost && (table.status === 'DRAFT' || table.status === 'PUBLISHED') && (
+              <Link href={`/nights/tables/${table.id}/edit`}>
+                <Button variant="secondary" size="sm">
+                  {t('editTable')}
+                </Button>
+              </Link>
+            )}
+            {canCancel && (
+              <Button variant="secondary" size="sm" onClick={handleCancelTable}>
+                {t('cancelTable')}
+              </Button>
+            )}
+          </div>
+        </div>
+
+        {table.game_system_name && (
+          <p className="text-slate-600 dark:text-slate-300">🎲 {table.game_system_name}</p>
+        )}
+
+        {table.venue_path && (
+          <p className="text-sm text-slate-600 dark:text-slate-400">📍 {table.venue_path}</p>
+        )}
+
+        {table.description && (
+          <div className="space-y-1">
+            <h2 className="text-sm font-medium text-slate-700 dark:text-slate-300">
+              {t('details')}
+            </h2>
+            <RichTextContent html={table.description} />
+          </div>
+        )}
+
+        {table.occurrence_starts_at && (
+          <div className="text-sm text-slate-600 dark:text-slate-400 space-y-1">
+            <p>
+              📅 {formatDate(table.occurrence_starts_at, locale)} ·{' '}
+              {formatTime(table.occurrence_starts_at, locale)}
+              {table.occurrence_ends_at &&
+                ` – ${formatTime(table.occurrence_ends_at, locale)}`}
+            </p>
+          </div>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          {table.language && <Badge>{table.language.toUpperCase()}</Badge>}
+          {table.min_age != null && table.min_age > 0 && (
+            <Badge>{t('minAge', { age: table.min_age })}</Badge>
+          )}
+          {table.max_players != null && (
+            <Badge variant="default">
+              {table.confirmed_count}/{table.max_players}
+            </Badge>
+          )}
+        </div>
+
+        {isAuthenticated && table.host && (
+          <div className="text-sm space-y-2 border-t border-slate-200 dark:border-slate-700 pt-4">
+            <p>
+              <span className="font-medium text-slate-800 dark:text-slate-200">{t('gm')}:</span>{' '}
+              {table.host.display_name}
+            </p>
+            <div>
+              <span className="font-medium text-slate-800 dark:text-slate-200">
+                {t('players')}:
+              </span>{' '}
+              {table.confirmed_players && table.confirmed_players.length > 0 ? (
+                table.confirmed_players.map((p) => p.display_name).join(', ')
+              ) : (
+                <span className="text-slate-500">{t('noPlayersYet')}</span>
+              )}
+            </div>
+            {table.waitlist_players && table.waitlist_players.length > 0 && (
+              <p>
+                <span className="font-medium text-slate-800 dark:text-slate-200">
+                  {t('waitlistPlayers')}:
+                </span>{' '}
+                {table.waitlist_players.map((p) => p.display_name).join(', ')}
+              </p>
+            )}
+          </div>
+        )}
+
+        <NightBookingButton
+          table={table}
+          userBooking={userBooking}
+          isAuthenticated={isAuthenticated}
+          onBook={handleBook}
+          onCancelBooking={handleCancel}
+          isLoading={bookingLoading}
+          currentUserId={user?.id}
+        />
+      </Card>
+    </div>
+  );
+}

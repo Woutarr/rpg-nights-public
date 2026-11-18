@@ -2,17 +2,13 @@
 Organization domain schemas (DTOs).
 """
 from datetime import datetime
-from typing import List, Optional
+from typing import Optional, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, model_validator
 
-from app.domain.shared.entity import UserGroupType, GroupRole
+from app.domain.shared.entity import OrganizationMembershipRole
 
-
-# =============================================================================
-# Organization Schemas
-# =============================================================================
 
 class OrganizationBase(BaseModel):
     """Base schema with common fields."""
@@ -31,78 +27,57 @@ class OrganizationUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     legal_registration_number: Optional[str] = Field(None, max_length=100)
     contact_email: Optional[EmailStr] = None
+    is_public: Optional[bool] = None
+
+
+class OrganizationPublicUpdate(BaseModel):
+    """Org admin may only toggle public visibility."""
+    is_public: bool
 
 
 class OrganizationRead(OrganizationBase):
     """Schema for reading an organization."""
     id: UUID
     slug: str
+    is_public: bool = False
     created_at: datetime
     updated_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
 
 
-# =============================================================================
-# UserGroup Schemas
-# =============================================================================
-
-class UserGroupBase(BaseModel):
-    """Base schema for user groups."""
-    name: str = Field(..., min_length=1, max_length=255)
-    type: UserGroupType = Field(default=UserGroupType.ASSOCIATION)
-    is_public: bool = Field(default=False)
-
-
-class UserGroupCreate(UserGroupBase):
-    """Schema for creating a user group."""
-    organization_id: UUID
-
-
-class UserGroupUpdate(BaseModel):
-    """Schema for updating a user group."""
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    type: Optional[UserGroupType] = None
-    is_public: Optional[bool] = None
-
-
-class UserGroupRead(UserGroupBase):
-    """Schema for reading a user group."""
+class OrganizationPublicRead(BaseModel):
+    """Public club-night organiser listing."""
     id: UUID
-    organization_id: UUID
-    created_at: datetime
-    updated_at: Optional[datetime] = None
+    name: str
+    slug: str
 
     model_config = ConfigDict(from_attributes=True)
 
 
-# =============================================================================
-# UserGroupMembership Schemas (#31)
-# =============================================================================
+class OrganizationMemberCreate(BaseModel):
+    """Add a user to an organisation by email or user id."""
+    email: Optional[EmailStr] = None
+    user_id: Optional[UUID] = None
+    role: OrganizationMembershipRole
 
-class GroupMemberAdd(BaseModel):
-    """Schema for adding a member to a group."""
+    @model_validator(mode="after")
+    def require_identifier(self) -> Self:
+        if not self.email and not self.user_id:
+            raise ValueError("email or user_id is required")
+        return self
+
+
+class OrganizationMemberRoleUpdate(BaseModel):
+    role: OrganizationMembershipRole
+
+
+class OrganizationMemberRead(BaseModel):
     user_id: UUID
-    group_role: GroupRole = Field(default=GroupRole.MEMBER)
-
-
-class GroupMemberUpdate(BaseModel):
-    """Schema for updating a member's role in a group."""
-    group_role: GroupRole
-
-
-class GroupMemberRead(BaseModel):
-    """Schema for reading a group member."""
-    id: UUID
-    user_id: UUID
-    user_email: str = Field(description="User's email for display")
-    user_full_name: Optional[str] = Field(None, description="User's full name")
-    group_role: GroupRole
-    joined_at: datetime
+    organization_id: UUID
+    email: str
+    full_name: Optional[str] = None
+    role: OrganizationMembershipRole
+    membership_id: UUID
 
     model_config = ConfigDict(from_attributes=True)
-
-
-class UserGroupWithMembers(UserGroupRead):
-    """Schema for reading a user group with its members."""
-    members: List[GroupMemberRead] = Field(default_factory=list)

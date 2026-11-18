@@ -21,7 +21,7 @@ interface LoginFormProps {
   redirectTo?: string;
 }
 
-export function LoginForm({ redirectTo = '/my/agenda' }: LoginFormProps) {
+export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
   const t = useTranslations('Auth');
   const tErrors = useTranslations('Errors');
   const router = useRouter();

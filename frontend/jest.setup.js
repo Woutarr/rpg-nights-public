@@ -9,7 +9,7 @@ jest.mock('next-intl', () => ({
 // Mock next/navigation
 jest.mock('next/navigation', () => ({
   useSearchParams: () => new URLSearchParams(),
-  usePathname: () => '/sessions',
+  usePathname: () => '/nights',
 }));
 
 // Mock @/i18n/routing
@@ -19,5 +19,5 @@ jest.mock('@/i18n/routing', () => ({
     push: jest.fn(),
     replace: jest.fn(),
   }),
-  usePathname: () => '/sessions',
+  usePathname: () => '/nights',
 }));
