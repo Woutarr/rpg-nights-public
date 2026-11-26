@@ -17,7 +17,12 @@ jest.mock('@/contexts/OrgContext', () => ({
 }));
 
 jest.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ isAuthenticated: false, isLoading: false, user: null }),
+  useAuth: () => ({
+    isAuthenticated: false,
+    isLoading: false,
+    user: null,
+    orgMemberships: [],
+  }),
 }));
 
 jest.mock('@/lib/api/endpoints/nights', () => ({

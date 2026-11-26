@@ -39,6 +39,19 @@ describe('OpenSeatDigestPanel', () => {
     expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
   });
 
+  it('hides copy buttons when allowCopy is false', async () => {
+    (messagingApi.getDigestPreview as jest.Mock).mockResolvedValue({
+      data: {
+        parts: ['line one'],
+        table_count: 1,
+        empty: false,
+      },
+    });
+    render(<OpenSeatDigestPanel organizationId="org-1" allowCopy={false} />);
+    expect(await screen.findByText('line one')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copy' })).not.toBeInTheDocument();
+  });
+
   it('shows copy button per part', async () => {
     (messagingApi.getDigestPreview as jest.Mock).mockResolvedValue({
       data: {

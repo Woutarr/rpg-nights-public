@@ -6,11 +6,13 @@ jest.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }));
 
+const mockUseAuth = jest.fn(() => ({
+  user: { global_role: 'USER' },
+  orgMemberships: [{ organization_id: 'org-1', role: 'ADMIN' }],
+}));
+
 jest.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    user: { global_role: 'USER' },
-    orgMemberships: [{ organization_id: 'org-1', role: 'ADMIN' }],
-  }),
+  useAuth: () => mockUseAuth(),
 }));
 
 jest.mock('@/lib/api/endpoints/messaging', () => ({
@@ -29,6 +31,10 @@ jest.mock('@/lib/api/endpoints/messaging', () => ({
 
 describe('WhatsAppIntegrationCard', () => {
   beforeEach(() => {
+    mockUseAuth.mockReturnValue({
+      user: { global_role: 'USER' },
+      orgMemberships: [{ organization_id: 'org-1', role: 'ADMIN' }],
+    });
     (messagingApi.getWhatsAppIntegration as jest.Mock).mockResolvedValue({
       data: {
         enabled: false,
@@ -49,5 +55,50 @@ describe('WhatsAppIntegrationCard', () => {
     fireEvent.click(checkbox);
     fireEvent.click(screen.getByText('acknowledge'));
     expect(messagingApi.acknowledgeWhatsAppDisclosure).toHaveBeenCalled();
+  });
+
+  it('shows phone access notice for super admin without org admin', async () => {
+    mockUseAuth.mockReturnValue({
+      user: { global_role: 'SUPER_ADMIN' },
+      orgMemberships: [],
+    });
+    (messagingApi.getWhatsAppIntegration as jest.Mock).mockResolvedValue({
+      data: {
+        enabled: false,
+        status: 'NOT_CONNECTED',
+        ui_status: 'NOT_CONFIGURED',
+        disclosure_acknowledged: true,
+      },
+    });
+    render(<WhatsAppIntegrationCard organizationId="org-1" />);
+    expect(await screen.findByText('phoneAccessRequired')).toBeInTheDocument();
+  });
+
+  it('marks non-admin groups in the dropdown', async () => {
+    (messagingApi.getWhatsAppIntegration as jest.Mock).mockResolvedValue({
+      data: {
+        enabled: false,
+        status: 'CONNECTED',
+        ui_status: 'LINKED',
+        disclosure_acknowledged: true,
+        phone_number: '+31000000000',
+        group_jid: null,
+      },
+    });
+    (messagingApi.listWhatsAppGroups as jest.Mock).mockResolvedValue({
+      data: {
+        auto_selected: null,
+        candidates: [
+          {
+            jid: 'g1@g.us',
+            name: 'Announce',
+            selfIsAdmin: false,
+          },
+        ],
+      },
+    });
+    render(<WhatsAppIntegrationCard organizationId="org-1" />);
+    expect(await screen.findByText('chooseGroup')).toBeInTheDocument();
+    expect(await screen.findByText(/Announce.*notAdminSuffix/)).toBeInTheDocument();
   });
 });

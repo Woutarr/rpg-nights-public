@@ -4,6 +4,7 @@
 - See @doc/PRD.md for product requirements.
 - See @doc/ROADMAP.md for feature prioritization.
 - See @doc/PROJECT-CONTEXT.md for project context.
+- See @doc/email-setup.md for production email (SMTP) configuration.
 - See @doc/roles-and-permissions.md for global roles, org memberships, and UI access.
 - See @backend/doc/database-schema.mmd for DB Mermaid schema.
 

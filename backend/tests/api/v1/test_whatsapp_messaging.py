@@ -195,3 +195,49 @@ async def test_whatsapp_unlink_does_not_touch_discord(
     await db_session.refresh(discord)
     assert discord.secret_encrypted == discord_webhook
     assert discord.enabled is True
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_org_admin_opt_in_clears_override(
+    org_admin_client: AsyncClient,
+    test_organization: dict,
+    db_session: AsyncSession,
+):
+    from uuid import UUID
+
+    from sqlalchemy import select
+
+    from app.core.crypto import encrypt_secret
+    from app.domain.media.entity import AuditLog
+
+    org_id = UUID(test_organization["id"])
+    repo = MessagingRepository(db_session)
+    integration = await repo.ensure_integration(org_id, MessageChannel.WHATSAPP)
+    integration.secret_encrypted = encrypt_secret('{"registered":true}')
+    integration.enabled = False
+    integration.status = IntegrationStatus.CONNECTED.value
+    integration.config = {
+        "group_jid": "g@g.us",
+        "disclosure_ack_at": "x",
+        "opted_out_by_override": True,
+        "opted_out_override_at": "2020-01-01T00:00:00+00:00",
+    }
+    await db_session.commit()
+
+    res = await org_admin_client.put(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/whatsapp",
+        json={"enabled": True},
+    )
+    assert res.status_code == 200
+    assert res.json()["override_opted_out"] is False
+    assert res.json()["enabled"] is True
+
+    await db_session.refresh(integration)
+    assert not (integration.config or {}).get("opted_out_by_override")
+
+    audits = (await db_session.execute(select(AuditLog))).scalars().all()
+    assert any(
+        (a.new_data or {}).get("override_opted_out") is False
+        and (a.new_data or {}).get("enabled_by_org_admin") is True
+        for a in audits
+    )

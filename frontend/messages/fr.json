@@ -466,7 +466,33 @@
     },
     "attention": {
       "title": "Messaging needs attention",
-      "item": "{org}: {channel} session disconnected"
+      "item": "{org}: {channel} session disconnected",
+      "setupItem": "{org}: configuration WhatsApp demandée"
+    },
+    "adminOverview": {
+      "title": "Vue d'ensemble messaging",
+      "loading": "Chargement…",
+      "org": "Organisation",
+      "whatsapp": "WhatsApp",
+      "discord": "Discord",
+      "discordOff": "Désactivé",
+      "lastDigest": "Dernier digest",
+      "actions": "Actions",
+      "requestSetup": "Demander la configuration",
+      "cancelRequest": "Annuler la demande",
+      "editTarget": "Modifier la cible",
+      "preview": "Aperçu",
+      "previewTitle": "Aperçu du digest",
+      "optOut": "Désactiver",
+      "revoke": "Révoquer",
+      "confirmRevokeTitle": "Révoquer WhatsApp ?",
+      "confirmRevoke": "Confirmer la révocation",
+      "openOrg": "Messaging org",
+      "editTargetTitle": "Groupe & heure d'envoi",
+      "sendTime": "Heure d'envoi",
+      "timezoneLabel": "Fuseau : {timezone}",
+      "chooseGroup": "Choisir un groupe",
+      "saveTarget": "Enregistrer"
     },
     "whatsapp": {
       "title": "WhatsApp",
@@ -493,11 +519,13 @@
       "confirmUnlink": "Confirm unlink",
       "status": {
         "NOT_CONFIGURED": "Not configured",
+        "SETUP_REQUESTED": "Configuration demandée",
         "LINKED": "Linked",
         "NEEDS_ATTENTION": "Needs attention",
         "OPTED_OUT": "Opted out",
         "REVOKED": "Revoked"
-      }
+      },
+      "phoneAccessRequired": "La liaison doit être faite par quelqu'un ayant accès au téléphone (un admin org)."
     },
     "orgSettingsWhatsappLink": "Messaging & WhatsApp"
   }

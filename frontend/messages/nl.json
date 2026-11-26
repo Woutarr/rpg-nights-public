@@ -467,7 +467,33 @@
     },
     "attention": {
       "title": "Berichten vereisen aandacht",
-      "item": "{org}: {channel} sessie verbroken"
+      "item": "{org}: {channel} sessie verbroken",
+      "setupItem": "{org}: WhatsApp-installatie aangevraagd"
+    },
+    "adminOverview": {
+      "title": "Berichtenoverzicht",
+      "loading": "Laden…",
+      "org": "Organisatie",
+      "whatsapp": "WhatsApp",
+      "discord": "Discord",
+      "discordOff": "Uit",
+      "lastDigest": "Laatste digest",
+      "actions": "Acties",
+      "requestSetup": "Installatie aanvragen",
+      "cancelRequest": "Aanvraag annuleren",
+      "editTarget": "Doel bewerken",
+      "preview": "Voorbeeld",
+      "previewTitle": "Digestvoorbeeld",
+      "optOut": "Uitschakelen",
+      "revoke": "Intrekken",
+      "confirmRevokeTitle": "WhatsApp intrekken?",
+      "confirmRevoke": "Intrekken bevestigen",
+      "openOrg": "Org-berichten",
+      "editTargetTitle": "Groep & verzendtijd",
+      "sendTime": "Verzendtijd",
+      "timezoneLabel": "Tijdzone: {timezone}",
+      "chooseGroup": "Kies groep",
+      "saveTarget": "Opslaan"
     },
     "whatsapp": {
       "title": "WhatsApp",
@@ -494,11 +520,13 @@
       "confirmUnlink": "Bevestig ontkoppelen",
       "status": {
         "NOT_CONFIGURED": "Niet ingesteld",
+        "SETUP_REQUESTED": "Installatie aangevraagd",
         "LINKED": "Gekoppeld",
         "NEEDS_ATTENTION": "Aandacht nodig",
         "OPTED_OUT": "Uitgeschakeld",
         "REVOKED": "Ingetrokken"
-      }
+      },
+      "phoneAccessRequired": "Koppelen moet door iemand met toegang tot de telefoon (een org-beheerder)."
     },
     "orgSettingsWhatsappLink": "Berichten & WhatsApp"
   }
