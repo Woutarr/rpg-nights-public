@@ -25,6 +25,7 @@ class _RecordingBackend:
 async def test_attention_email_sent_once(
     db_session: AsyncSession,
     test_organization: dict,
+    test_org_admin: dict,
     monkeypatch: pytest.MonkeyPatch,
 ):
     from uuid import UUID
