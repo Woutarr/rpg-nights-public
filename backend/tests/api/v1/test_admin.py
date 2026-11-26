@@ -16,8 +16,8 @@ class TestListUsers:
 
         assert response.status_code == 200
         data = response.json()
-        # Should have at least: super_admin, organizer, user
-        assert len(data) >= 3
+        assert data["total"] >= 3
+        assert len(data["items"]) >= 3
 
     async def test_list_users_filter_by_role(
         self, admin_client: AsyncClient, test_user: dict
@@ -29,7 +29,7 @@ class TestListUsers:
 
         assert response.status_code == 200
         data = response.json()
-        assert all(u["global_role"] == "USER" for u in data)
+        assert all(u["global_role"] == "USER" for u in data["items"])
 
     async def test_list_users_forbidden_for_non_admin(
         self, auth_client: AsyncClient
@@ -45,6 +45,15 @@ class TestListUsers:
         response = await client.get("/api/v1/admin/users")
 
         assert response.status_code == 401
+
+
+class TestPlatformStats:
+    async def test_platform_stats_as_admin(self, admin_client: AsyncClient):
+        response = await admin_client.get("/api/v1/admin/stats")
+        assert response.status_code == 200
+        data = response.json()
+        assert "users" in data
+        assert "total" in data["users"]
 
 
 class TestGetUser:

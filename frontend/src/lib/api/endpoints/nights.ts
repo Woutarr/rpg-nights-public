@@ -49,6 +49,7 @@ export interface NightSeries {
   occurs_on?: string | null;
   open_weeks: number;
   moderation_required: boolean;
+  waitlist_enabled: boolean;
 }
 
 export interface GameSystem {
@@ -78,6 +79,8 @@ export interface NightTable {
   cancelled_at?: string | null;
   confirmed_count: number;
   waitlist_count: number;
+  waitlist_enabled?: boolean;
+  max_waitlist?: number | null;
   organization_id?: string;
   occurrence_starts_at?: string;
   occurrence_ends_at?: string;
@@ -93,6 +96,19 @@ export interface NightBooking {
   user_id: string;
   status: string;
   paid?: boolean;
+}
+
+export interface MyNightBooking {
+  id: string;
+  night_table_id: string;
+  status: string;
+  paid: boolean;
+  table_title: string;
+  occurrence_starts_at: string;
+  occurrence_ends_at: string;
+  organization_id: string;
+  organization_name: string;
+  organization_slug: string;
 }
 
 export interface NightTableAdminRow {
@@ -156,6 +172,7 @@ export const nightsApi = {
     occurs_on?: string;
     open_weeks?: number;
     moderation_required?: boolean;
+    waitlist_enabled?: boolean;
   }) => api.post<NightSeries>('/api/v1/nights/series', data),
   updateSeries: (id: string, data: Partial<NightSeries>) =>
     api.patch<NightSeries>(`/api/v1/nights/series/${id}`, data),
@@ -244,14 +261,22 @@ export const nightsApi = {
     status?: string;
     organization_id?: string;
     attention?: string;
+    skip?: number;
+    limit?: number;
+    sort?: string;
   }) => {
     const q = new URLSearchParams();
     if (params?.search) q.set('search', params.search);
     if (params?.status) q.set('status', params.status);
     if (params?.organization_id) q.set('organization_id', params.organization_id);
     if (params?.attention) q.set('attention', params.attention);
+    if (params?.skip !== undefined) q.set('skip', String(params.skip));
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    if (params?.sort) q.set('sort', params.sort);
     const suffix = q.toString() ? `?${q.toString()}` : '';
-    return api.get<NightTableAdminRow[]>(`/api/v1/nights/admin/tables${suffix}`);
+    return api.get<{ items: NightTableAdminRow[]; total: number }>(
+      `/api/v1/nights/admin/tables${suffix}`
+    );
   },
 
   listAdminTableBookings: (nightTableId: string) =>
@@ -266,6 +291,8 @@ export const nightsApi = {
     api.post<NightTable>(`/api/v1/nights/admin/tables/${nightTableId}/close`, {
       payments,
     }),
+
+  listMyBookings: () => api.get<MyNightBooking[]>('/api/v1/nights/my-bookings'),
 
   bookTable: (nightTableId: string) =>
     api.post<NightBooking>(`/api/v1/nights/tables/${nightTableId}/bookings`, {}),

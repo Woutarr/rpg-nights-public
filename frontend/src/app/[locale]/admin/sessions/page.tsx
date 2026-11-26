@@ -54,7 +54,7 @@ export default function AdminSessionsPage() {
       attention: attention || undefined,
     });
     if (res.error) setError(res.error.message);
-    else if (res.data) setRows(res.data);
+    else if (res.data) setRows(res.data.items);
     setLoading(false);
   }, [search, statusFilter, orgFilter, attention, isSuperAdmin]);
 

@@ -32,7 +32,10 @@ export function NightBookingButton({
   const available = (table.max_players ?? 0) - table.confirmed_count;
   const isFull = available <= 0;
   const canBook = table.status === 'PUBLISHED' && !isFull;
-  const canJoinWaitlist = table.status === 'PUBLISHED' && isFull;
+  const canJoinWaitlist =
+    table.status === 'PUBLISHED' &&
+    isFull &&
+    table.waitlist_enabled !== false;
 
   if (table.status !== 'PUBLISHED') {
     return (

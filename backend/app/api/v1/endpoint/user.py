@@ -18,7 +18,17 @@ from app.core.email import EmailMessage, get_email_backend
 from app.core.templates import render_email_change, render_password_changed
 from app.domain.user.entity import User
 from app.core.security import verify_password, get_password_hash
-from app.domain.user.schemas import UserRead, UserProfileUpdate
+from app.domain.user.schemas import (
+    UserDeletionRequest,
+    UserPreferencesUpdate,
+    UserProfileUpdate,
+    UserRead,
+)
+from app.services.gdpr import (
+    build_user_data_export,
+    record_audit,
+    request_account_deletion,
+)
 from app.api.deps import get_current_active_user
 
 router = APIRouter()
@@ -312,4 +322,45 @@ async def verify_email_change(
         success=True,
         message="Email address changed successfully",
     )
+
+
+@router.get("/me/data-export")
+async def export_my_data(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    payload = await build_user_data_export(db, current_user)
+    await record_audit(db, current_user.id, "gdpr.data_export", {})
+    await db.commit()
+    return payload
+
+
+@router.patch("/me/preferences", response_model=UserRead)
+async def update_my_preferences(
+    data: UserPreferencesUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(current_user, field, value)
+    await db.flush()
+    await db.refresh(current_user)
+    return current_user
+
+
+@router.post("/me/delete-request", response_model=UserRead)
+async def request_delete_my_account(
+    data: UserDeletionRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    if not verify_password(data.password, current_user.hashed_password):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
+        )
+    user = await request_account_deletion(db, current_user)
+    await db.commit()
+    await db.refresh(user)
+    return user
 

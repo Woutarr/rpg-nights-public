@@ -163,3 +163,21 @@ class TestPasswordChange:
         )
 
         assert response.status_code == 422
+
+
+class TestGdprUserEndpoints:
+    async def test_data_export(self, auth_client: AsyncClient):
+        response = await auth_client.get("/api/v1/users/me/data-export")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["schema_version"] == "1.0"
+        assert "user" in body
+        assert "bookings" in body
+
+    async def test_update_preferences(self, auth_client: AsyncClient):
+        response = await auth_client.patch(
+            "/api/v1/users/me/preferences",
+            json={"marketing_emails": True},
+        )
+        assert response.status_code == 200
+        assert response.json()["marketing_emails"] is True

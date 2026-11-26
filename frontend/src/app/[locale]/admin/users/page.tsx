@@ -35,6 +35,9 @@ export default function AdminUsersPage() {
   const router = useRouter();
 
   const [users, setUsers] = useState<AdminUser[]>([]);
+  const [userTotal, setUserTotal] = useState(0);
+  const [userPage, setUserPage] = useState(0);
+  const pageSize = 25;
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -87,7 +90,15 @@ export default function AdminUsersPage() {
     setIsLoading(true);
     setError(null);
 
-    const params: { role?: GlobalRole; is_active?: boolean } = {};
+    const params: {
+      role?: GlobalRole;
+      is_active?: boolean;
+      skip: number;
+      limit: number;
+    } = {
+      skip: userPage * pageSize,
+      limit: pageSize,
+    };
     if (roleFilter) params.role = roleFilter as GlobalRole;
     if (statusFilter === 'active') params.is_active = true;
     if (statusFilter === 'inactive') params.is_active = false;
@@ -97,12 +108,13 @@ export default function AdminUsersPage() {
     if (response.error) {
       setError(response.error.message);
     } else if (response.data) {
-      setUsers(response.data);
-      void refreshMembershipMeta(response.data.map((u) => u.id));
+      setUsers(response.data.items);
+      setUserTotal(response.data.total);
+      void refreshMembershipMeta(response.data.items.map((u) => u.id));
     }
 
     setIsLoading(false);
-  }, [roleFilter, statusFilter, refreshMembershipMeta]);
+  }, [roleFilter, statusFilter, refreshMembershipMeta, userPage]);
 
   useEffect(() => {
     loadUsers();
@@ -397,6 +409,33 @@ export default function AdminUsersPage() {
           )}
         </Card.Content>
       </Card>
+
+      {userTotal > pageSize && (
+        <div className="flex items-center justify-between text-sm">
+          <span>
+            {userPage * pageSize + 1}–{Math.min((userPage + 1) * pageSize, userTotal)} /{' '}
+            {userTotal}
+          </span>
+          <div className="flex gap-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={userPage === 0}
+              onClick={() => setUserPage((p) => Math.max(0, p - 1))}
+            >
+              {tCommon('previous')}
+            </Button>
+            <Button
+              variant="secondary"
+              size="sm"
+              disabled={(userPage + 1) * pageSize >= userTotal}
+              onClick={() => setUserPage((p) => p + 1)}
+            >
+              {tCommon('next')}
+            </Button>
+          </div>
+        </div>
+      )}
 
       <ConfirmDialog
         isOpen={!!roleChangeUser && !!newRole}

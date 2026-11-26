@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.domain.user.entity import User
 from app.domain.user.schemas import (
+    PaginatedUsersResponse,
     UserOrganizationMembershipRead,
     UserOrganizationMembershipsUpdate,
     UserRead,
@@ -29,23 +30,42 @@ router = APIRouter()
 require_admin = require_org_platform_admin
 
 
-@router.get("/users", response_model=List[UserRead])
+@router.get("/users", response_model=PaginatedUsersResponse)
 async def list_users(
     role: Optional[str] = None,
     is_active: Optional[bool] = None,
     skip: int = 0,
-    limit: int = 100,
+    limit: int = 50,
+    sort: str = "name",
     _: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    query = select(User)
+    base = select(User)
     if role:
-        query = query.where(User.global_role == role)
+        base = base.where(User.global_role == role)
     if is_active is not None:
-        query = query.where(User.is_active == is_active)
-    query = query.order_by(User.full_name.asc(), User.email.asc()).offset(skip).limit(limit)
+        base = base.where(User.is_active == is_active)
+
+    count_q = select(func.count(User.id))
+    if role:
+        count_q = count_q.where(User.global_role == role)
+    if is_active is not None:
+        count_q = count_q.where(User.is_active == is_active)
+    total = (await db.execute(count_q)).scalar() or 0
+
+    order = User.email.asc()
+    if sort == "-name":
+        order = User.full_name.desc().nullslast()
+    elif sort == "name":
+        order = User.full_name.asc().nullslast()
+    elif sort == "-email":
+        order = User.email.desc()
+    elif sort == "email":
+        order = User.email.asc()
+
+    query = base.order_by(order).offset(skip).limit(limit)
     result = await db.execute(query)
-    return result.scalars().all()
+    return PaginatedUsersResponse(items=result.scalars().all(), total=total)
 
 
 @router.get("/users/{user_id}", response_model=UserRead)

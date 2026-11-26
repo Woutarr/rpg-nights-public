@@ -32,15 +32,20 @@ export const adminApi = {
    * List all users with optional filters.
    * Requires: SUPER_ADMIN
    */
-  listUsers: async (params?: ListUsersParams): Promise<ApiResponse<AdminUser[]>> => {
+  listUsers: async (
+    params?: ListUsersParams & { sort?: string }
+  ): Promise<ApiResponse<{ items: AdminUser[]; total: number }>> => {
     const searchParams = new URLSearchParams();
     if (params?.role) searchParams.set('role', params.role);
     if (params?.is_active !== undefined) searchParams.set('is_active', String(params.is_active));
     if (params?.skip !== undefined) searchParams.set('skip', String(params.skip));
     if (params?.limit !== undefined) searchParams.set('limit', String(params.limit));
+    if (params?.sort) searchParams.set('sort', params.sort);
 
     const query = searchParams.toString();
-    return api.get<AdminUser[]>(`/api/v1/admin/users${query ? `?${query}` : ''}`);
+    return api.get<{ items: AdminUser[]; total: number }>(
+      `/api/v1/admin/users${query ? `?${query}` : ''}`
+    );
   },
 
   /**

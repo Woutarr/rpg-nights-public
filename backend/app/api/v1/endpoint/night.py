@@ -15,12 +15,14 @@ from app.domain.night.schemas import (
     GameSystemCreate,
     GameSystemMergeRequest,
     GameSystemRead,
+    MyNightBookingRead,
     NightBookingRead,
     NightOccurrenceRead,
     NightSeriesCreate,
     NightSeriesRead,
     NightSeriesUpdate,
     NightTableAdminBookingRead,
+    PaginatedNightTableAdminResponse,
     NightTableAdminRead,
     NightTableCloseRequest,
     NightTableCreate,
@@ -63,10 +65,12 @@ async def _to_night_table_read(
     organization_id = None
     occurrence_starts_at = None
     occurrence_ends_at = None
+    waitlist_enabled = True
     if occ is not None:
         organization_id = occ.series.organization_id
         occurrence_starts_at = occ.starts_at
         occurrence_ends_at = occ.ends_at
+        waitlist_enabled = bool(getattr(occ.series, "waitlist_enabled", True))
     venue_path = await service.venue_path_for_room_table(table.room_table_id)
     host = None
     confirmed_players = None
@@ -86,6 +90,8 @@ async def _to_night_table_read(
         min_age=table.min_age,
         min_players=table.min_players,
         max_players=table.max_players,
+        max_waitlist=table.max_waitlist,
+        waitlist_enabled=waitlist_enabled,
         status=table.status,
         cancelled_at=table.cancelled_at,
         confirmed_count=confirmed,
@@ -497,25 +503,32 @@ async def cancel_night_table(
     )
 
 
-@router.get("/admin/tables", response_model=List[NightTableAdminRead])
+@router.get("/admin/tables", response_model=PaginatedNightTableAdminResponse)
 async def list_admin_night_tables(
     search: Optional[str] = None,
     status: Optional[str] = Query(None, alias="status"),
     organization_id: Optional[UUID] = None,
     attention: Optional[str] = None,
+    skip: int = 0,
+    limit: int = 50,
+    sort: str = "-starts_at",
     current_user: User = Depends(require_admin),
     service: NightService = Depends(get_night_service),
 ):
     att: Optional[str] = None
     if attention in ("unpaid", "started", "cancelled"):
         att = attention
-    return await service.list_tables_admin(
+    items, total = await service.list_tables_admin(
         current_user,
         search=search,
         status_filter=status,
         organization_id=organization_id,
         attention=att,
+        skip=skip,
+        limit=limit,
+        sort=sort,
     )
+    return PaginatedNightTableAdminResponse(items=items, total=total)
 
 
 @router.get(
@@ -571,6 +584,15 @@ async def close_night_table(
 
 
 # --- Player bookings ---------------------------------------------------------------
+
+@router.get("/my-bookings", response_model=List[MyNightBookingRead])
+async def list_my_night_bookings(
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    rows = await service.list_my_bookings(current_user)
+    return [MyNightBookingRead(**row) for row in rows]
+
 
 @router.post(
     "/tables/{night_table_id}/bookings",

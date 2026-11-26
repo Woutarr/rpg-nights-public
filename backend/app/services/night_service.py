@@ -146,6 +146,7 @@ class NightService:
             occurs_on=data.occurs_on,
             open_weeks=data.open_weeks,
             moderation_required=data.moderation_required,
+            waitlist_enabled=data.waitlist_enabled,
         )
         self.db.add(series)
         await self.db.commit()
@@ -696,6 +697,7 @@ class NightService:
             min_age=data.min_age,
             min_players=data.min_players,
             max_players=data.max_players,
+            max_waitlist=data.max_waitlist,
             status=status_value,
         )
         self.db.add(table)
@@ -1015,6 +1017,53 @@ class NightService:
                 waitlist.append(participant)
         return host, confirmed, waitlist
 
+    async def list_my_bookings(self, user: User) -> list[dict]:
+        now_utc = datetime.now(tz=ZoneInfo("UTC"))
+        result = await self.db.execute(
+            select(
+                NightBooking,
+                NightTable,
+                NightOccurrence,
+                Organization,
+            )
+            .join(NightTable, NightBooking.night_table_id == NightTable.id)
+            .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
+            .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
+            .join(Organization, NightSeries.organization_id == Organization.id)
+            .where(
+                NightBooking.user_id == user.id,
+                NightBooking.status != NightBookingStatus.CANCELLED.value,
+                NightTable.status != NightTableStatus.CANCELLED.value,
+            )
+            .order_by(NightOccurrence.starts_at.desc())
+        )
+        rows: list[dict] = []
+        for booking, table, occ, org in result.all():
+            rows.append(
+                {
+                    "id": booking.id,
+                    "night_table_id": booking.night_table_id,
+                    "status": booking.status,
+                    "paid": booking.paid,
+                    "table_title": table.title,
+                    "occurrence_starts_at": occ.starts_at,
+                    "occurrence_ends_at": occ.ends_at,
+                    "organization_id": org.id,
+                    "organization_name": org.name,
+                    "organization_slug": org.slug,
+                    "is_upcoming": occ.starts_at > now_utc,
+                }
+            )
+        rows.sort(
+            key=lambda r: (
+                0 if r["is_upcoming"] else 1,
+                r["occurrence_starts_at"],
+            )
+        )
+        for row in rows:
+            row.pop("is_upcoming", None)
+        return rows
+
     async def get_my_booking(
         self, night_table_id: UUID, user_id: UUID
     ) -> Optional[NightBooking]:
@@ -1130,7 +1179,10 @@ class NightService:
         attention: Optional[
             Literal["unpaid", "started", "cancelled"]
         ] = None,
-    ) -> list[NightTableAdminRead]:
+        skip: int = 0,
+        limit: int = 50,
+        sort: str = "-starts_at",
+    ) -> tuple[list[NightTableAdminRead], int]:
         await self.run_archive_sweep()
         query = (
             select(NightTable, User, Organization, NightOccurrence, GameSystem)
@@ -1145,7 +1197,7 @@ class NightService:
         admin_org_ids = await self._admin_organization_ids(user)
         if admin_org_ids is not None:
             if not admin_org_ids:
-                return []
+                return [], 0
             query = query.where(Organization.id.in_(admin_org_ids))
         elif organization_id is not None:
             query = query.where(Organization.id == organization_id)
@@ -1213,7 +1265,19 @@ class NightService:
                     cancelled_at=table.cancelled_at,
                 )
             )
-        return out
+        if sort == "title":
+            out.sort(key=lambda r: r.title.lower())
+        elif sort == "-title":
+            out.sort(key=lambda r: r.title.lower(), reverse=True)
+        elif sort == "starts_at":
+            out.sort(key=lambda r: r.occurrence_starts_at or datetime.min.replace(tzinfo=ZoneInfo("UTC")))
+        else:
+            out.sort(
+                key=lambda r: r.occurrence_starts_at or datetime.min.replace(tzinfo=ZoneInfo("UTC")),
+                reverse=True,
+            )
+        total = len(out)
+        return out[skip : skip + limit], total
 
     async def admin_bookings_for_table(
         self, night_table_id: UUID, user: User
@@ -1300,11 +1364,25 @@ class NightService:
             )
         )
         count = confirmed.scalar() or 0
-        booking_status = (
-            NightBookingStatus.CONFIRMED.value
-            if count < table.max_players
-            else NightBookingStatus.WAITING_LIST.value
-        )
+        if count >= table.max_players:
+            series = await self._get_series(occ.series_id)
+            if not series.waitlist_enabled:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This table is full and waitlist is disabled",
+                )
+            _, waitlist_count = await self.booking_counts(night_table_id)
+            if (
+                table.max_waitlist is not None
+                and waitlist_count >= table.max_waitlist
+            ):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="The waitlist is full",
+                )
+            booking_status = NightBookingStatus.WAITING_LIST.value
+        else:
+            booking_status = NightBookingStatus.CONFIRMED.value
 
         booking = NightBooking(
             night_table_id=night_table_id,

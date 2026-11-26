@@ -110,6 +110,7 @@ erDiagram
         int weekday
         int min_players "nullable"
         boolean moderation_required
+        boolean waitlist_enabled
         datetime created_at
         datetime updated_at
     }
@@ -136,6 +137,7 @@ erDiagram
         int min_age "nullable"
         int min_players "nullable"
         int max_players "nullable for drafts"
+        int max_waitlist "nullable"
         enum status "DRAFT|PUBLISHED|CANCELLED|..."
         datetime cancelled_at "nullable"
         datetime room_table_reserved_at "nullable"

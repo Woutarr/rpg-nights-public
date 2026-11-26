@@ -33,6 +33,21 @@ export const userApi = {
     return api.put<User>('/api/v1/users/me', data);
   },
 
+  exportMyData: async (): Promise<ApiResponse<Record<string, unknown>>> => {
+    return api.get<Record<string, unknown>>('/api/v1/users/me/data-export');
+  },
+
+  updatePreferences: async (data: {
+    email_notifications?: boolean;
+    marketing_emails?: boolean;
+  }): Promise<ApiResponse<User>> => {
+    return api.patch<User>('/api/v1/users/me/preferences', data);
+  },
+
+  requestAccountDeletion: async (password: string): Promise<ApiResponse<User>> => {
+    return api.post<User>('/api/v1/users/me/delete-request', { password });
+  },
+
   /**
    * Change current user's password.
    */

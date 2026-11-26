@@ -12,16 +12,15 @@ Convention-era features (exhibitions, partners, in-app notifications, GROG sync)
 | Epic 0 — Platform admin | Implemented |
 | Epic N — Org & venue setup | Implemented |
 | Epic G — GM hosting | Implemented |
-| Epic P — Player booking | Partial (waitlist works; per-series waitlist config pending) |
+| Epic P — Player booking | Implemented (emails, my bookings, waitlist config) |
 | Epic A — Auth & account | Implemented |
-| Epic E — GDPR | Privacy consent only; export/deletion pending |
+| Epic E — GDPR | Partial (export, preferences, deletion schedule + anonymise worker) |
 
 ## Not implemented
 
 | Feature | PRD | Issue |
 |---------|-----|-------|
-| Waitlist configuration (toggle / cap) | JS.P.3 | #70–#72 |
-| Booking transactional emails | JS.P.2, JS.P.3 | (plan phase 1) |
+| GDPR admin request UI (#53), retention docs (#52) | JS.E.* | #52–#53 |
 | Multi-language booking emails | — | #41 (partial for auth only) |
 | Data access / export | JS.E.* | #48 |
 | Account deletion | JS.E.* | #49 |

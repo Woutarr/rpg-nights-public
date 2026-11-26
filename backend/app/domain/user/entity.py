@@ -73,6 +73,12 @@ class User(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
 
+    email_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
+    marketing_emails: Mapped[bool] = mapped_column(Boolean, default=False)
+    deletion_requested_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     organization: Mapped[Optional["Organization"]] = relationship(
         foreign_keys=[organization_id]
     )

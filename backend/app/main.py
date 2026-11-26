@@ -1,15 +1,43 @@
 """
 FastAPI application entry point.
 """
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
 from app.api.v1.endpoint import admin, auth, game, organization, user, night
+from app.core.database import AsyncSessionLocal
+from app.services.gdpr import process_due_account_deletions
+
+
+async def _gdpr_deletion_worker() -> None:
+    while True:
+        await asyncio.sleep(3600)
+        try:
+            async with AsyncSessionLocal() as session:
+                await process_due_account_deletions(session)
+        except Exception:
+            pass
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    task = asyncio.create_task(_gdpr_deletion_worker())
+    yield
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
 
 app = FastAPI(
     title="Structura Ludis API",
     version="0.1.0",
     description="Backend for club night and organisation management",
     redirect_slashes=False,
+    lifespan=lifespan,
 )
 
 app.include_router(

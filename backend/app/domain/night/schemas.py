@@ -63,6 +63,7 @@ class NightSeriesCreate(BaseModel):
     occurs_on: Optional[date] = None
     open_weeks: int = Field(default=4, ge=1, le=52)
     moderation_required: bool = False
+    waitlist_enabled: bool = True
 
     @model_validator(mode="after")
     def validate_recurrence_fields(self) -> NightSeriesCreate:
@@ -89,6 +90,7 @@ class NightSeriesUpdate(BaseModel):
     occurs_on: Optional[date] = None
     open_weeks: Optional[int] = Field(None, ge=1, le=52)
     moderation_required: Optional[bool] = None
+    waitlist_enabled: Optional[bool] = None
 
 
 class NightSeriesRead(BaseModel):
@@ -106,6 +108,7 @@ class NightSeriesRead(BaseModel):
     occurs_on: Optional[date] = None
     open_weeks: int
     moderation_required: bool
+    waitlist_enabled: bool = True
 
 
 class NightOccurrenceRead(BaseModel):
@@ -146,6 +149,7 @@ class NightTableCreate(BaseModel):
     min_age: Optional[int] = Field(None, ge=0, le=99)
     min_players: Optional[int] = Field(None, ge=1, le=20)
     max_players: Optional[int] = Field(None, ge=1, le=20)
+    max_waitlist: Optional[int] = Field(None, ge=0, le=100)
 
     @model_validator(mode="after")
     def validate_publish_fields(self) -> NightTableCreate:
@@ -185,6 +189,7 @@ class NightTableUpdate(BaseModel):
     min_age: Optional[int] = Field(None, ge=0, le=99)
     min_players: Optional[int] = Field(None, ge=1, le=20)
     max_players: Optional[int] = Field(None, ge=1, le=20)
+    max_waitlist: Optional[int] = Field(None, ge=0, le=100)
 
     @model_validator(mode="after")
     def require_at_least_one_field(self) -> NightTableUpdate:
@@ -257,6 +262,8 @@ class NightTableRead(BaseModel):
     cancelled_at: Optional[datetime] = None
     confirmed_count: int = 0
     waitlist_count: int = 0
+    waitlist_enabled: bool = True
+    max_waitlist: Optional[int] = None
     organization_id: Optional[UUID] = None
     occurrence_starts_at: Optional[datetime] = None
     occurrence_ends_at: Optional[datetime] = None
@@ -274,6 +281,24 @@ class NightBookingRead(BaseModel):
     user_id: UUID
     status: str
     paid: bool = False
+
+
+class MyNightBookingRead(BaseModel):
+    id: UUID
+    night_table_id: UUID
+    status: str
+    paid: bool
+    table_title: str
+    occurrence_starts_at: datetime
+    occurrence_ends_at: datetime
+    organization_id: UUID
+    organization_name: str
+    organization_slug: str
+
+
+class PaginatedNightTableAdminResponse(BaseModel):
+    items: list[NightTableAdminRead]
+    total: int
 
 
 class VenuePathRead(BaseModel):

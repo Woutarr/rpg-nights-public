@@ -36,6 +36,9 @@ class UserRead(UserBase):
     store_credits: int = 0
     last_login: Optional[datetime] = None
     privacy_accepted_at: Optional[datetime] = None
+    email_notifications: bool = True
+    marketing_emails: bool = False
+    deletion_requested_at: Optional[datetime] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 
@@ -72,6 +75,20 @@ class UserRoleUpdate(BaseModel):
 class UserStatusUpdate(BaseModel):
     """Schema for activating/deactivating a user (Super Admin only)."""
     is_active: bool
+
+
+class UserPreferencesUpdate(BaseModel):
+    email_notifications: Optional[bool] = None
+    marketing_emails: Optional[bool] = None
+
+
+class UserDeletionRequest(BaseModel):
+    password: str
+
+
+class PaginatedUsersResponse(BaseModel):
+    items: List[UserRead]
+    total: int
 
 
 class UserProfileUpdate(BaseModel):

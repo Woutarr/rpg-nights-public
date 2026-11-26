@@ -39,6 +39,21 @@ describe('NightBookingButton', () => {
     expect(screen.getByText('bookSeat')).toBeInTheDocument();
   });
 
+  it('shows full when waitlist disabled', () => {
+    render(
+      <NightBookingButton
+        table={{
+          ...baseTable,
+          confirmed_count: 4,
+          waitlist_enabled: false,
+        }}
+        isAuthenticated
+        onBook={jest.fn()}
+      />
+    );
+    expect(screen.getByText('full')).toBeInTheDocument();
+  });
+
   it('shows waitlist when full', () => {
     render(
       <NightBookingButton

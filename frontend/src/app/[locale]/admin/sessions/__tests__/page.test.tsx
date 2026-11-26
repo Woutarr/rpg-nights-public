@@ -18,7 +18,7 @@ jest.mock('@/contexts/AuthContext', () => ({
 
 jest.mock('@/lib/api', () => ({
   nightsApi: {
-    listAdminTables: jest.fn().mockResolvedValue({ data: [] }),
+    listAdminTables: jest.fn().mockResolvedValue({ data: { items: [], total: 0 } }),
     listAdminTableBookings: jest.fn(),
     closeAdminTable: jest.fn(),
     cancelTable: jest.fn(),

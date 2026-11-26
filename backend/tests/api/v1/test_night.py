@@ -307,6 +307,34 @@ async def test_night_booking_waitlist_and_promote(
 
 
 @pytest.mark.asyncio
+async def test_list_my_bookings(
+    db_session: AsyncSession, night_stack: dict, test_user: dict
+):
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Fate",
+            title="Mine",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    player = await db_session.get(User, UUID(test_user["id"]))
+    await service.book_table(table.id, player)
+    rows = await service.list_my_bookings(player)
+    assert len(rows) >= 1
+    assert rows[0]["table_title"] == "Mine"
+
+
+@pytest.mark.asyncio
 async def test_book_table_queues_confirmation_email_task(
     db_session: AsyncSession, night_stack: dict, test_user: dict
 ):
@@ -391,6 +419,74 @@ async def test_promote_waitlist_skips_player_with_overlapping_booking(
     await db_session.refresh(b3)
     assert b2.status == "WAITING_LIST"
     assert b3.status == "CONFIRMED"
+
+
+@pytest.mark.asyncio
+async def test_booking_rejects_when_waitlist_disabled(
+    db_session: AsyncSession, night_stack: dict, test_user: dict, second_test_user: dict
+):
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    series = await service._get_series(UUID(night_stack["series_id"]))
+    series.waitlist_enabled = False
+    await db_session.commit()
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Fate",
+            title="No waitlist",
+            language="en",
+            max_players=1,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    p1 = await db_session.get(User, UUID(test_user["id"]))
+    p2 = await db_session.get(User, UUID(second_test_user["id"]))
+    await service.book_table(table.id, p1)
+    with pytest.raises(Exception) as exc:
+        await service.book_table(table.id, p2)
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_booking_rejects_when_waitlist_at_capacity(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+    third_test_user: dict,
+):
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Fate",
+            title="Capped waitlist",
+            language="en",
+            max_players=1,
+            max_waitlist=1,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    p1 = await db_session.get(User, UUID(test_user["id"]))
+    p2 = await db_session.get(User, UUID(second_test_user["id"]))
+    p3 = await db_session.get(User, UUID(third_test_user["id"]))
+    await service.book_table(table.id, p1)
+    await service.book_table(table.id, p2)
+    with pytest.raises(Exception) as exc:
+        await service.book_table(table.id, p3)
+    assert exc.value.status_code == 409
 
 
 @pytest.mark.asyncio

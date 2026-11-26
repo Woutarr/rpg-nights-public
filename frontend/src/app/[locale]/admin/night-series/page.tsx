@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Button, Input, Card, Select, Modal } from '@/components/ui';
+import { Button, Input, Card, Select, Modal, Checkbox } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
 import { nightsApi, NightSeries, NightSeriesFrequency, OrganizationSummary } from '@/lib/api';
 import { organizationsApi, Organization } from '@/lib/api/endpoints/organizations';
@@ -47,6 +47,7 @@ export default function AdminNightSeriesPage() {
   const [weekday, setWeekday] = useState('2');
   const [dayOfMonth, setDayOfMonth] = useState('15');
   const [occursOn, setOccursOn] = useState(defaultOccursOn);
+  const [waitlistEnabled, setWaitlistEnabled] = useState(true);
 
   const load = () => nightsApi.listSeries().then((r) => r.data && setSeries(r.data));
 
@@ -97,6 +98,7 @@ export default function AdminNightSeriesPage() {
       day_of_month: frequency === 'MONTHLY' ? Number(dayOfMonth) : undefined,
       occurs_on: frequency === 'ONCE' ? occursOn : undefined,
       open_weeks: 4,
+      waitlist_enabled: waitlistEnabled,
     });
     setIsSubmitting(false);
     if (res.error) {
@@ -208,6 +210,11 @@ export default function AdminNightSeriesPage() {
               onChange={(e) => setOccursOn(e.target.value)}
             />
           )}
+          <Checkbox
+            label={t('waitlistEnabled')}
+            checked={waitlistEnabled}
+            onChange={(e) => setWaitlistEnabled(e.target.checked)}
+          />
         </div>
       </Modal>
     </div>

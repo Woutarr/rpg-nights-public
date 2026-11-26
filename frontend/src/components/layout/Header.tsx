@@ -55,6 +55,15 @@ export function Header() {
             >
               {t('clubNights')}
             </Link>
+            {isAuthenticated && (
+              <Link
+                href="/my/bookings"
+                className="transition-colors"
+                style={{ color: 'var(--color-text-secondary)' }}
+              >
+                {t('myBookings')}
+              </Link>
+            )}
             {isOrgPlatformAdmin && (
               <Link
                 href="/admin"
@@ -149,6 +158,16 @@ export function Header() {
               >
                 {t('clubNights')}
               </Link>
+              {isAuthenticated && (
+                <Link
+                  href="/my/bookings"
+                  className="px-2 py-2 rounded-lg transition-colors"
+                  style={{ color: 'var(--color-text-primary)' }}
+                  onClick={closeMobileMenu}
+                >
+                  {t('myBookings')}
+                </Link>
+              )}
               {isOrgPlatformAdmin && (
                 <Link
                   href="/admin"
