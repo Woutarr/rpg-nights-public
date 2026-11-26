@@ -99,7 +99,6 @@ async def night_stack(db_session: AsyncSession, night_venue: dict) -> dict:
         frequency=NightSeriesFrequency.WEEKLY.value,
         weekday=2,
         open_weeks=4,
-        proposal_close_hours_before=24,
     )
     db_session.add(series)
     await db_session.flush()
@@ -148,14 +147,13 @@ async def test_merge_game_systems(db_session: AsyncSession, night_stack: dict):
 
 
 @pytest.mark.asyncio
-async def test_proposal_cutoff_rejects_late(
+async def test_proposal_allowed_until_night_starts(
     db_session: AsyncSession, night_stack: dict, test_user: dict
 ):
     service = NightService(db_session)
     user = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
     start = night_stack["occurrence_start"]
-    now_ok = start - timedelta(hours=30)
-    now_late = start - timedelta(hours=12)
+    now_late = start - timedelta(hours=1)
     payload = NightTableCreate(
         occurrence_id=UUID(night_stack["occurrence_id"]),
         room_table_id=UUID(night_stack["room_table_id"]),
@@ -165,12 +163,21 @@ async def test_proposal_cutoff_rejects_late(
         max_players=5,
         publish=True,
     )
-    with pytest.raises(Exception) as exc:
-        await service.suggest_table(payload, user, now_utc=now_late.astimezone(ZoneInfo("UTC")))
-    assert exc.value.status_code == 409
-
-    table = await service.suggest_table(payload, user, now_utc=now_ok.astimezone(ZoneInfo("UTC")))
+    table = await service.suggest_table(
+        payload, user, now_utc=now_late.astimezone(ZoneInfo("UTC"))
+    )
     assert table.id is not None
+
+
+@pytest.mark.asyncio
+async def test_night_table_min_players_exceeds_max_rejected():
+    with pytest.raises(ValueError, match="min_players cannot exceed max_players"):
+        NightTableCreate(
+            title="Bad range",
+            min_players=6,
+            max_players=4,
+            publish=False,
+        )
 
 
 @pytest.mark.asyncio

@@ -1,17 +1,18 @@
-# Structura Ludis - Project Context
+# Structura Ludis — Project Context
 
 ## Overview
 
-**Structura Ludis** is an open-source platform for managing tabletop gaming tables (RPG, Board Games, Wargames, TCG) at conventions, festivals, and gaming clubs.
+**Structura Ludis** is an open-source platform for **club night** tabletop RPG scheduling: organisations, recurring nights, venue tables, GM proposals, and player bookings.
 
-### Core Vision
-Eliminate logistical friction between digital planning and physical reality, ensuring every seat at every table is optimized, respected, and accessible.
+### Core vision
 
-### Problems Solved
-- **Dead table time**: Dynamic rotation management for large-scale events
-- **Static queue fatigue**: Virtual waitlists replace physical queues
-- **Rigid permission silos**: Delegated autonomy for publishers/clubs with organizer oversight
-- **Ghost participants**: Check-in/check-out accountability
+Reduce friction between “who’s running what tonight?” and a reliable seat at the table, with org-scoped staff permissions and enforceable schedule rules.
+
+### Problems solved
+
+- Double bookings and overlapping player schedules on the same night
+- Scattered GM proposals without publish/moderation state
+- Org-specific venues, series, and member roles in one place
 
 ---
 
@@ -19,55 +20,37 @@ Eliminate logistical friction between digital planning and physical reality, ens
 
 | Document | Location | Purpose |
 |----------|----------|---------|
-| PRD (Requirements) | `doc/PRD.md` | Job stories, epics, business rules |
-| Database Schema | `backend/doc/database-schema.mmd` | ERD visualization |
-| Session Workflow | `backend/doc/session-workflow.md` | Session approval flows, zone settings |
-| AI Instructions | `AGENTS.md` | Coding standards, invariants |
+| PRD | `doc/PRD.md` | Job stories and scope |
+| Roles | `doc/roles-and-permissions.md` | Global + org permissions |
+| Database schema | `backend/doc/database-schema.mmd` | ERD |
+| AI instructions | `AGENTS.md` | Dev workflow, invariants |
 
 ---
 
-## Functional Epics (from PRD)
+## Functional epics (current product)
 
-### EPIC A: Organizer's Setup
-- Physical topology (Building > Floor > Room > Table)
-- Flexible TimeSlots with max duration per period
-- Buffer times between sessions
-- Delegated autonomy to partners
-- Safety tools library (X-Card, Lines & Veils...)
-- No-show & reallocation policy
+| Epic | Focus |
+|------|--------|
+| **0** | Super admin: users, organisations, memberships |
+| **N** | Org setup: venues, night series, game catalogue |
+| **G** | GM: draft/publish/cancel night tables |
+| **P** | Players: browse, book, waitlist, age checks |
+| **A** | Auth, profile, email verification |
+| **E** | GDPR (roadmap) |
 
-### EPIC B: Proposer's Journey (GM)
-- Asynchronous session drafting
-- Dynamic slotting within period limits
-- Game identity via external reference (GROG) or manual
-- Safety tools commitment
-- Moderation workflow / dialogue
-- No-show declaration
-
-### EPIC C: Player's Experience
-- Discovery & filtering (game type, style, accessibility)
-- Safe booking with age/safety info
-- Smart check-in with reminders
-- Virtual waitlist
-- Pop-up games from released seats
-
-### EPIC D: Partner Management
-- Space autonomy for publishers/clubs
-- Team management (invite GMs)
-- Delegated moderation
-- Partner branding visibility
+Convention/exhibition/partner flows are **not** part of this repository.
 
 ---
 
-## Tech Stack
+## Tech stack
 
 | Layer | Technology |
 |-------|------------|
-| Backend | Python 3.12, FastAPI, SQLAlchemy 2.0 (Async), Pydantic v2 |
-| Frontend | Next.js, TypeScript, Tailwind CSS |
+| Backend | Python 3.12, FastAPI, SQLAlchemy 2.0 (async), Pydantic v2 |
+| Frontend | Next.js, TypeScript, Tailwind CSS, next-intl (`en`, `nl`) |
 | Database | PostgreSQL 16 |
-| Queue | RabbitMQ |
-| Infra | Docker Compose, Kubernetes-ready |
+| Queue | RabbitMQ (infra present; club-night paths may use lightly) |
+| Infra | Docker Compose |
 
 ---
 
@@ -75,142 +58,39 @@ Eliminate logistical friction between digital planning and physical reality, ens
 
 ```
 backend/app/
-├── main.py                 # FastAPI entry point
-├── core/
-│   ├── config.py           # Settings (env vars)
-│   └── database.py         # DB engine, session
+├── main.py                 # FastAPI entry
+├── core/                   # Config, DB, email templates
 ├── domain/
-│   ├── shared/             # Base, mixins, enums
-│   ├── organization/       # Organization, UserGroup
-│   ├── user/               # User, Membership
-│   ├── exhibition/         # Exhibition, TimeSlot
-│   ├── game/               # Game, GameTable, Participant
-│   └── media/              # Media, AuditLog
-└── api/
-    └── v1/endpoints/       # REST controllers
+│   ├── organization/       # Organisation, memberships
+│   ├── user/               # User, auth
+│   ├── night/              # Series, occurrences, tables, bookings
+│   ├── game/               # Categories, games
+│   └── shared/             # Enums, mixins
+└── api/v1/endpoints/       # REST controllers
 ```
-
-### Symfony Analogies
-
-| Symfony | Python/FastAPI |
-|---------|----------------|
-| Kernel | `main.py` (FastAPI app) |
-| Controller | Router endpoint |
-| services.yaml | `Depends()` injection |
-| Doctrine Entity | SQLAlchemy Model |
-| Doctrine Repository | SQLAlchemy queries |
-| DTO / Form | Pydantic Schema |
-| Gedmo Timestampable | `TimestampMixin` |
-| Voters | Permission checks in dependencies |
 
 ---
 
-## Business Invariants
+## Business invariants
 
-1. **No Schedule Conflicts**: User's schedule must be conflict-free within an Exhibition
-2. **Ownership**: Every GameTable must be linked to a UserGroup
-3. **Approval**: Only MODERATOR/ADMIN of a UserGroup can approve a GameTable
-4. **Age Policy**: Registration requires User.age >= GameTable.min_age
-5. **External Sync**: Prioritize `external_id` for Game entities (GROG)
-6. **Timezone**: All dates stored in UTC
-
----
-
-## Developer Context
-
-**Profile**: Senior PHP/Symfony developer learning Python
-
-**Preferences**:
-- Discussions in French, code in English
-- Docker-first approach
-- Explain Python idioms with Symfony analogies
-
-**Target Deployment**: Synology NAS (Container Manager) → Kubernetes
+1. **No schedule conflicts:** A user’s club-night bookings must not overlap on the same occurrence window.
+2. **Ownership:** Night tables belong to an organisation’s series and venue resources.
+3. **Hosting:** Org **ADMIN** / **GM** (or **SUPER_ADMIN**) for the table’s organisation.
+4. **Age policy:** Booking fails when `User.age < NightTable.min_age` if a limit is set.
+5. **Timezone:** Persist timestamps in UTC; convert for display.
 
 ---
 
-## Notification System (#37)
+## Email
 
-### Notification Types
+Transactional email (verification, password reset, etc.) uses Jinja2 templates and `app/core/templates.py` strings (FR/EN). Local dev: Mailpit (`sl-mail`, port 8025).
 
-| Type | Trigger | Channels | Priority |
-|------|---------|----------|----------|
-| `booking_confirmed` | User books a session | Email, In-App | Normal |
-| `booking_cancelled` | Booking is cancelled | Email, In-App | Normal |
-| `session_cancelled` | GM/Organizer cancels session | Email, In-App, Push | High |
-| `waitlist_promoted` | User promoted from waitlist | Email, In-App, Push | High |
-| `session_reminder` | X minutes before session | Email, Push | Normal |
-| `moderation_comment` | New comment in moderation thread | In-App | Normal |
-| `session_approved` | Session approved by moderator | Email, In-App | Normal |
-| `session_rejected` | Session rejected by moderator | Email, In-App | High |
-| `changes_requested` | Moderator requests changes | Email, In-App | Normal |
+There is **no** in-app notification center in the current scope.
 
-### Notification Channels
+---
 
-| Channel | Backend | Use Case |
-|---------|---------|----------|
-| Email | SMTP, SendGrid, Gmail API | Transactional emails |
-| Push | Firebase Cloud Messaging | Mobile app notifications |
-| In-App | Database (Notification entity) | Web app notifications |
+## Developer context
 
-### Email Backends
-
-| Backend | Environment | Configuration |
-|---------|-------------|---------------|
-| `console` | Development/Testing | Logs emails to console |
-| `smtp` | Dev/Staging | Mailpit (docker), or any SMTP server |
-| `sendgrid` | **Production (recommended)** | `SENDGRID_API_KEY` |
-| `gmail` | Small scale | OAuth2 credentials |
-
-### Development Setup
-
-```bash
-# Start Mailpit for local email testing
-docker compose up sl-mail
-
-# Access Mailpit UI
-open http://localhost:8025
-
-# Configure backend
-EMAIL_BACKEND=smtp
-SMTP_HOST=localhost
-SMTP_PORT=1025
-```
-
-### Production Setup (SendGrid)
-
-```bash
-# Environment variables
-EMAIL_BACKEND=sendgrid
-EMAIL_ENABLED=true
-SENDGRID_API_KEY=SG.xxx
-EMAIL_FROM_ADDRESS=noreply@yourdomain.com
-```
-
-### Gmail API Setup (Small Scale)
-
-1. Create a project in [Google Cloud Console](https://console.cloud.google.com/)
-2. Enable Gmail API
-3. Create OAuth 2.0 credentials (Desktop app)
-4. Download credentials.json
-
-```bash
-# Install dependencies
-poetry add google-api-python-client google-auth-httplib2 google-auth-oauthlib
-# Or with pip: pip install google-api-python-client google-auth-httplib2 google-auth-oauthlib
-
-# Environment variables
-EMAIL_BACKEND=gmail
-EMAIL_ENABLED=true
-GMAIL_CREDENTIALS_FILE=/path/to/credentials.json
-GMAIL_TOKEN_FILE=/path/to/token.json  # Auto-generated on first run
-```
-
-Note: Gmail has quotas (500 emails/day for free accounts). For production, prefer SendGrid.
-
-### i18n Support
-
-Email templates support FR/EN localization:
-- Templates: `app/templates/email/*.html`
-- Translations: `app/core/templates.py` (EMAIL_STRINGS dict)
-- User locale from `User.locale` or `Accept-Language` header
+- **Docker-first:** `make up`, `make test-backend`, `make test-frontend`
+- **Migrations:** `make db-migrate`; after schema changes run `make db-fixtures`
+- **Target deployment:** Container-friendly (Compose today; K8s-ready layout)

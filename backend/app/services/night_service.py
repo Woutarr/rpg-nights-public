@@ -137,7 +137,6 @@ class NightService:
             occurs_on=data.occurs_on,
             open_weeks=data.open_weeks,
             moderation_required=data.moderation_required,
-            proposal_close_hours_before=data.proposal_close_hours_before,
         )
         self.db.add(series)
         await self.db.commit()
@@ -304,15 +303,6 @@ class NightService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This night has already started",
             )
-        if series.proposal_close_hours_before is not None:
-            deadline = occurrence.starts_at - timedelta(
-                hours=series.proposal_close_hours_before
-            )
-            if now_utc > deadline:
-                raise HTTPException(
-                    status_code=status.HTTP_409_CONFLICT,
-                    detail="The proposal deadline for this night has passed",
-                )
 
     async def materialize_open_occurrences(self, series_id: UUID) -> list[NightOccurrence]:
         series = await self._get_series(series_id)
@@ -683,6 +673,7 @@ class NightService:
             description=sanitize_night_table_description(data.description),
             language=data.language,
             min_age=data.min_age,
+            min_players=data.min_players,
             max_players=data.max_players,
             status=status_value,
         )
@@ -819,6 +810,17 @@ class NightService:
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Max players cannot be below current confirmed bookings",
                 )
+        effective_min = payload.get("min_players", table.min_players)
+        effective_max = payload.get("max_players", table.max_players)
+        if (
+            effective_min is not None
+            and effective_max is not None
+            and effective_min > effective_max
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="min_players cannot exceed max_players",
+            )
         if "language" in payload and payload["language"] not in ("nl", "en"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,

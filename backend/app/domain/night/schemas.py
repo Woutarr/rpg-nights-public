@@ -63,7 +63,6 @@ class NightSeriesCreate(BaseModel):
     occurs_on: Optional[date] = None
     open_weeks: int = Field(default=4, ge=1, le=52)
     moderation_required: bool = False
-    proposal_close_hours_before: Optional[int] = Field(None, ge=0, le=720)
 
     @model_validator(mode="after")
     def validate_recurrence_fields(self) -> NightSeriesCreate:
@@ -90,7 +89,6 @@ class NightSeriesUpdate(BaseModel):
     occurs_on: Optional[date] = None
     open_weeks: Optional[int] = Field(None, ge=1, le=52)
     moderation_required: Optional[bool] = None
-    proposal_close_hours_before: Optional[int] = Field(None, ge=0, le=720)
 
 
 class NightSeriesRead(BaseModel):
@@ -108,7 +106,6 @@ class NightSeriesRead(BaseModel):
     occurs_on: Optional[date] = None
     open_weeks: int
     moderation_required: bool
-    proposal_close_hours_before: Optional[int] = None
 
 
 class NightOccurrenceRead(BaseModel):
@@ -147,10 +144,17 @@ class NightTableCreate(BaseModel):
     description: Optional[str] = None
     language: Optional[Literal["nl", "en"]] = None
     min_age: Optional[int] = Field(None, ge=0, le=99)
+    min_players: Optional[int] = Field(None, ge=1, le=20)
     max_players: Optional[int] = Field(None, ge=1, le=20)
 
     @model_validator(mode="after")
     def validate_publish_fields(self) -> NightTableCreate:
+        if (
+            self.min_players is not None
+            and self.max_players is not None
+            and self.min_players > self.max_players
+        ):
+            raise ValueError("min_players cannot exceed max_players")
         if not self.publish:
             return self
         missing = []
@@ -179,12 +183,19 @@ class NightTableUpdate(BaseModel):
     game_system_name: Optional[str] = Field(None, min_length=1, max_length=255)
     language: Optional[Literal["nl", "en"]] = None
     min_age: Optional[int] = Field(None, ge=0, le=99)
+    min_players: Optional[int] = Field(None, ge=1, le=20)
     max_players: Optional[int] = Field(None, ge=1, le=20)
 
     @model_validator(mode="after")
     def require_at_least_one_field(self) -> NightTableUpdate:
         if not self.model_dump(exclude_unset=True):
             raise ValueError("At least one field must be provided")
+        if (
+            self.min_players is not None
+            and self.max_players is not None
+            and self.min_players > self.max_players
+        ):
+            raise ValueError("min_players cannot exceed max_players")
         return self
 
 
@@ -240,6 +251,7 @@ class NightTableRead(BaseModel):
     description: Optional[str] = None
     language: Optional[str] = None
     min_age: Optional[int] = None
+    min_players: Optional[int] = None
     max_players: Optional[int] = None
     status: str
     cancelled_at: Optional[datetime] = None

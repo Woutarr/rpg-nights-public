@@ -77,6 +77,7 @@ async def _to_night_table_read(
         description=table.description,
         language=table.language,
         min_age=table.min_age,
+        min_players=table.min_players,
         max_players=table.max_players,
         status=table.status,
         cancelled_at=table.cancelled_at,

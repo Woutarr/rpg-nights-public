@@ -33,7 +33,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   const navItems = useMemo(() => {
     const shared = [
       { href: '/admin', label: t('dashboard'), exact: true as const },
-      { href: '/admin/sessions', label: t('sessions') },
+      { href: '/admin/sessions', label: t('sessionsNav') },
       { href: '/admin/members', label: t('membersNav') },
       { href: '/admin/venues', label: t('venues') },
       { href: '/admin/night-series', label: t('nightSeries') },

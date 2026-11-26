@@ -108,9 +108,9 @@ export default function AdminDashboardPage() {
           href="/admin/users"
         />
         <StatCard
-          label={t('stats.admins')}
-          value={stats?.users.by_role?.ADMIN || 0}
-          href="/admin/users?role=ADMIN"
+          label={t('stats.superAdmins')}
+          value={stats?.users.by_role?.SUPER_ADMIN || 0}
+          href="/admin/users?role=SUPER_ADMIN"
         />
       </div>
     </div>

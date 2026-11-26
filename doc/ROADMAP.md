@@ -1,7 +1,7 @@
 # Roadmap & Priorities
 
 This document tracks prioritization decisions and project progress for the **club nights** product scope.
-**Last updated**: 2026-11-18
+**Last updated**: 2026-11-26
 
 ---
 
@@ -15,13 +15,15 @@ Convention features (exhibitions, zones, partners, festival sessions, event requ
 
 ### MVP (club nights)
 
-#### Waitlist
+#### Player flow
 
 | Issue | Title | PRD | Notes |
 |-------|-------|-----|-------|
-| [#70](https://github.com/lolautruche/StructuraLudis/issues/70) | Waitlist configuration | JS.P.3 | Feature issue |
-| [#71](https://github.com/lolautruche/StructuraLudis/issues/71) | Waitlist backend | JS.P.3 | Backend |
-| [#72](https://github.com/lolautruche/StructuraLudis/issues/72) | Waitlist frontend | JS.P.3 | Frontend |
+| — | Booking & waitlist emails | JS.P.2, JS.P.3 | Transactional email on book/cancel/promote |
+| — | My bookings page | JS.P.2 | List upcoming/past bookings |
+| [#70](https://github.com/lolautruche/StructuraLudis/issues/70) | Waitlist configuration | JS.P.3 | **Join/leave/promotion shipped**; per-series toggle & cap remain |
+| [#71](https://github.com/lolautruche/StructuraLudis/issues/71) | Waitlist backend | JS.P.3 | Config fields only |
+| [#72](https://github.com/lolautruche/StructuraLudis/issues/72) | Waitlist frontend | JS.P.3 | Series form + booking button |
 
 #### Infrastructure
 
@@ -68,6 +70,8 @@ Convention features (exhibitions, zones, partners, festival sessions, event requ
 
 | Issue | Title | Date |
 |-------|-------|------|
+| — | Org-scoped URLs, invite registration, auto **MEMBER** join | 2026-11-18 |
+| — | Waitlist join/leave and automatic promotion on cancel | 2026-11 (pre-roadmap) |
 | [#99](https://github.com/lolautruche/StructuraLudis/issues/99) | Role architecture → global **USER** / **SUPER_ADMIN** + org memberships | 2026-02-02 |
 | [#60](https://github.com/lolautruche/StructuraLudis/issues/60) | User settings & profile | 2026-02-01 |
 | [#73](https://github.com/lolautruche/StructuraLudis/issues/73) | Email verification on registration | 2026-01-31 |

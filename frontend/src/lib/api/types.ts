@@ -119,37 +119,6 @@ export interface ResetPasswordResponse {
 }
 
 /**
- * Notification types.
- */
-export type NotificationType =
-  | 'SESSION_CANCELLED'
-  | 'BOOKING_CONFIRMED'
-  | 'WAITLIST_PROMOTED'
-  | 'SESSION_REMINDER'
-  | 'MODERATION_COMMENT'
-  | 'SESSION_APPROVED'
-  | 'SESSION_REJECTED'
-  | 'CHANGES_REQUESTED';
-
-export interface Notification {
-  id: string;
-  notification_type: NotificationType;
-  channel: 'EMAIL' | 'PUSH' | 'IN_APP';
-  subject: string;
-  body: string | null;
-  is_read: boolean;
-  read_at: string | null;
-  created_at: string;
-  context: Record<string, unknown> | null;
-}
-
-export interface NotificationListResponse {
-  notifications: Notification[];
-  total: number;
-  unread_count: number;
-}
-
-/**
  * Admin types (SuperAdmin portal).
  */
 export interface AdminUser {

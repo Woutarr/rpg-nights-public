@@ -29,19 +29,35 @@ const baseValues: NightTableFormValues = {
   gameSystemName: '',
   language: 'nl',
   maxPlayers: 5,
+  useMinPlayers: false,
+  minPlayers: '',
   useAgeLimit: false,
   minAge: '',
   description: '',
 };
 
 describe('NightTableFormFields', () => {
+  it('hides min players until useMinPlayers is checked', () => {
+    const onChange = jest.fn();
+    render(<NightTableFormFields values={baseValues} onChange={onChange} />);
+
+    expect(screen.queryByLabelText('minPlayers')).not.toBeInTheDocument();
+
+    const checkboxes = screen.getAllByRole('checkbox');
+    fireEvent.click(checkboxes[0]);
+    expect(onChange).toHaveBeenCalledWith(
+      expect.objectContaining({ useMinPlayers: true })
+    );
+  });
+
   it('hides min age until useAgeLimit is checked', () => {
     const onChange = jest.fn();
     render(<NightTableFormFields values={baseValues} onChange={onChange} />);
 
     expect(screen.queryByLabelText('minAge')).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('checkbox'));
+    const checkboxes = screen.getAllByRole('checkbox');
+    fireEvent.click(checkboxes[1]);
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({ useAgeLimit: true })
     );

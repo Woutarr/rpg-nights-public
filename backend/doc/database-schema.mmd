@@ -108,6 +108,7 @@ erDiagram
         time local_end_time
         enum frequency "WEEKLY|MONTHLY|ONCE"
         int weekday
+        int min_players "nullable"
         boolean moderation_required
         datetime created_at
         datetime updated_at
@@ -131,7 +132,14 @@ erDiagram
         uuid created_by_user_id FK
         string title
         text description
+        string language "nullable ISO 639-1"
+        int min_age "nullable"
+        int min_players "nullable"
+        int max_players "nullable for drafts"
         enum status "DRAFT|PUBLISHED|CANCELLED|..."
+        datetime cancelled_at "nullable"
+        datetime room_table_reserved_at "nullable"
+        boolean close_credit_awarded
         datetime created_at
         datetime updated_at
     }

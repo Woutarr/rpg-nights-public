@@ -32,7 +32,6 @@ async def seed_club_nights(session, organization_id, tz_name: str = "Europe/Amst
         frequency=NightSeriesFrequency.WEEKLY.value,
         weekday=2,
         open_weeks=8,
-        proposal_close_hours_before=24,
     )
     session.add(series)
     await session.flush()

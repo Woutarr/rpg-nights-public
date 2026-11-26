@@ -11,6 +11,8 @@ export interface NightTableFormValues {
   gameSystemName: string;
   language: 'nl' | 'en';
   maxPlayers: number;
+  useMinPlayers: boolean;
+  minPlayers: number | '';
   useAgeLimit: boolean;
   minAge: number | '';
   description: string;
@@ -91,9 +93,40 @@ export function NightTableFormFields({ values, onChange }: NightTableFormFieldsP
       <Input
         label={t('maxPlayers')}
         type="number"
+        min={1}
+        max={20}
+        required
         value={String(values.maxPlayers)}
         onChange={(e) => patch({ maxPlayers: Number(e.target.value) })}
       />
+
+      <div className="space-y-2">
+        <Checkbox
+          label={t('useMinPlayers')}
+          checked={values.useMinPlayers}
+          onChange={(e) =>
+            patch({
+              useMinPlayers: e.target.checked,
+              minPlayers: e.target.checked ? values.minPlayers || 2 : '',
+            })
+          }
+        />
+        {values.useMinPlayers && (
+          <>
+            <Input
+              label={t('minPlayers')}
+              type="number"
+              min={1}
+              max={20}
+              value={values.minPlayers === '' ? '' : String(values.minPlayers)}
+              onChange={(e) =>
+                patch({ minPlayers: e.target.value === '' ? '' : Number(e.target.value) })
+              }
+            />
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t('minPlayersHint')}</p>
+          </>
+        )}
+      </div>
 
       <div className="space-y-2">
         <Checkbox

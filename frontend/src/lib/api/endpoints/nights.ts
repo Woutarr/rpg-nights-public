@@ -49,7 +49,6 @@ export interface NightSeries {
   occurs_on?: string | null;
   open_weeks: number;
   moderation_required: boolean;
-  proposal_close_hours_before?: number | null;
 }
 
 export interface GameSystem {
@@ -73,6 +72,7 @@ export interface NightTable {
   description?: string;
   language?: string | null;
   min_age?: number;
+  min_players?: number | null;
   max_players?: number | null;
   status: string;
   cancelled_at?: string | null;
@@ -156,7 +156,6 @@ export const nightsApi = {
     occurs_on?: string;
     open_weeks?: number;
     moderation_required?: boolean;
-    proposal_close_hours_before?: number | null;
   }) => api.post<NightSeries>('/api/v1/nights/series', data),
   updateSeries: (id: string, data: Partial<NightSeries>) =>
     api.patch<NightSeries>(`/api/v1/nights/series/${id}`, data),
@@ -202,6 +201,7 @@ export const nightsApi = {
     description?: string;
     language?: 'nl' | 'en';
     min_age?: number;
+    min_players?: number;
     max_players?: number;
   }) => api.post<NightTable>('/api/v1/nights/tables', data),
 
@@ -214,6 +214,7 @@ export const nightsApi = {
     description?: string;
     language?: 'nl' | 'en';
     min_age?: number;
+    min_players?: number;
     max_players?: number;
   }) => api.post<NightTable>('/api/v1/nights/tables', data),
 
@@ -225,6 +226,7 @@ export const nightsApi = {
       game_system_name?: string;
       language?: 'nl' | 'en';
       min_age?: number | null;
+      min_players?: number | null;
       max_players?: number;
       occurrence_id?: string;
       room_table_id?: string;

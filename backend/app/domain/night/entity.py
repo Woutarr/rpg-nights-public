@@ -114,9 +114,6 @@ class NightSeries(Base, UUIDMixin, TimestampMixin):
     occurs_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     open_weeks: Mapped[int] = mapped_column(Integer, default=4)
     moderation_required: Mapped[bool] = mapped_column(default=False)
-    proposal_close_hours_before: Mapped[Optional[int]] = mapped_column(
-        Integer, nullable=True
-    )
 
     organization: Mapped["Organization"] = relationship()
     occurrences: Mapped[list["NightOccurrence"]] = relationship(
@@ -181,6 +178,7 @@ class NightTable(Base, UUIDMixin, TimestampMixin):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     language: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
     min_age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    min_players: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     max_players: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), default=NightTableStatus.DRAFT.value

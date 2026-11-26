@@ -47,7 +47,6 @@ export default function AdminNightSeriesPage() {
   const [weekday, setWeekday] = useState('2');
   const [dayOfMonth, setDayOfMonth] = useState('15');
   const [occursOn, setOccursOn] = useState(defaultOccursOn);
-  const [closeHours, setCloseHours] = useState<number | ''>('');
 
   const load = () => nightsApi.listSeries().then((r) => r.data && setSeries(r.data));
 
@@ -77,6 +76,11 @@ export default function AdminNightSeriesPage() {
     [organizations]
   );
 
+  const visibleSeries = useMemo(() => {
+    if (!organizationId) return series;
+    return series.filter((s) => s.organization_id === organizationId);
+  }, [series, organizationId]);
+
   const closeModal = () => setShowCreateModal(false);
 
   const create = async () => {
@@ -93,7 +97,6 @@ export default function AdminNightSeriesPage() {
       day_of_month: frequency === 'MONTHLY' ? Number(dayOfMonth) : undefined,
       occurs_on: frequency === 'ONCE' ? occursOn : undefined,
       open_weeks: 4,
-      proposal_close_hours_before: closeHours === '' ? null : closeHours,
     });
     setIsSubmitting(false);
     if (res.error) {
@@ -120,35 +123,31 @@ export default function AdminNightSeriesPage() {
         </Card>
       )}
 
+      <Card className="p-4">
+        <Select
+          label={t('organization')}
+          value={organizationId}
+          onChange={(e) => setOrganizationId(e.target.value)}
+          options={orgOptions}
+          placeholder="—"
+          disabled={!!lockedOrgId}
+        />
+      </Card>
+
       <div className="flex justify-end">
-        <Button onClick={() => setShowCreateModal(true)}>
+        <Button onClick={() => setShowCreateModal(true)} disabled={!organizationId}>
           {t('createSeries')}
         </Button>
       </div>
 
-      {!organizationId && !lockedOrgId && (
-        <Card className="p-4">
-          <Select
-            label={t('organization')}
-            value={organizationId}
-            onChange={(e) => setOrganizationId(e.target.value)}
-            options={orgOptions}
-            placeholder="—"
-          />
-        </Card>
-      )}
-
       <ul className="space-y-2">
-        {series.map((s) => (
+        {visibleSeries.map((s) => (
           <li
             key={s.id}
             className="border border-slate-200 dark:border-slate-700 rounded p-3 text-sm text-slate-700 dark:text-slate-200"
           >
             <strong>{s.name}</strong> · {s.frequency.toLowerCase()}
             {s.frequency === 'ONCE' && s.occurs_on ? <> · {s.occurs_on}</> : <> · open {s.open_weeks} weeks</>}
-            {s.proposal_close_hours_before != null && (
-              <> · closes {s.proposal_close_hours_before}h before</>
-            )}
           </li>
         ))}
       </ul>
@@ -174,14 +173,6 @@ export default function AdminNightSeriesPage() {
         }
       >
         <div className="space-y-3">
-          <Select
-            label={t('organization')}
-            value={organizationId}
-            onChange={(e) => setOrganizationId(e.target.value)}
-            options={orgOptions}
-            placeholder="—"
-            disabled={!!lockedOrgId}
-          />
           <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} />
           <Select
             label={t('frequency')}
@@ -217,12 +208,6 @@ export default function AdminNightSeriesPage() {
               onChange={(e) => setOccursOn(e.target.value)}
             />
           )}
-          <Input
-            label={t('proposalCloseHours')}
-            type="number"
-            value={closeHours === '' ? '' : String(closeHours)}
-            onChange={(e) => setCloseHours(e.target.value === '' ? '' : Number(e.target.value))}
-          />
         </div>
       </Modal>
     </div>
