@@ -5,8 +5,14 @@ jest.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }));
 
-jest.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ primaryOrgAdminId: null }),
+jest.mock('@/hooks/useAdminOrgScope', () => ({
+  useAdminOrgScope: () => ({
+    lockedOrgId: '',
+    showOrgPicker: true,
+    isSuperAdmin: true,
+    activeOrganizationId: null,
+    isAllOrganizations: true,
+  }),
 }));
 
 jest.mock('@/contexts/ToastContext', () => ({

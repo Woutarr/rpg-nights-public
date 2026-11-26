@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Card, Input, Select } from '@/components/ui';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import {
   organizationsApi,
   Organization,
@@ -14,8 +14,7 @@ import {
 export default function AdminMembersPage() {
   const t = useTranslations('SuperAdmin.members');
   const tn = useTranslations('Nights');
-  const { primaryOrgAdminId } = useAuth();
-  const lockedOrgId = primaryOrgAdminId ?? '';
+  const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [members, setMembers] = useState<OrganizationMember[]>([]);
@@ -85,16 +84,17 @@ export default function AdminMembersPage() {
     <div className="space-y-6">
       <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{t('title')}</h2>
 
-      <Card className="p-4 space-y-3">
-        <Select
-          label={tn('organization')}
-          value={organizationId}
-          onChange={(e) => setOrganizationId(e.target.value)}
-          options={orgOptions}
-          placeholder="—"
-          disabled={!!lockedOrgId}
-        />
-      </Card>
+      {showOrgPicker && (
+        <Card className="p-4 space-y-3">
+          <Select
+            label={tn('organization')}
+            value={organizationId}
+            onChange={(e) => setOrganizationId(e.target.value)}
+            options={orgOptions}
+            placeholder="—"
+          />
+        </Card>
+      )}
 
       {organizationId && (
         <>

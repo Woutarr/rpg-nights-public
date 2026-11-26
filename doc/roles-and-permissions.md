@@ -33,11 +33,19 @@ Global role changes (`PATCH /api/v1/admin/users/{id}/role`) accept only **USER**
 
 ## UI navigation (header)
 
+Logged-in users see organisation context in the header next to **Structura Ludis**:
+
+- **One organisation:** no switcher; navigation and data are scoped to that org (URL `/{org-slug}/...`).
+- **Multiple organisations:** a dropdown lists memberships; changing selection navigates to the same route under the chosen slug and persists the choice in `localStorage` for unscoped routes (`/my/bookings`, `/admin/*`).
+- **SUPER_ADMIN:** dropdown lists all organisations plus **All organisations** (global club nights and admin session filters); platform pages **Users** and **Organisations** stay global.
+
+Admin menu visibility and org-scoped admin actions use the **active organisation** (or any org **ADMIN** membership when SUPER_ADMIN has **All organisations** selected).
+
 | Area | Guest | USER | Org ADMIN / GM | SUPER_ADMIN |
 |------|-------|------|----------------|-------------|
 | Club nights | Yes | Yes | Yes | Yes |
 | Settings | No | Yes | Yes | Yes |
-| Admin | No | No | Org **ADMIN** only | Yes |
+| Admin | No | No | Org **ADMIN** for active org | Yes |
 
 ### Admin panel navigation
 

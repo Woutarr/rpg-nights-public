@@ -12,6 +12,13 @@ jest.mock('@/i18n/routing', () => ({
   ),
 }));
 
+jest.mock('@/contexts/ActiveOrgContext', () => ({
+  useActiveOrg: () => ({
+    activeOrganizationId: null,
+    isAllOrganizations: true,
+  }),
+}));
+
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
     user: { timezone: 'Europe/Amsterdam' },

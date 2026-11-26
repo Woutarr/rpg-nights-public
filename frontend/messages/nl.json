@@ -134,7 +134,9 @@
     "theme": "Thema",
     "language": "Taal",
     "clubNights": "Spelavonden",
-    "myBookings": "Mijn reserveringen"
+    "myBookings": "Mijn reserveringen",
+    "selectOrganization": "Organisatie",
+    "allOrganizations": "Alle organisaties"
   },
   "MyBookings": {
     "title": "Mijn reserveringen",

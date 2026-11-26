@@ -136,7 +136,9 @@
     "theme": "Theme",
     "language": "Language",
     "clubNights": "Game nights",
-    "myBookings": "My bookings"
+    "myBookings": "My bookings",
+    "selectOrganization": "Organisation",
+    "allOrganizations": "All organisations"
   },
   "MyBookings": {
     "title": "My bookings",

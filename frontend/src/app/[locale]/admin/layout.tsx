@@ -3,6 +3,7 @@
 import { useEffect, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
+import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useRouter } from '@/i18n/routing';
 import { Link, usePathname } from '@/i18n/routing';
 
@@ -14,9 +15,10 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   const t = useTranslations('SuperAdmin');
   const router = useRouter();
   const pathname = usePathname();
-  const { user, isLoading: authLoading, isAuthenticated, isOrgPlatformAdmin } = useAuth();
+  const { user, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { canAccessAdmin } = useActiveOrg();
   const isSuperAdmin = user?.global_role === 'SUPER_ADMIN';
-  const isAdmin = isOrgPlatformAdmin;
+  const isAdmin = canAccessAdmin;
 
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {

@@ -3,6 +3,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
+import { useActiveOrg } from '@/contexts/ActiveOrgContext';
+import { scopedPath } from '@/lib/orgPaths';
 import { useRouter, Link } from '@/i18n/routing';
 import { Button, Card, ConfirmDialog } from '@/components/ui';
 import { nightsApi, type MyNightBooking } from '@/lib/api/endpoints/nights';
@@ -19,6 +21,7 @@ export default function MyBookingsPage() {
   const t = useTranslations('MyBookings');
   const tCommon = useTranslations('Common');
   const { user, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { activeOrganizationId, isAllOrganizations } = useActiveOrg();
   const router = useRouter();
   const [bookings, setBookings] = useState<MyNightBooking[]>([]);
   const [loading, setLoading] = useState(true);
@@ -54,17 +57,22 @@ export default function MyBookingsPage() {
 
   if (!isAuthenticated) return null;
 
+  const visibleBookings =
+    isAllOrganizations || !activeOrganizationId
+      ? bookings
+      : bookings.filter((b) => b.organization_id === activeOrganizationId);
+
   return (
     <div className="max-w-3xl mx-auto mt-8 px-4 space-y-4">
       <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">{t('title')}</h1>
 
       {loading ? (
         <p className="text-slate-600 dark:text-slate-300">{tCommon('loading')}</p>
-      ) : bookings.length === 0 ? (
+      ) : visibleBookings.length === 0 ? (
         <Card className="p-6 text-slate-600 dark:text-slate-300">{t('empty')}</Card>
       ) : (
         <ul className="space-y-3">
-          {bookings.map((b) => {
+          {visibleBookings.map((b) => {
             const upcoming = new Date(b.occurrence_starts_at) > new Date();
             return (
               <li key={b.id}>
@@ -81,7 +89,9 @@ export default function MyBookingsPage() {
                     </p>
                   </div>
                   <div className="flex gap-2 shrink-0">
-                    <Link href={`/nights/tables/${b.night_table_id}`}>
+                    <Link
+                      href={scopedPath(b.organization_slug, `/nights/tables/${b.night_table_id}`)}
+                    >
                       <Button variant="ghost" size="sm">
                         {t('viewTable')}
                       </Button>

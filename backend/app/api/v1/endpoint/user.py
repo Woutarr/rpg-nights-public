@@ -80,6 +80,7 @@ async def get_my_organization_memberships(
         UserOrganizationMembershipRead(
             organization_id=org.id,
             organization_name=org.name,
+            organization_slug=org.slug,
             role=OrganizationMembershipRole(m.role),
         )
         for m, org in rows

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Input, Card, Select, Modal, Checkbox } from '@/components/ui';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { nightsApi, NightSeries, NightSeriesFrequency, OrganizationSummary } from '@/lib/api';
 import { organizationsApi, Organization } from '@/lib/api/endpoints/organizations';
 import { useToast } from '@/contexts/ToastContext';
@@ -33,9 +33,8 @@ export default function AdminNightSeriesPage() {
   const t = useTranslations('Nights');
   const tCommon = useTranslations('Common');
   const tAdmin = useTranslations('SuperAdmin.organizations');
-  const { primaryOrgAdminId } = useAuth();
+  const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
   const { showError } = useToast();
-  const lockedOrgId = primaryOrgAdminId ?? '';
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [myOrg, setMyOrg] = useState<Organization | null>(null);
   const [series, setSeries] = useState<NightSeries[]>([]);
@@ -125,16 +124,17 @@ export default function AdminNightSeriesPage() {
         </Card>
       )}
 
-      <Card className="p-4">
-        <Select
-          label={t('organization')}
-          value={organizationId}
-          onChange={(e) => setOrganizationId(e.target.value)}
-          options={orgOptions}
-          placeholder="—"
-          disabled={!!lockedOrgId}
-        />
-      </Card>
+      {showOrgPicker && (
+        <Card className="p-4">
+          <Select
+            label={t('organization')}
+            value={organizationId}
+            onChange={(e) => setOrganizationId(e.target.value)}
+            options={orgOptions}
+            placeholder="—"
+          />
+        </Card>
+      )}
 
       <div className="flex justify-end">
         <Button onClick={() => setShowCreateModal(true)} disabled={!organizationId}>

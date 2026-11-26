@@ -7,6 +7,8 @@ import { z } from 'zod';
 import { useTranslations } from 'next-intl';
 import { useRouter, Link } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
+import { userApi } from '@/lib/api/endpoints/user';
+import { resolvePostLoginPath } from '@/lib/loginRedirect';
 import { Button, Input, Checkbox } from '@/components/ui';
 
 const loginSchema = z.object({
@@ -51,7 +53,12 @@ export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
     });
 
     if (result.success) {
-      router.push(redirectTo);
+      const memRes = await userApi.getMyOrganizationMemberships();
+      const destination =
+        memRes.data && memRes.data.length > 0
+          ? resolvePostLoginPath(memRes.data, redirectTo)
+          : redirectTo;
+      router.push(destination);
     } else {
       // Map API errors to translated messages
       if (result.error?.includes('Invalid') || result.error?.includes('credentials')) {

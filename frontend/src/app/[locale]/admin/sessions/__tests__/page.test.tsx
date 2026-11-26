@@ -12,8 +12,14 @@ jest.mock('@/i18n/routing', () => ({
   ),
 }));
 
-jest.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({ user: { global_role: 'SUPER_ADMIN' } }),
+jest.mock('@/hooks/useAdminOrgScope', () => ({
+  useAdminOrgScope: () => ({
+    isSuperAdmin: true,
+    showOrgPicker: true,
+    lockedOrgId: '',
+    activeOrganizationId: null,
+    isAllOrganizations: true,
+  }),
 }));
 
 jest.mock('@/lib/api', () => ({

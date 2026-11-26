@@ -60,6 +60,7 @@ class UserOrganizationMembershipItem(BaseModel):
 class UserOrganizationMembershipRead(BaseModel):
     organization_id: UUID
     organization_name: str
+    organization_slug: str
     role: OrganizationMembershipRole
 
 

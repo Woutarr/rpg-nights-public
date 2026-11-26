@@ -11,7 +11,7 @@ import {
 } from '@/lib/api';
 import { organizationsApi } from '@/lib/api/endpoints/organizations';
 import { Card, Input, Select, Button, Badge, Checkbox } from '@/components/ui';
-import { useAuth } from '@/contexts/AuthContext';
+import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { formatDate, formatTime } from '@/lib/utils';
 
 const STATUS_OPTIONS = [
@@ -28,8 +28,7 @@ export default function AdminSessionsPage() {
   const t = useTranslations('SuperAdmin.sessions');
   const tc = useTranslations('Common');
   const locale = useLocale();
-  const { user } = useAuth();
-  const isSuperAdmin = user?.global_role === 'SUPER_ADMIN';
+  const { isSuperAdmin, showOrgPicker, activeOrganizationId } = useAdminOrgScope();
 
   const [rows, setRows] = useState<NightTableAdminRow[]>([]);
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
@@ -50,13 +49,15 @@ export default function AdminSessionsPage() {
     const res = await nightsApi.listAdminTables({
       search: search || undefined,
       status: statusFilter || undefined,
-      organization_id: isSuperAdmin && orgFilter ? orgFilter : undefined,
+      organization_id: showOrgPicker
+        ? orgFilter || undefined
+        : activeOrganizationId || undefined,
       attention: attention || undefined,
     });
     if (res.error) setError(res.error.message);
     else if (res.data) setRows(res.data.items);
     setLoading(false);
-  }, [search, statusFilter, orgFilter, attention, isSuperAdmin]);
+  }, [search, statusFilter, orgFilter, attention, showOrgPicker, activeOrganizationId]);
 
   useEffect(() => {
     load();
@@ -132,7 +133,7 @@ export default function AdminSessionsPage() {
             label: s ? t(`statuses.${s}` as 'statuses.DRAFT') : t('allStatuses'),
           }))}
         />
-        {isSuperAdmin && (
+        {showOrgPicker && (
           <Select
             label={t('organization')}
             value={orgFilter}

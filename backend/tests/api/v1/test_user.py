@@ -165,6 +165,22 @@ class TestPasswordChange:
         assert response.status_code == 422
 
 
+class TestOrganizationMemberships:
+    async def test_get_my_organization_memberships(
+        self,
+        auth_client: AsyncClient,
+        test_organization: dict,
+    ):
+        response = await auth_client.get("/api/v1/users/me/organization-memberships")
+        assert response.status_code == 200
+        data = response.json()
+        assert len(data) == 1
+        assert data[0]["organization_id"] == test_organization["id"]
+        assert data[0]["organization_name"] == test_organization["name"]
+        assert data[0]["organization_slug"] == test_organization["slug"]
+        assert data[0]["role"] == "ADMIN"
+
+
 class TestGdprUserEndpoints:
     async def test_data_export(self, auth_client: AsyncClient):
         response = await auth_client.get("/api/v1/users/me/data-export")

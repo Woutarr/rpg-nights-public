@@ -22,6 +22,7 @@ export type GlobalRole = 'SUPER_ADMIN' | 'USER';
 export interface UserOrgMembership {
   organization_id: string;
   organization_name: string;
+  organization_slug: string;
   role: 'ADMIN' | 'GM' | 'MEMBER';
 }
 

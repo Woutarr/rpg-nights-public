@@ -131,6 +131,7 @@ async def get_user_organization_memberships(
         UserOrganizationMembershipRead(
             organization_id=org.id,
             organization_name=org.name,
+            organization_slug=org.slug,
             role=OrganizationMembershipRole(m.role),
         )
         for m, org in rows
@@ -158,6 +159,7 @@ async def set_user_organization_memberships(
         UserOrganizationMembershipRead(
             organization_id=org.id,
             organization_name=org.name,
+            organization_slug=org.slug,
             role=OrganizationMembershipRole(m.role),
         )
         for m, org in rows
