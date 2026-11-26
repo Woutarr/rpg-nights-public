@@ -24,6 +24,7 @@ help:
 	@echo "    make backend-restart - Restart backend container"
 	@echo "    make backend-logs    - Follow backend logs"
 	@echo "    make backend-shell   - Open shell in backend container"
+	@echo "    make whatsapp-logs   - Follow WhatsApp sidecar logs"
 	@echo ""
 	@echo "  Database:"
 	@echo "    make db-migrate      - Run database migrations (starts sl-db + sl-api if needed)"
@@ -97,6 +98,9 @@ backend-logs:
 
 backend-shell:
 	docker compose exec sl-api bash
+
+whatsapp-logs:
+	docker compose logs -f sl-whatsapp
 
 # =============================================================================
 # Database commands

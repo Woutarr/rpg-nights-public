@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { adminApi, PlatformStats } from '@/lib/api';
 import { Card } from '@/components/ui';
+import { MessagingAttentionBanner } from '@/components/messaging/MessagingAttentionBanner';
 
 interface StatCardProps {
   label: string;
@@ -101,6 +102,7 @@ export default function AdminDashboardPage() {
 
   return (
     <div className="space-y-6">
+      <MessagingAttentionBanner />
       <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
         <StatCard
           label={t('stats.totalUsers')}

@@ -6,7 +6,17 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.v1.endpoint import admin, auth, game, messaging, organization, user, night
+from app.api.v1.endpoint import (
+    admin,
+    auth,
+    game,
+    messaging,
+    messaging_attention,
+    organization,
+    user,
+    night,
+    whatsapp_internal,
+)
 from app.core.database import AsyncSessionLocal
 from app.services.gdpr import process_due_account_deletions
 
@@ -37,8 +47,10 @@ async def _messaging_scheduler_worker() -> None:
 def _register_messaging_dispatchers() -> None:
     from app.services.messaging.discord.dispatcher import DiscordDispatcher
     from app.services.messaging.dispatch import register_dispatcher
+    from app.services.messaging.whatsapp.dispatcher import WhatsAppDispatcher
 
     register_dispatcher(DiscordDispatcher())
+    register_dispatcher(WhatsAppDispatcher())
 
 
 @asynccontextmanager
@@ -78,6 +90,12 @@ app.include_router(
     prefix="/api/v1/organizations",
     tags=["Messaging"],
 )
+app.include_router(
+    messaging_attention.router,
+    prefix="/api/v1",
+    tags=["Messaging"],
+)
+app.include_router(whatsapp_internal.router)
 app.include_router(
     game.router,
     prefix="/api/v1/games",

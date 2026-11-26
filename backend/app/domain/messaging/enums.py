@@ -28,3 +28,5 @@ class IntegrationStatus(str, Enum):
     NOT_CONNECTED = "NOT_CONNECTED"
     CONNECTED = "CONNECTED"
     ERROR = "ERROR"
+    NEEDS_ATTENTION = "NEEDS_ATTENTION"
+    REVOKED = "REVOKED"

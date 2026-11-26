@@ -21,6 +21,13 @@ class ChannelDispatcher(Protocol):
     ) -> None:
         """Deliver a single rendered part using the org integration."""
 
+    def can_send(self, integration: OrgChannelIntegration) -> bool:
+        """Return False to skip dispatch without retry (optional)."""
+
+    @property
+    def part_delay_seconds(self) -> float:
+        """Delay between parts; 0 for channels that do not pace."""
+
 
 _REGISTRY: Dict[MessageChannel, ChannelDispatcher] = {}
 

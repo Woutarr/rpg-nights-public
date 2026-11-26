@@ -5,13 +5,14 @@ from datetime import date, datetime, time
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.messaging.entity import (
     OrgChannelIntegration,
     OrgMessageRun,
     OrgMessageSchedule,
+    WhatsappAuthKey,
 )
 from app.domain.messaging.enums import MessageChannel, MessageType, RunOutcome
 from app.domain.organization.entity import Organization
@@ -217,4 +218,72 @@ class MessagingRepository:
             .order_by(OrgMessageRun.created_at.desc())
             .limit(limit)
         )
+        return list(result.scalars().all())
+
+    async def list_whatsapp_linked_organization_ids(self) -> List[UUID]:
+        result = await self.db.execute(
+            select(OrgChannelIntegration.organization_id).where(
+                OrgChannelIntegration.channel == MessageChannel.WHATSAPP.value,
+                OrgChannelIntegration.secret_encrypted.isnot(None),
+            )
+        )
+        return list(result.scalars().all())
+
+    async def get_whatsapp_keys(
+        self, organization_id: UUID, *, category: Optional[str] = None
+    ) -> List[WhatsappAuthKey]:
+        q = select(WhatsappAuthKey).where(
+            WhatsappAuthKey.organization_id == organization_id
+        )
+        if category is not None:
+            q = q.where(WhatsappAuthKey.category == category)
+        result = await self.db.execute(q)
+        return list(result.scalars().all())
+
+    async def upsert_whatsapp_key(
+        self,
+        organization_id: UUID,
+        category: str,
+        key_id: str,
+        value_encrypted: str,
+    ) -> WhatsappAuthKey:
+        result = await self.db.execute(
+            select(WhatsappAuthKey).where(
+                WhatsappAuthKey.organization_id == organization_id,
+                WhatsappAuthKey.category == category,
+                WhatsappAuthKey.key_id == key_id,
+            )
+        )
+        row = result.scalar_one_or_none()
+        if row:
+            row.value_encrypted = value_encrypted
+        else:
+            row = WhatsappAuthKey(
+                organization_id=organization_id,
+                category=category,
+                key_id=key_id,
+                value_encrypted=value_encrypted,
+            )
+            self.db.add(row)
+        await self.db.flush()
+        return row
+
+    async def delete_whatsapp_keys(self, organization_id: UUID) -> None:
+        await self.db.execute(
+            delete(WhatsappAuthKey).where(
+                WhatsappAuthKey.organization_id == organization_id
+            )
+        )
+
+    async def list_integrations_needing_attention(
+        self, organization_ids: Optional[List[UUID]] = None
+    ) -> List[OrgChannelIntegration]:
+        from app.domain.messaging.enums import IntegrationStatus
+
+        q = select(OrgChannelIntegration).where(
+            OrgChannelIntegration.status == IntegrationStatus.NEEDS_ATTENTION.value
+        )
+        if organization_ids is not None:
+            q = q.where(OrgChannelIntegration.organization_id.in_(organization_ids))
+        result = await self.db.execute(q)
         return list(result.scalars().all())

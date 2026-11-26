@@ -16,10 +16,18 @@ from app.domain.messaging.schemas import (
     MessageRunRead,
     MessagingSettingsRead,
     MessagingSettingsUpdate,
+    WhatsAppGroupList,
+    WhatsAppGroupSelect,
+    WhatsAppIntegrationRead,
+    WhatsAppIntegrationUpdate,
+    WhatsAppLinkStart,
+    WhatsAppLinkStatus,
+    WhatsAppTestResult,
 )
 from app.domain.user.entity import User
 from app.services.messaging.discord_integration_service import DiscordIntegrationService
 from app.services.messaging.messaging_service import MessagingService
+from app.services.messaging.whatsapp_integration_service import WhatsAppIntegrationService
 
 router = APIRouter()
 
@@ -130,3 +138,136 @@ async def test_discord_integration(
     await assert_same_organization(current_user, organization_id, db)
     messaging = MessagingService(db)
     return await DiscordIntegrationService(db).send_test(organization_id, messaging)
+
+
+@router.get(
+    "/{organization_id}/messaging/integrations/whatsapp",
+    response_model=WhatsAppIntegrationRead,
+)
+async def get_whatsapp_integration(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await WhatsAppIntegrationService(db).get_whatsapp(organization_id)
+
+
+@router.put(
+    "/{organization_id}/messaging/integrations/whatsapp",
+    response_model=WhatsAppIntegrationRead,
+)
+async def update_whatsapp_integration(
+    organization_id: UUID,
+    payload: WhatsAppIntegrationUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await WhatsAppIntegrationService(db).update_whatsapp(
+        organization_id, payload, current_user
+    )
+
+
+@router.post(
+    "/{organization_id}/messaging/integrations/whatsapp/disclosure",
+    response_model=WhatsAppIntegrationRead,
+)
+async def acknowledge_whatsapp_disclosure(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await WhatsAppIntegrationService(db).acknowledge_disclosure(
+        organization_id, current_user
+    )
+
+
+@router.post(
+    "/{organization_id}/messaging/integrations/whatsapp/link",
+    response_model=WhatsAppLinkStatus,
+)
+async def start_whatsapp_link(
+    organization_id: UUID,
+    payload: WhatsAppLinkStart,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await WhatsAppIntegrationService(db).start_link(
+        organization_id, payload, current_user
+    )
+
+
+@router.get(
+    "/{organization_id}/messaging/integrations/whatsapp/link",
+    response_model=WhatsAppLinkStatus,
+)
+async def get_whatsapp_link_status(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await WhatsAppIntegrationService(db).link_status(organization_id)
+
+
+@router.get(
+    "/{organization_id}/messaging/integrations/whatsapp/groups",
+    response_model=WhatsAppGroupList,
+)
+async def list_whatsapp_groups(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await WhatsAppIntegrationService(db).list_groups(organization_id)
+
+
+@router.put(
+    "/{organization_id}/messaging/integrations/whatsapp/group",
+    response_model=WhatsAppIntegrationRead,
+)
+async def select_whatsapp_group(
+    organization_id: UUID,
+    payload: WhatsAppGroupSelect,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await WhatsAppIntegrationService(db).select_group(
+        organization_id,
+        group_jid=payload.group_jid,
+        group_name=payload.group_name,
+        community_jid=payload.community_jid,
+        user=current_user,
+    )
+
+
+@router.post(
+    "/{organization_id}/messaging/integrations/whatsapp/test",
+    response_model=WhatsAppTestResult,
+)
+async def test_whatsapp_integration(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    messaging = MessagingService(db)
+    return await WhatsAppIntegrationService(db).send_test(organization_id, messaging)
+
+
+@router.delete(
+    "/{organization_id}/messaging/integrations/whatsapp",
+    response_model=WhatsAppIntegrationRead,
+)
+async def unlink_whatsapp_integration(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await WhatsAppIntegrationService(db).unlink(organization_id, current_user)

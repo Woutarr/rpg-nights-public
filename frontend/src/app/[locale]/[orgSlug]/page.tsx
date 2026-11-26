@@ -82,7 +82,12 @@ export default function OrgLandingPage() {
       </Card>
 
       {isAuthenticated && canManageMessaging && (
-        <OpenSeatDigestPanel organizationId={org.id} />
+        <div className="space-y-4">
+          <Link href="/admin/messaging">
+            <Button variant="secondary">{t('messagingSettings')}</Button>
+          </Link>
+          <OpenSeatDigestPanel organizationId={org.id} />
+        </div>
       )}
     </div>
   );

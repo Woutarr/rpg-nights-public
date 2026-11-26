@@ -100,3 +100,45 @@ async def test_discord_audit_on_update(
     rows = result.scalars().all()
     assert len(rows) >= 1
     assert WEBHOOK not in str(rows[-1].new_data)
+
+
+@pytest.mark.asyncio
+async def test_discord_get_super_admin_other_org(
+    db_session: AsyncSession,
+    admin_client: AsyncClient,
+    test_organization: dict,
+):
+    response = await admin_client.get(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/discord"
+    )
+    assert response.status_code == 200
+    assert response.json()["has_webhook"] is False
+
+
+@pytest.mark.asyncio
+async def test_discord_test_send_ok(
+    org_admin_client: AsyncClient,
+    test_organization: dict,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    await org_admin_client.put(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/discord",
+        json={"webhook_url": WEBHOOK, "enabled": True},
+    )
+
+    class _OkClient:
+        async def send_content(self, webhook_url: str, content: str) -> None:
+            assert webhook_url == WEBHOOK
+            assert "[Test]" in content
+
+    monkeypatch.setattr(
+        "app.services.messaging.discord_integration_service.DiscordWebhookClient",
+        lambda: _OkClient(),
+    )
+
+    response = await org_admin_client.post(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/discord/test",
+    )
+    assert response.status_code == 200
+    assert response.json()["ok"] is True

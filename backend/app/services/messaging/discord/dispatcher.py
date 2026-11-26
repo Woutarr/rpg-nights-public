@@ -36,3 +36,10 @@ class DiscordDispatcher:
             raise ValueError("Discord webhook not configured")
         webhook_url = decrypt_secret(integration.secret_encrypted)
         await self._client.send_content(webhook_url, text)
+
+    def can_send(self, integration: OrgChannelIntegration) -> bool:
+        return bool(integration.secret_encrypted)
+
+    @property
+    def part_delay_seconds(self) -> float:
+        return 0.0

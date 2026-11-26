@@ -1,7 +1,9 @@
 """In-process scheduler for organisation messaging."""
 from __future__ import annotations
 
+import asyncio
 import logging
+import random
 from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -42,8 +44,12 @@ async def _send_run_parts(
 ) -> None:
     parts: list[str] = run.parts or []
     start_index = run.parts_sent or 0
+    delay = getattr(dispatcher, "part_delay_seconds", 0) or 0
     try:
         for index in range(start_index, len(parts)):
+            if index > start_index and delay > 0:
+                jitter = random.uniform(0, min(delay * 0.25, 1.0))
+                await asyncio.sleep(delay + jitter)
             await dispatcher.send_part(integration, parts[index])
             run.parts_sent = index + 1
             await repo.db.flush()
@@ -118,6 +124,23 @@ async def _dispatch_channels_for_org(
                 table_ids=table_ids,
                 outcome=RunOutcome.SKIPPED_CHANNEL.value,
                 error="previous post still retrying",
+            )
+            continue
+
+        can_send = True
+        if hasattr(dispatcher, "can_send"):
+            can_send = dispatcher.can_send(integration)
+        if not can_send:
+            await repo.create_run(
+                organization_id=organization_id,
+                message_type=MessageType.OPEN_SEAT_DIGEST,
+                channel=channel,
+                run_local_date=run_local_date,
+                window_start=window_start,
+                window_end=window_end,
+                table_ids=table_ids,
+                outcome=RunOutcome.SKIPPED_CHANNEL.value,
+                error="session needs attention",
             )
             continue
 

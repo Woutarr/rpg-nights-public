@@ -81,6 +81,7 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
             "org_message_runs",
             "org_message_schedules",
             "org_channel_integrations",
+            "whatsapp_auth_keys",
             "organizations",
         ]:
             try:

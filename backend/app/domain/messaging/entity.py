@@ -86,3 +86,16 @@ class OrgChannelIntegration(Base, UUIDMixin, TimestampMixin):
 
     organization: Mapped["Organization"] = relationship()
     configured_by_user: Mapped[Optional["User"]] = relationship()
+
+
+class WhatsappAuthKey(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "whatsapp_auth_keys"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE")
+    )
+    category: Mapped[str] = mapped_column(String(64))
+    key_id: Mapped[str] = mapped_column(String(128))
+    value_encrypted: Mapped[str] = mapped_column(Text)
+
+    organization: Mapped["Organization"] = relationship()

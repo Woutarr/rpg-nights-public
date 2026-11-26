@@ -70,6 +70,80 @@ class DiscordTestResult(BaseModel):
     error: Optional[str] = None
 
 
+class WhatsAppIntegrationRead(BaseModel):
+    enabled: bool
+    status: str
+    ui_status: str
+    disclosure_acknowledged: bool
+    disclosure_ack_at: Optional[str] = None
+    phone_number: Optional[str] = None
+    group_jid: Optional[str] = None
+    group_name: Optional[str] = None
+    community_jid: Optional[str] = None
+    last_success_at: Optional[datetime] = None
+    last_error: Optional[str] = None
+    last_error_at: Optional[datetime] = None
+    configured_by_user_id: Optional[UUID] = None
+    configured_at: Optional[datetime] = None
+
+
+class WhatsAppIntegrationUpdate(BaseModel):
+    enabled: Optional[bool] = None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "WhatsAppIntegrationUpdate":
+        if not self.model_dump(exclude_unset=True):
+            raise ValueError("At least one field must be provided")
+        return self
+
+
+class WhatsAppLinkStart(BaseModel):
+    method: str = Field(pattern="^(qr|pairing)$")
+    phone: Optional[str] = None
+
+
+class WhatsAppLinkStatus(BaseModel):
+    state: str
+    qr: Optional[str] = None
+    pairing_code: Optional[str] = None
+    phone: Optional[str] = None
+    error: Optional[str] = None
+
+
+class WhatsAppGroupCandidate(BaseModel):
+    jid: str
+    name: str
+    isCommunityAnnounce: bool = False
+    linkedParent: Optional[str] = None
+    selfIsAdmin: bool = False
+
+
+class WhatsAppGroupList(BaseModel):
+    auto_selected: Optional[WhatsAppGroupCandidate] = None
+    candidates: List[WhatsAppGroupCandidate] = Field(default_factory=list)
+
+
+class WhatsAppGroupSelect(BaseModel):
+    group_jid: str
+    group_name: Optional[str] = None
+    community_jid: Optional[str] = None
+
+
+class WhatsAppTestResult(BaseModel):
+    ok: bool
+    error: Optional[str] = None
+
+
+class MessagingAttentionItem(BaseModel):
+    organization_id: UUID
+    organization_name: str
+    organization_slug: str
+    channel: str
+    status: str
+    last_error: Optional[str] = None
+    last_error_at: Optional[datetime] = None
+
+
 class MessageRunRead(BaseModel):
     id: UUID
     message_type: str

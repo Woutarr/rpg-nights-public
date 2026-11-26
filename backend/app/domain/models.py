@@ -14,6 +14,7 @@ from app.domain.messaging.entity import (
     OrgChannelIntegration,
     OrgMessageRun,
     OrgMessageSchedule,
+    WhatsappAuthKey,
 )
 from app.domain.night.entity import (
     GameSystem,
@@ -48,4 +49,5 @@ __all__ = [
     "OrgMessageSchedule",
     "OrgMessageRun",
     "OrgChannelIntegration",
+    "WhatsappAuthKey",
 ]

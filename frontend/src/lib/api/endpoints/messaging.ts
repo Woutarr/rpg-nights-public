@@ -104,4 +104,123 @@ export const messagingApi = {
       `/api/v1/organizations/${organizationId}/messaging/integrations/discord/test`,
       {}
     ),
+
+  listAttention: () =>
+    api.get<MessagingAttentionItem[]>(`/api/v1/messaging/attention`),
+
+  getWhatsAppIntegration: (organizationId: string) =>
+    api.get<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp`
+    ),
+
+  updateWhatsAppIntegration: (organizationId: string, data: WhatsAppIntegrationUpdate) =>
+    api.put<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp`,
+      data
+    ),
+
+  acknowledgeWhatsAppDisclosure: (organizationId: string) =>
+    api.post<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/disclosure`,
+      {}
+    ),
+
+  startWhatsAppLink: (organizationId: string, data: WhatsAppLinkStart) =>
+    api.post<WhatsAppLinkStatus>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/link`,
+      data
+    ),
+
+  getWhatsAppLinkStatus: (organizationId: string) =>
+    api.get<WhatsAppLinkStatus>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/link`
+    ),
+
+  listWhatsAppGroups: (organizationId: string) =>
+    api.get<WhatsAppGroupList>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/groups`
+    ),
+
+  selectWhatsAppGroup: (organizationId: string, data: WhatsAppGroupSelect) =>
+    api.put<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/group`,
+      data
+    ),
+
+  testWhatsAppIntegration: (organizationId: string) =>
+    api.post<WhatsAppTestResult>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/test`,
+      {}
+    ),
+
+  unlinkWhatsAppIntegration: (organizationId: string) =>
+    api.delete<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp`
+    ),
 };
+
+export interface MessagingAttentionItem {
+  organization_id: string;
+  organization_name: string;
+  organization_slug: string;
+  channel: string;
+  status: string;
+  last_error?: string | null;
+  last_error_at?: string | null;
+}
+
+export interface WhatsAppIntegration {
+  enabled: boolean;
+  status: string;
+  ui_status: string;
+  disclosure_acknowledged: boolean;
+  disclosure_ack_at?: string | null;
+  phone_number?: string | null;
+  group_jid?: string | null;
+  group_name?: string | null;
+  community_jid?: string | null;
+  last_success_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+}
+
+export interface WhatsAppIntegrationUpdate {
+  enabled?: boolean;
+}
+
+export interface WhatsAppLinkStart {
+  method: 'qr' | 'pairing';
+  phone?: string;
+}
+
+export interface WhatsAppLinkStatus {
+  state: string;
+  qr?: string | null;
+  pairing_code?: string | null;
+  phone?: string | null;
+  error?: string | null;
+}
+
+export interface WhatsAppGroupCandidate {
+  jid: string;
+  name: string;
+  isCommunityAnnounce: boolean;
+  linkedParent?: string | null;
+  selfIsAdmin: boolean;
+}
+
+export interface WhatsAppGroupList {
+  auto_selected?: WhatsAppGroupCandidate | null;
+  candidates: WhatsAppGroupCandidate[];
+}
+
+export interface WhatsAppGroupSelect {
+  group_jid: string;
+  group_name?: string;
+  community_jid?: string;
+}
+
+export interface WhatsAppTestResult {
+  ok: boolean;
+  error?: string | null;
+}

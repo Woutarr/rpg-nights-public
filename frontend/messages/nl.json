@@ -463,6 +463,41 @@
         "CONNECTED": "Verbonden",
         "ERROR": "Aandacht nodig"
       }
+    },
+    "attention": {
+      "title": "Berichten vereisen aandacht",
+      "item": "{org}: {channel} sessie verbroken"
+    },
+    "whatsapp": {
+      "title": "WhatsApp",
+      "description": "Stuur de dagelijkse open-plekken-digest naar je aankondigingsgroep. Onofficiële client — ban-risico.",
+      "loading": "Laden…",
+      "disclosureText": "WhatsApp biedt geen officiële API hiervoor. Baileys is onofficieel; jouw nummer moet community-admin zijn.",
+      "disclosureCheckbox": "Ik begrijp de risico's",
+      "acknowledge": "Doorgaan",
+      "tabQr": "QR-code",
+      "tabPairing": "Koppelcode",
+      "phonePlaceholder": "Telefoon met landcode",
+      "startLink": "Koppelen starten",
+      "qrAlt": "Scan met WhatsApp",
+      "chooseGroup": "Kies aankondigingsgroep",
+      "notAdminSuffix": "(geen admin)",
+      "saveGroup": "Groep opslaan",
+      "selectedGroup": "Groep: {name}",
+      "enabled": "Digest naar WhatsApp",
+      "save": "Opslaan",
+      "sendTest": "Testbericht",
+      "testSuccess": "Test verstuurd",
+      "testFailed": "Test mislukt",
+      "unlink": "Ontkoppelen",
+      "confirmUnlink": "Bevestig ontkoppelen",
+      "status": {
+        "NOT_CONFIGURED": "Niet ingesteld",
+        "LINKED": "Gekoppeld",
+        "NEEDS_ATTENTION": "Aandacht nodig",
+        "OPTED_OUT": "Uitgeschakeld",
+        "REVOKED": "Ingetrokken"
+      }
     }
   }
 }

@@ -1,0 +1,343 @@
+"""WhatsApp integration configuration, linking, and test sends."""
+from __future__ import annotations
+
+from datetime import datetime
+from typing import Any, List, Optional
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException, status
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.media.entity import AuditLog
+from app.domain.messaging.enums import IntegrationStatus, MessageChannel
+from app.domain.messaging.schemas import (
+    WhatsAppGroupCandidate,
+    WhatsAppGroupList,
+    WhatsAppIntegrationRead,
+    WhatsAppIntegrationUpdate,
+    WhatsAppLinkStart,
+    WhatsAppLinkStatus,
+    WhatsAppTestResult,
+)
+from app.domain.user.entity import User
+from app.infrastructure.messaging_repository import MessagingRepository
+from app.infrastructure.whatsapp_client import WhatsAppSidecarClient, WhatsAppSidecarError
+from app.services.messaging.digest_renderer import render_open_seat_digest
+from app.services.messaging.whatsapp.dispatcher import WhatsAppDispatcher
+from app.services.messaging.whatsapp_auth_store import WhatsappAuthStore
+
+
+def _derive_ui_status(integration) -> str:
+    cfg = integration.config or {}
+    if cfg.get("revoked_at"):
+        return "REVOKED"
+    if integration.status == IntegrationStatus.NEEDS_ATTENTION.value:
+        return "NEEDS_ATTENTION"
+    if not integration.secret_encrypted:
+        return "NOT_CONFIGURED"
+    if integration.enabled and integration.status == IntegrationStatus.CONNECTED.value:
+        return "LINKED"
+    if integration.secret_encrypted and not integration.enabled:
+        return "OPTED_OUT"
+    return "NOT_CONFIGURED"
+
+
+class WhatsAppIntegrationService:
+    def __init__(
+        self,
+        db: AsyncSession,
+        *,
+        sidecar: WhatsAppSidecarClient | None = None,
+    ) -> None:
+        self.db = db
+        self.repo = MessagingRepository(db)
+        self._sidecar = sidecar or WhatsAppSidecarClient()
+        self._auth = WhatsappAuthStore(db)
+
+    async def _integration(self, organization_id: UUID):
+        org = await self.repo.get_organization(organization_id)
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        return await self.repo.ensure_integration(
+            organization_id, MessageChannel.WHATSAPP
+        )
+
+    async def _to_read(self, integration) -> WhatsAppIntegrationRead:
+        cfg = integration.config or {}
+        return WhatsAppIntegrationRead(
+            enabled=integration.enabled,
+            status=integration.status,
+            ui_status=_derive_ui_status(integration),
+            disclosure_acknowledged=bool(cfg.get("disclosure_ack_at")),
+            disclosure_ack_at=cfg.get("disclosure_ack_at"),
+            phone_number=cfg.get("phone_number"),
+            group_jid=cfg.get("group_jid"),
+            group_name=cfg.get("group_name"),
+            community_jid=cfg.get("community_jid"),
+            last_success_at=integration.last_success_at,
+            last_error=integration.last_error,
+            last_error_at=integration.last_error_at,
+            configured_by_user_id=integration.configured_by_user_id,
+            configured_at=integration.configured_at,
+        )
+
+    async def _write_audit(
+        self,
+        user: User,
+        entity_id: UUID,
+        old_data: dict,
+        new_data: dict,
+    ) -> None:
+        self.db.add(
+            AuditLog(
+                user_id=user.id,
+                action="UPDATE",
+                entity_type="org_channel_integration",
+                entity_id=entity_id,
+                old_data=old_data,
+                new_data=new_data,
+            )
+        )
+
+    async def get_whatsapp(self, organization_id: UUID) -> WhatsAppIntegrationRead:
+        integration = await self._integration(organization_id)
+        await self.db.commit()
+        return await self._to_read(integration)
+
+    async def acknowledge_disclosure(
+        self, organization_id: UUID, user: User
+    ) -> WhatsAppIntegrationRead:
+        integration = await self._integration(organization_id)
+        cfg = dict(integration.config or {})
+        now = datetime.now(tz=ZoneInfo("UTC"))
+        cfg["disclosure_ack_user_id"] = str(user.id)
+        cfg["disclosure_ack_at"] = now.isoformat()
+        integration.config = cfg
+        integration.configured_by_user_id = user.id
+        integration.configured_at = now
+        await self._write_audit(
+            user,
+            integration.id,
+            {},
+            {"disclosure_acknowledged": True},
+        )
+        await self.db.commit()
+        await self.db.refresh(integration)
+        return await self._to_read(integration)
+
+    async def start_link(
+        self, organization_id: UUID, payload: WhatsAppLinkStart, user: User
+    ) -> WhatsAppLinkStatus:
+        integration = await self._integration(organization_id)
+        cfg = integration.config or {}
+        if not cfg.get("disclosure_ack_at"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Disclosure must be acknowledged first",
+            )
+        try:
+            data = await self._sidecar.start_link(
+                str(organization_id),
+                method=payload.method,
+                phone=payload.phone,
+            )
+        except WhatsAppSidecarError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        integration.configured_by_user_id = user.id
+        integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
+        await self.db.commit()
+        return WhatsAppLinkStatus.model_validate(data)
+
+    async def link_status(self, organization_id: UUID) -> WhatsAppLinkStatus:
+        await self._integration(organization_id)
+        try:
+            data = await self._sidecar.get_session(str(organization_id))
+        except WhatsAppSidecarError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        integration = await self.repo.get_integration(
+            organization_id, MessageChannel.WHATSAPP
+        )
+        if integration and data.get("state") == "linked" and data.get("phone"):
+            cfg = dict(integration.config or {})
+            cfg["phone_number"] = data.get("phone")
+            integration.config = cfg
+            integration.status = IntegrationStatus.CONNECTED.value
+            await self.db.commit()
+        return WhatsAppLinkStatus.model_validate(data)
+
+    def _pick_announce_group(
+        self, groups: List[dict[str, Any]]
+    ) -> tuple[Optional[dict], List[dict]]:
+        announce = [g for g in groups if g.get("isCommunityAnnounce")]
+        if len(announce) == 1:
+            return announce[0], []
+        return None, announce if announce else groups
+
+    async def list_groups(self, organization_id: UUID) -> WhatsAppGroupList:
+        await self._integration(organization_id)
+        try:
+            data = await self._sidecar.list_groups(str(organization_id))
+        except WhatsAppSidecarError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+        raw_groups = data.get("groups") or []
+        auto, candidates_raw = self._pick_announce_group(raw_groups)
+        candidates = [
+            WhatsAppGroupCandidate.model_validate(g) for g in candidates_raw
+        ]
+        auto_pick = (
+            WhatsAppGroupCandidate.model_validate(auto) if auto else None
+        )
+        return WhatsAppGroupList(auto_selected=auto_pick, candidates=candidates)
+
+    async def select_group(
+        self,
+        organization_id: UUID,
+        *,
+        group_jid: str,
+        group_name: Optional[str],
+        community_jid: Optional[str],
+        user: User,
+    ) -> WhatsAppIntegrationRead:
+        integration = await self._integration(organization_id)
+        try:
+            data = await self._sidecar.list_groups(str(organization_id))
+        except WhatsAppSidecarError as exc:
+            raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+        groups = {g["jid"]: g for g in (data.get("groups") or [])}
+        selected = groups.get(group_jid)
+        if not selected:
+            raise HTTPException(status_code=400, detail="Unknown group")
+        if not selected.get("selfIsAdmin"):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Linked number must be an admin of the selected group",
+            )
+
+        cfg = dict(integration.config or {})
+        old = {
+            "group_jid": cfg.get("group_jid"),
+            "group_name": cfg.get("group_name"),
+        }
+        cfg["group_jid"] = group_jid
+        cfg["group_name"] = group_name or selected.get("name")
+        if community_jid or selected.get("linkedParent"):
+            cfg["community_jid"] = community_jid or selected.get("linkedParent")
+        integration.config = cfg
+        integration.configured_by_user_id = user.id
+        integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
+        await self._write_audit(
+            user,
+            integration.id,
+            old,
+            {"group_jid": group_jid, "group_name": cfg["group_name"]},
+        )
+        await self.db.commit()
+        await self.db.refresh(integration)
+        return await self._to_read(integration)
+
+    async def update_whatsapp(
+        self,
+        organization_id: UUID,
+        payload: WhatsAppIntegrationUpdate,
+        user: User,
+    ) -> WhatsAppIntegrationRead:
+        integration = await self._integration(organization_id)
+        data = payload.model_dump(exclude_unset=True)
+        if "enabled" in data:
+            if data["enabled"] and not integration.secret_encrypted:
+                raise HTTPException(
+                    status_code=400,
+                    detail="Link WhatsApp before enabling",
+                )
+            cfg = integration.config or {}
+            if data["enabled"] and not cfg.get("group_jid"):
+                raise HTTPException(
+                    status_code=400,
+                    detail="Select an announcement group before enabling",
+                )
+            integration.enabled = data["enabled"]
+            integration.configured_by_user_id = user.id
+            integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
+        await self.db.commit()
+        await self.db.refresh(integration)
+        return await self._to_read(integration)
+
+    async def send_test(
+        self,
+        organization_id: UUID,
+        messaging_service,
+    ) -> WhatsAppTestResult:
+        org = await self.repo.get_organization(organization_id)
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        integration = await self.repo.get_integration(
+            organization_id, MessageChannel.WHATSAPP
+        )
+        cfg = (integration.config or {}) if integration else {}
+        if not integration or not cfg.get("group_jid"):
+            raise HTTPException(status_code=400, detail="WhatsApp group not configured")
+
+        now_utc = datetime.now(tz=ZoneInfo("UTC"))
+        local_date = now_utc.astimezone(ZoneInfo(org.timezone)).date().isoformat()
+        digest, _org = await messaging_service.build_preview_digest(
+            organization_id, now_utc=now_utc
+        )
+        languages = messaging_service._languages(org)
+        dispatcher = WhatsAppDispatcher(client=self._sidecar)
+        if digest.is_empty or not languages:
+            body = f"WhatsApp is connected for {org.name}"
+        else:
+            parts = dispatcher.render(digest, languages)
+            body = "\n\n".join(parts)
+        prefix = f"[Test] {local_date}\n\n"
+        text = f"{prefix}{body}"
+        if len(text) > 4096:
+            text = text[:4093] + "..."
+
+        try:
+            await self._sidecar.send_message(
+                str(organization_id),
+                jid=cfg["group_jid"],
+                text=text,
+            )
+            integration.status = IntegrationStatus.CONNECTED.value
+            integration.last_success_at = now_utc
+            integration.last_error = None
+            integration.last_error_at = None
+            await self.db.commit()
+            return WhatsAppTestResult(ok=True, error=None)
+        except WhatsAppSidecarError as exc:
+            integration.status = IntegrationStatus.ERROR.value
+            integration.last_error = str(exc)
+            integration.last_error_at = now_utc
+            await self.db.commit()
+            return WhatsAppTestResult(ok=False, error=str(exc))
+
+    async def unlink(self, organization_id: UUID, user: User) -> WhatsAppIntegrationRead:
+        integration = await self._integration(organization_id)
+        try:
+            await self._sidecar.logout(str(organization_id))
+        except WhatsAppSidecarError:
+            pass
+        await self._auth.clear_keys(organization_id)
+        integration.secret_encrypted = None
+        integration.enabled = False
+        cfg = dict(integration.config or {})
+        cfg["revoked_at"] = datetime.now(tz=ZoneInfo("UTC")).isoformat()
+        for key in ("group_jid", "group_name", "community_jid", "phone_number"):
+            cfg.pop(key, None)
+        integration.config = cfg
+        integration.status = IntegrationStatus.REVOKED.value
+        integration.configured_by_user_id = user.id
+        integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
+        await self._write_audit(
+            user,
+            integration.id,
+            {"has_session": True},
+            {"unlinked": True},
+        )
+        await self.db.commit()
+        await self.db.refresh(integration)
+        return await self._to_read(integration)

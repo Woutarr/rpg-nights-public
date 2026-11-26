@@ -418,7 +418,8 @@
     "joinError": "Could not join organisation. Try again while logged in.",
     "copyInviteLink": "Copy invite link",
     "inviteCopied": "Invite link copied to clipboard",
-    "inviteCopyFailed": "Could not copy link"
+    "inviteCopyFailed": "Could not copy link",
+    "messagingSettings": "Messaging & WhatsApp"
   },
   "Messaging": {
     "digestTitle": "Open-seat digest (manual copy)",
@@ -465,6 +466,42 @@
         "CONNECTED": "Connected",
         "ERROR": "Needs attention"
       }
-    }
+    },
+    "attention": {
+      "title": "Messaging needs attention",
+      "item": "{org}: {channel} session disconnected"
+    },
+    "whatsapp": {
+      "title": "WhatsApp",
+      "description": "Send the daily open-seat digest to your community announcement group. Uses an unofficial client — your number must be a community admin; there is a ban risk.",
+      "loading": "Loading…",
+      "disclosureText": "WhatsApp has no official API for this use case. Structura Ludis connects through an unofficial client (Baileys). You must link a phone number that is an admin of your announcement group. Automated messaging may violate WhatsApp Terms of Service and can lead to your number being banned.",
+      "disclosureCheckbox": "I understand and accept these risks",
+      "acknowledge": "Continue",
+      "tabQr": "QR code",
+      "tabPairing": "Pairing code",
+      "phonePlaceholder": "Phone with country code, e.g. 31612345678",
+      "startLink": "Start linking",
+      "qrAlt": "Scan with WhatsApp",
+      "chooseGroup": "Choose announcement group",
+      "notAdminSuffix": "(not admin)",
+      "saveGroup": "Save group",
+      "selectedGroup": "Group: {name}",
+      "enabled": "Send open-seat digest to WhatsApp",
+      "save": "Save",
+      "sendTest": "Send test message",
+      "testSuccess": "Test message sent",
+      "testFailed": "Test failed",
+      "unlink": "Unlink number",
+      "confirmUnlink": "Confirm unlink",
+      "status": {
+        "NOT_CONFIGURED": "Not configured",
+        "LINKED": "Linked",
+        "NEEDS_ATTENTION": "Needs attention",
+        "OPTED_OUT": "Opted out",
+        "REVOKED": "Revoked"
+      }
+    },
+    "orgSettingsWhatsappLink": "Messaging & WhatsApp"
   }
 }

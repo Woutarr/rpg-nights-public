@@ -462,6 +462,41 @@
         "CONNECTED": "Connected",
         "ERROR": "Needs attention"
       }
+    },
+    "attention": {
+      "title": "Messaging needs attention",
+      "item": "{org}: {channel} session disconnected"
+    },
+    "whatsapp": {
+      "title": "WhatsApp",
+      "description": "Send the daily open-seat digest to your announcement group. Unofficial client — ban risk.",
+      "loading": "Loading…",
+      "disclosureText": "WhatsApp has no official API for this. Baileys is unofficial; your number must be a community admin.",
+      "disclosureCheckbox": "I understand the risks",
+      "acknowledge": "Continue",
+      "tabQr": "QR code",
+      "tabPairing": "Pairing code",
+      "phonePlaceholder": "Phone with country code",
+      "startLink": "Start linking",
+      "qrAlt": "Scan with WhatsApp",
+      "chooseGroup": "Choose announcement group",
+      "notAdminSuffix": "(not admin)",
+      "saveGroup": "Save group",
+      "selectedGroup": "Group: {name}",
+      "enabled": "Send digest to WhatsApp",
+      "save": "Save",
+      "sendTest": "Send test",
+      "testSuccess": "Test sent",
+      "testFailed": "Test failed",
+      "unlink": "Unlink",
+      "confirmUnlink": "Confirm unlink",
+      "status": {
+        "NOT_CONFIGURED": "Not configured",
+        "LINKED": "Linked",
+        "NEEDS_ATTENTION": "Needs attention",
+        "OPTED_OUT": "Opted out",
+        "REVOKED": "Revoked"
+      }
     }
   }
 }

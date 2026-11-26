@@ -60,6 +60,16 @@ erDiagram
         datetime updated_at
     }
 
+    WhatsappAuthKey {
+        uuid id PK
+        uuid organization_id FK
+        string category
+        string key_id
+        text value_encrypted
+        datetime created_at
+        datetime updated_at
+    }
+
     OrganizationMembership {
         uuid id PK
         uuid user_id FK
@@ -229,6 +239,7 @@ erDiagram
     Organization ||--o{ OrgMessageSchedule : schedules
     Organization ||--o{ OrgMessageRun : message_runs
     Organization ||--o{ OrgChannelIntegration : channel_integrations
+    Organization ||--o{ WhatsappAuthKey : whatsapp_auth_keys
     User ||--o{ OrganizationMembership : org roles
     User ||--o{ NightTable : proposes
     User ||--o{ NightBooking : books
