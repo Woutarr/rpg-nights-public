@@ -229,6 +229,25 @@ async def second_test_user(db_session: AsyncSession) -> dict:
 
 
 @pytest.fixture
+async def third_test_user(db_session: AsyncSession) -> dict:
+    from app.domain.user.entity import User
+
+    user = User(
+        id=uuid4(),
+        email="testuser3@example.com",
+        hashed_password="hashed_test_password",
+        full_name="Third Test User",
+        global_role=GlobalRole.USER,
+        is_active=True,
+        email_verified=True,
+    )
+    db_session.add(user)
+    await db_session.commit()
+    await db_session.refresh(user)
+    return {"id": str(user.id), "email": user.email, "global_role": str(user.global_role)}
+
+
+@pytest.fixture
 async def test_super_admin(db_session: AsyncSession) -> dict:
     from app.domain.user.entity import User
 

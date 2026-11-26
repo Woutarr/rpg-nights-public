@@ -66,6 +66,15 @@ from app.services.night.recurrence import (
 class NightService:
     def __init__(self, db: AsyncSession):
         self.db = db
+        self._email_tasks: list[dict] = []
+
+    def consume_email_tasks(self) -> list[dict]:
+        tasks = self._email_tasks[:]
+        self._email_tasks.clear()
+        return tasks
+
+    def _queue_email(self, kind: str, **payload: object) -> None:
+        self._email_tasks.append({"kind": kind, **payload})
 
     # ------------------------------------------------------------------ venues
     async def list_venues(self, organization_id: UUID) -> list[Venue]:
@@ -253,10 +262,22 @@ class NightService:
             )
         )
         now_utc = datetime.now(tz=ZoneInfo("UTC"))
+        email_booking_ids: list[str] = []
         for table in tables.scalars().all():
             table.status = NightTableStatus.CANCELLED.value
             table.cancelled_at = now_utc
+            active_bookings = await self.db.execute(
+                select(NightBooking).where(
+                    NightBooking.night_table_id == table.id,
+                    NightBooking.status != NightBookingStatus.CANCELLED.value,
+                )
+            )
+            for booking in active_bookings.scalars().all():
+                email_booking_ids.append(str(booking.id))
+                booking.status = NightBookingStatus.CANCELLED.value
         await self.db.commit()
+        for bid in email_booking_ids:
+            self._queue_email("occurrence_cancelled", booking_id=bid)
         return await self._get_occurrence(occurrence_id)
 
     # ------------------------------------------------------------------ window
@@ -868,9 +889,12 @@ class NightService:
                 NightBooking.status != NightBookingStatus.CANCELLED.value,
             )
         )
-        for booking in bookings.scalars().all():
+        booking_rows = list(bookings.scalars().all())
+        for booking in booking_rows:
             booking.status = NightBookingStatus.CANCELLED.value
         await self.db.commit()
+        for booking in booking_rows:
+            self._queue_email("table_cancelled", booking_id=str(booking.id))
         await self.db.refresh(table)
         return table
 
@@ -1290,6 +1314,10 @@ class NightService:
         self.db.add(booking)
         await self.db.commit()
         await self.db.refresh(booking)
+        if booking_status == NightBookingStatus.CONFIRMED.value:
+            self._queue_email("booking_confirmed", booking_id=str(booking.id))
+        else:
+            self._queue_email("booking_waitlisted", booking_id=str(booking.id))
         return booking
 
     async def cancel_booking(self, booking_id: UUID, user: User) -> NightBooking:
@@ -1309,15 +1337,24 @@ class NightService:
         booking.status = NightBookingStatus.CANCELLED.value
         await self.db.flush()
 
+        promoted_id: Optional[UUID] = None
         if was_confirmed:
-            await self._promote_waitlist(table_id)
+            promoted_id = await self._promote_waitlist(table_id)
 
         await self.db.commit()
         await self.db.refresh(booking)
+        if was_confirmed:
+            self._queue_email("booking_cancelled_gm", booking_id=str(booking.id))
+        if promoted_id:
+            self._queue_email("booking_promoted", booking_id=str(promoted_id))
+            self._queue_email("booking_promoted_gm", booking_id=str(promoted_id))
         return booking
 
-    async def _promote_waitlist(self, night_table_id: UUID) -> None:
+    async def _promote_waitlist(self, night_table_id: UUID) -> Optional[UUID]:
         table = await self._get_night_table(night_table_id)
+        if not table.occurrence_id or table.max_players is None:
+            return None
+        occ = await self._get_occurrence(table.occurrence_id)
         confirmed = await self.db.execute(
             select(func.count(NightBooking.id)).where(
                 NightBooking.night_table_id == night_table_id,
@@ -1325,7 +1362,7 @@ class NightService:
             )
         )
         if (confirmed.scalar() or 0) >= table.max_players:
-            return
+            return None
         wl = await self.db.execute(
             select(NightBooking)
             .where(
@@ -1333,11 +1370,20 @@ class NightService:
                 NightBooking.status == NightBookingStatus.WAITING_LIST.value,
             )
             .order_by(NightBooking.created_at.asc())
-            .limit(1)
         )
-        next_booking = wl.scalar_one_or_none()
-        if next_booking:
+        for next_booking in wl.scalars().all():
+            overlap = await self._player_time_overlap(
+                next_booking.user_id,
+                occ.starts_at,
+                occ.ends_at,
+                exclude_table_id=night_table_id,
+            )
+            if overlap:
+                continue
             next_booking.status = NightBookingStatus.CONFIRMED.value
+            await self.db.flush()
+            return next_booking.id
+        return None
 
     async def booking_counts(self, night_table_id: UUID) -> tuple[int, int]:
         confirmed = await self.db.execute(

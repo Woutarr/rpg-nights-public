@@ -4,7 +4,7 @@ Club night API: venues, series, game systems, table proposals, bookings.
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user, get_current_user_optional
@@ -35,6 +35,7 @@ from app.domain.night.schemas import (
 )
 from app.domain.organization.schemas import OrganizationPublicRead
 from app.domain.user.entity import User
+from app.services.night.notifications import schedule_night_email_tasks
 from app.services.night_service import NightService
 
 router = APIRouter()
@@ -42,6 +43,12 @@ router = APIRouter()
 
 def get_night_service(db: AsyncSession = Depends(get_db)) -> NightService:
     return NightService(db)
+
+
+def _dispatch_night_emails(
+    background_tasks: BackgroundTasks, service: NightService
+) -> None:
+    schedule_night_email_tasks(background_tasks, service.consume_email_tasks())
 
 
 async def _to_night_table_read(
@@ -196,6 +203,7 @@ async def update_series(
 @router.post("/occurrences/{occurrence_id}/cancel", response_model=NightOccurrenceRead)
 async def cancel_occurrence(
     occurrence_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     service: NightService = Depends(get_night_service),
@@ -203,6 +211,7 @@ async def cancel_occurrence(
     occ = await service._get_occurrence(occurrence_id)
     await assert_same_organization(current_user, occ.series.organization_id, db)
     occ = await service.cancel_occurrence(occurrence_id)
+    _dispatch_night_emails(background_tasks, service)
     return NightOccurrenceRead(
         id=occ.id,
         series_id=occ.series_id,
@@ -464,10 +473,12 @@ async def publish_night_table(
 )
 async def cancel_night_table(
     night_table_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_active_user),
     service: NightService = Depends(get_night_service),
 ):
     table = await service.cancel_table(night_table_id, current_user)
+    _dispatch_night_emails(background_tasks, service)
     system_name = None
     if table.game_system_id:
         system = await service._get_game_system(table.game_system_id)
@@ -568,10 +579,13 @@ async def close_night_table(
 )
 async def book_night_table(
     night_table_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_active_user),
     service: NightService = Depends(get_night_service),
 ):
-    return await service.book_table(night_table_id, current_user)
+    booking = await service.book_table(night_table_id, current_user)
+    _dispatch_night_emails(background_tasks, service)
+    return booking
 
 
 @router.post(
@@ -580,7 +594,10 @@ async def book_night_table(
 )
 async def cancel_night_booking(
     booking_id: UUID,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(get_current_active_user),
     service: NightService = Depends(get_night_service),
 ):
-    return await service.cancel_booking(booking_id, current_user)
+    booking = await service.cancel_booking(booking_id, current_user)
+    _dispatch_night_emails(background_tasks, service)
+    return booking

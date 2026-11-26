@@ -307,6 +307,93 @@ async def test_night_booking_waitlist_and_promote(
 
 
 @pytest.mark.asyncio
+async def test_book_table_queues_confirmation_email_task(
+    db_session: AsyncSession, night_stack: dict, test_user: dict
+):
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Fate",
+            title="Fate game",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    player = await db_session.get(User, UUID(test_user["id"]))
+    await service.book_table(table.id, player)
+    tasks = service.consume_email_tasks()
+    assert any(t["kind"] == "booking_confirmed" for t in tasks)
+
+
+@pytest.mark.asyncio
+async def test_promote_waitlist_skips_player_with_overlapping_booking(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+    third_test_user: dict,
+):
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    room2 = Room(id=uuid4(), venue_id=UUID(night_stack["venue_id"]), name="Side")
+    rt2 = RoomTable(id=uuid4(), room_id=room2.id, label="B")
+    db_session.add_all([room2, rt2])
+    await db_session.commit()
+
+    table_a = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Fate",
+            title="Table A",
+            language="en",
+            max_players=1,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    table_b = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=rt2.id,
+            game_system_name="Fate",
+            title="Table B",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    p1 = await db_session.get(User, UUID(test_user["id"]))
+    p2 = await db_session.get(User, UUID(second_test_user["id"]))
+    p3 = await db_session.get(User, UUID(third_test_user["id"]))
+    b1 = await service.book_table(table_a.id, p1)
+    assert b1.status == "CONFIRMED"
+    b2 = await service.book_table(table_a.id, p2)
+    assert b2.status == "WAITING_LIST"
+    b3 = await service.book_table(table_a.id, p3)
+    assert b3.status == "WAITING_LIST"
+    await service.book_table(table_b.id, p2)
+    await service.cancel_booking(b1.id, p1)
+    await db_session.refresh(b2)
+    await db_session.refresh(b3)
+    assert b2.status == "WAITING_LIST"
+    assert b3.status == "CONFIRMED"
+
+
+@pytest.mark.asyncio
 async def test_booking_rejects_under_min_age(
     db_session: AsyncSession, night_stack: dict, test_user: dict
 ):
