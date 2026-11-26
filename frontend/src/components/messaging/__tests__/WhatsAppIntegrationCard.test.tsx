@@ -6,6 +6,13 @@ jest.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
 }));
 
+jest.mock('@/contexts/AuthContext', () => ({
+  useAuth: () => ({
+    user: { global_role: 'USER' },
+    orgMemberships: [{ organization_id: 'org-1', role: 'ADMIN' }],
+  }),
+}));
+
 jest.mock('@/lib/api/endpoints/messaging', () => ({
   messagingApi: {
     getWhatsAppIntegration: jest.fn(),

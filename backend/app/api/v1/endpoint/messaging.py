@@ -150,7 +150,9 @@ async def get_whatsapp_integration(
     current_user: User = Depends(get_current_active_user),
 ):
     await assert_same_organization(current_user, organization_id, db)
-    return await WhatsAppIntegrationService(db).get_whatsapp(organization_id)
+    return await WhatsAppIntegrationService(db).get_whatsapp(
+        organization_id, viewer=current_user
+    )
 
 
 @router.put(

@@ -315,6 +315,7 @@
     },
     "gameSystems": "Game systems",
     "messagingNav": "Messaging",
+    "messagingOverviewNav": "Messaging overview",
     "organizationsNav": "Organisations",
     "organizations": {
       "title": "Organisations",
@@ -469,7 +470,33 @@
     },
     "attention": {
       "title": "Messaging needs attention",
-      "item": "{org}: {channel} session disconnected"
+      "item": "{org}: {channel} session disconnected",
+      "setupItem": "{org}: WhatsApp setup requested"
+    },
+    "adminOverview": {
+      "title": "Messaging overview",
+      "loading": "Loading…",
+      "org": "Organisation",
+      "whatsapp": "WhatsApp",
+      "discord": "Discord",
+      "discordOff": "Off",
+      "lastDigest": "Last digest",
+      "actions": "Actions",
+      "requestSetup": "Request setup",
+      "cancelRequest": "Cancel request",
+      "editTarget": "Edit target",
+      "preview": "Preview",
+      "previewTitle": "Digest preview",
+      "optOut": "Opt out",
+      "revoke": "Revoke",
+      "confirmRevokeTitle": "Revoke WhatsApp?",
+      "confirmRevoke": "Confirm revoke",
+      "openOrg": "Org messaging",
+      "editTargetTitle": "Target group & send time",
+      "sendTime": "Send time",
+      "timezoneLabel": "Timezone: {timezone}",
+      "chooseGroup": "Choose group",
+      "saveTarget": "Save"
     },
     "whatsapp": {
       "title": "WhatsApp",
@@ -496,11 +523,13 @@
       "confirmUnlink": "Confirm unlink",
       "status": {
         "NOT_CONFIGURED": "Not configured",
+        "SETUP_REQUESTED": "Setup requested",
         "LINKED": "Linked",
         "NEEDS_ATTENTION": "Needs attention",
         "OPTED_OUT": "Opted out",
         "REVOKED": "Revoked"
-      }
+      },
+      "phoneAccessRequired": "Linking must be completed by someone with access to the phone (an org admin)."
     },
     "orgSettingsWhatsappLink": "Messaging & WhatsApp"
   }

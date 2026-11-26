@@ -27,7 +27,9 @@ export function MessagingAttentionBanner() {
         {items.map((item) => (
           <li key={`${item.organization_id}-${item.channel}`}>
             <Link href="/admin/messaging" className="underline">
-              {t('item', { org: item.organization_name, channel: item.channel })}
+              {item.attention_type === 'SETUP_REQUESTED'
+                ? t('setupItem', { org: item.organization_name })
+                : t('item', { org: item.organization_name, channel: item.channel })}
             </Link>
           </li>
         ))}

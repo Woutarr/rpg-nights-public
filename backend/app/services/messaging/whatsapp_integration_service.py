@@ -20,12 +20,15 @@ from app.domain.messaging.schemas import (
     WhatsAppLinkStatus,
     WhatsAppTestResult,
 )
+from app.domain.shared.entity import GlobalRole
 from app.domain.user.entity import User
 from app.infrastructure.messaging_repository import MessagingRepository
 from app.infrastructure.whatsapp_client import WhatsAppSidecarClient, WhatsAppSidecarError
 from app.services.messaging.digest_renderer import render_open_seat_digest
 from app.services.messaging.whatsapp.dispatcher import WhatsAppDispatcher
 from app.services.messaging.whatsapp_auth_store import WhatsappAuthStore
+from app.services.messaging.whatsapp_mask import mask_phone_number
+from app.services.organization_membership import OrganizationMembershipService
 
 
 def _derive_ui_status(integration) -> str:
@@ -34,6 +37,8 @@ def _derive_ui_status(integration) -> str:
         return "REVOKED"
     if integration.status == IntegrationStatus.NEEDS_ATTENTION.value:
         return "NEEDS_ATTENTION"
+    if not integration.secret_encrypted and cfg.get("setup_requested_at"):
+        return "SETUP_REQUESTED"
     if not integration.secret_encrypted:
         return "NOT_CONFIGURED"
     if integration.enabled and integration.status == IntegrationStatus.CONNECTED.value:
@@ -63,15 +68,58 @@ class WhatsAppIntegrationService:
             organization_id, MessageChannel.WHATSAPP
         )
 
-    async def _to_read(self, integration) -> WhatsAppIntegrationRead:
+    async def _resolve_user_name(self, user_id: Optional[UUID]) -> Optional[str]:
+        if not user_id:
+            return None
+        from sqlalchemy import select
+
+        result = await self.db.execute(
+            select(User).where(User.id == user_id)
+        )
+        user = result.scalar_one_or_none()
+        return user.full_name if user else None
+
+    async def _to_read(
+        self,
+        integration,
+        *,
+        viewer: Optional[User] = None,
+    ) -> WhatsAppIntegrationRead:
         cfg = integration.config or {}
+        raw_phone = cfg.get("phone_number")
+        show_full = False
+        if viewer and integration.organization_id:
+            if viewer.global_role == GlobalRole.SUPER_ADMIN:
+                show_full = True
+            else:
+                show_full = await OrganizationMembershipService(
+                    self.db
+                ).can_manage_org(viewer, integration.organization_id)
+
+        linked_by_id = integration.configured_by_user_id or (
+            UUID(cfg["disclosure_ack_user_id"])
+            if cfg.get("disclosure_ack_user_id")
+            else None
+        )
+        if linked_by_id and isinstance(linked_by_id, str):
+            from uuid import UUID as UUIDType
+
+            linked_by_id = UUIDType(linked_by_id)
+
+        setup_by_id = None
+        if cfg.get("setup_requested_by_user_id"):
+            from uuid import UUID as UUIDType
+
+            setup_by_id = UUIDType(cfg["setup_requested_by_user_id"])
+
         return WhatsAppIntegrationRead(
             enabled=integration.enabled,
             status=integration.status,
             ui_status=_derive_ui_status(integration),
             disclosure_acknowledged=bool(cfg.get("disclosure_ack_at")),
             disclosure_ack_at=cfg.get("disclosure_ack_at"),
-            phone_number=cfg.get("phone_number"),
+            phone_number=raw_phone if show_full else None,
+            masked_phone=mask_phone_number(raw_phone),
             group_jid=cfg.get("group_jid"),
             group_name=cfg.get("group_name"),
             community_jid=cfg.get("community_jid"),
@@ -80,6 +128,10 @@ class WhatsAppIntegrationService:
             last_error_at=integration.last_error_at,
             configured_by_user_id=integration.configured_by_user_id,
             configured_at=integration.configured_at,
+            linked_by_name=await self._resolve_user_name(linked_by_id),
+            setup_requested_at=cfg.get("setup_requested_at"),
+            setup_requested_by_name=await self._resolve_user_name(setup_by_id),
+            override_opted_out=bool(cfg.get("opted_out_by_override")),
         )
 
     async def _write_audit(
@@ -100,10 +152,12 @@ class WhatsAppIntegrationService:
             )
         )
 
-    async def get_whatsapp(self, organization_id: UUID) -> WhatsAppIntegrationRead:
+    async def get_whatsapp(
+        self, organization_id: UUID, *, viewer: Optional[User] = None
+    ) -> WhatsAppIntegrationRead:
         integration = await self._integration(organization_id)
         await self.db.commit()
-        return await self._to_read(integration)
+        return await self._to_read(integration, viewer=viewer)
 
     async def acknowledge_disclosure(
         self, organization_id: UUID, user: User
@@ -257,12 +311,25 @@ class WhatsAppIntegrationService:
                     status_code=400,
                     detail="Select an announcement group before enabling",
                 )
+            cfg = dict(integration.config or {})
+            old_override = cfg.get("opted_out_by_override")
             integration.enabled = data["enabled"]
             integration.configured_by_user_id = user.id
             integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
+            if data["enabled"] and old_override:
+                cfg.pop("opted_out_by_override", None)
+                cfg.pop("opted_out_override_at", None)
+                cfg.pop("opted_out_override_by_user_id", None)
+                integration.config = cfg
+                await self._write_audit(
+                    user,
+                    integration.id,
+                    {"override_opted_out": True},
+                    {"override_opted_out": False, "enabled_by_org_admin": True},
+                )
         await self.db.commit()
         await self.db.refresh(integration)
-        return await self._to_read(integration)
+        return await self._to_read(integration, viewer=user)
 
     async def send_test(
         self,

@@ -85,6 +85,11 @@ class WhatsAppIntegrationRead(BaseModel):
     last_error_at: Optional[datetime] = None
     configured_by_user_id: Optional[UUID] = None
     configured_at: Optional[datetime] = None
+    masked_phone: Optional[str] = None
+    linked_by_name: Optional[str] = None
+    setup_requested_at: Optional[str] = None
+    setup_requested_by_name: Optional[str] = None
+    override_opted_out: bool = False
 
 
 class WhatsAppIntegrationUpdate(BaseModel):
@@ -140,8 +145,37 @@ class MessagingAttentionItem(BaseModel):
     organization_slug: str
     channel: str
     status: str
+    attention_type: str = "NEEDS_ATTENTION"
     last_error: Optional[str] = None
     last_error_at: Optional[datetime] = None
+
+
+class MessagingOverviewRow(BaseModel):
+    organization_id: UUID
+    organization_name: str
+    organization_slug: str
+    timezone: str
+    whatsapp_ui_status: str
+    whatsapp_masked_phone: Optional[str] = None
+    whatsapp_linked_by: Optional[str] = None
+    discord_status: str
+    discord_enabled: bool
+    last_digest_date: Optional[date] = None
+    last_digest_outcome: Optional[str] = None
+    last_channel_error: Optional[str] = None
+
+
+class WhatsAppAdminTargetUpdate(BaseModel):
+    group_jid: Optional[str] = None
+    group_name: Optional[str] = None
+    community_jid: Optional[str] = None
+    local_send_time: Optional[time] = None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "WhatsAppAdminTargetUpdate":
+        if not self.model_dump(exclude_unset=True):
+            raise ValueError("At least one field must be provided")
+        return self
 
 
 class MessageRunRead(BaseModel):

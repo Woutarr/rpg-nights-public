@@ -7,9 +7,13 @@ import { messagingApi, DigestPreview } from '@/lib/api/endpoints/messaging';
 
 interface OpenSeatDigestPanelProps {
   organizationId: string;
+  allowCopy?: boolean;
 }
 
-export function OpenSeatDigestPanel({ organizationId }: OpenSeatDigestPanelProps) {
+export function OpenSeatDigestPanel({
+  organizationId,
+  allowCopy = true,
+}: OpenSeatDigestPanelProps) {
   const t = useTranslations('Messaging');
   const [preview, setPreview] = useState<DigestPreview | null>(null);
   const [loading, setLoading] = useState(true);
@@ -74,6 +78,7 @@ export function OpenSeatDigestPanel({ organizationId }: OpenSeatDigestPanelProps
           copiedPart={copiedPart}
           onCopy={copyPart}
           t={t}
+          allowCopy={allowCopy}
         />
       )}
     </Card>
@@ -85,11 +90,13 @@ function DigestPreviewParts({
   copiedPart,
   onCopy,
   t,
+  allowCopy = true,
 }: {
   parts: string[];
   copiedPart: number | null;
   onCopy: (index: number, text: string) => void;
   t: ReturnType<typeof useTranslations<'Messaging'>>;
+  allowCopy?: boolean;
 }) {
   return (
     <div className="space-y-4">
@@ -101,14 +108,16 @@ function DigestPreviewParts({
           <pre className="whitespace-pre-wrap text-sm rounded-md p-3 bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100">
             {part}
           </pre>
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => void onCopy(index, part)}
-            disabled={parts.length === 0}
-          >
-            {copiedPart === index ? t('copied') : t('copyPart')}
-          </Button>
+          {allowCopy ? (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => void onCopy(index, part)}
+              disabled={parts.length === 0}
+            >
+              {copiedPart === index ? t('copied') : t('copyPart')}
+            </Button>
+          ) : null}
         </div>
       ))}
     </div>

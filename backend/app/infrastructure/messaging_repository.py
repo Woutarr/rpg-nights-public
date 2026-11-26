@@ -275,6 +275,24 @@ class MessagingRepository:
             )
         )
 
+    async def list_setup_requested_integrations(
+        self, organization_ids: Optional[List[UUID]] = None
+    ) -> List[OrgChannelIntegration]:
+        q = select(OrgChannelIntegration).where(
+            OrgChannelIntegration.channel == MessageChannel.WHATSAPP.value,
+            OrgChannelIntegration.secret_encrypted.is_(None),
+        )
+        if organization_ids is not None:
+            q = q.where(OrgChannelIntegration.organization_id.in_(organization_ids))
+        result = await self.db.execute(q)
+        rows = list(result.scalars().all())
+        filtered: list[OrgChannelIntegration] = []
+        for row in rows:
+            cfg = row.config or {}
+            if cfg.get("setup_requested_at") and not cfg.get("revoked_at"):
+                filtered.append(row)
+        return filtered
+
     async def list_integrations_needing_attention(
         self, organization_ids: Optional[List[UUID]] = None
     ) -> List[OrgChannelIntegration]:

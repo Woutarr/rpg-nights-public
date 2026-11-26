@@ -49,6 +49,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       shared[0],
       { href: '/admin/users', label: t('users') },
       { href: '/admin/organizations', label: t('organizationsNav') },
+      { href: '/admin/messaging-overview', label: t('messagingOverviewNav') },
       ...shared.slice(1),
     ];
   }, [isSuperAdmin, t]);

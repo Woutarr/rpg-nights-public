@@ -12,6 +12,7 @@ from app.api.v1.endpoint import (
     game,
     messaging,
     messaging_attention,
+    messaging_admin,
     organization,
     user,
     night,
@@ -105,6 +106,11 @@ app.include_router(
     admin.router,
     prefix="/api/v1/admin",
     tags=["Admin"],
+)
+app.include_router(
+    messaging_admin.router,
+    prefix="/api/v1/admin/messaging",
+    tags=["Admin", "Messaging"],
 )
 app.include_router(
     user.router,

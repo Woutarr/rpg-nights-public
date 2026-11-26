@@ -165,6 +165,7 @@ export interface MessagingAttentionItem {
   organization_slug: string;
   channel: string;
   status: string;
+  attention_type?: string;
   last_error?: string | null;
   last_error_at?: string | null;
 }
@@ -176,6 +177,11 @@ export interface WhatsAppIntegration {
   disclosure_acknowledged: boolean;
   disclosure_ack_at?: string | null;
   phone_number?: string | null;
+  masked_phone?: string | null;
+  linked_by_name?: string | null;
+  setup_requested_at?: string | null;
+  setup_requested_by_name?: string | null;
+  override_opted_out?: boolean;
   group_jid?: string | null;
   group_name?: string | null;
   community_jid?: string | null;

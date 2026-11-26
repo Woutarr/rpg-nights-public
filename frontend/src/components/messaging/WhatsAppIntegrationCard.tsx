@@ -2,6 +2,7 @@
 
 import { FormEvent, useCallback, useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { useAuth } from '@/contexts/AuthContext';
 import { Badge, Button, Card, Checkbox, Input, Select } from '@/components/ui';
 import {
   messagingApi,
@@ -16,6 +17,12 @@ interface WhatsAppIntegrationCardProps {
 
 export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationCardProps) {
   const t = useTranslations('Messaging.whatsapp');
+  const { user, orgMemberships } = useAuth();
+  const isOrgAdminMember = orgMemberships.some(
+    (m) => m.organization_id === organizationId && m.role === 'ADMIN'
+  );
+  const linkingRestricted =
+    user?.global_role === 'SUPER_ADMIN' && !isOrgAdminMember;
   const [integration, setIntegration] = useState<WhatsAppIntegration | null>(null);
   const [linkStatus, setLinkStatus] = useState<WhatsAppLinkStatus | null>(null);
   const [disclosureChecked, setDisclosureChecked] = useState(false);
@@ -210,7 +217,11 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
         </div>
       ) : null}
 
-      {disclosureDone && !linked ? (
+      {disclosureDone && !linked && linkingRestricted ? (
+        <p className="text-sm text-slate-600 dark:text-slate-300">{t('phoneAccessRequired')}</p>
+      ) : null}
+
+      {disclosureDone && !linked && !linkingRestricted ? (
         <form onSubmit={onStartLink} className="space-y-3">
           <div className="flex gap-2">
             <Button type="button" variant={linkMethod === 'qr' ? 'primary' : 'secondary'} onClick={() => setLinkMethod('qr')}>

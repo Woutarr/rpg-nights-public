@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.email import EmailMessage, get_email_backend
+from app.domain.messaging.entity import OrgChannelIntegration
 from app.domain.messaging.enums import IntegrationStatus, MessageChannel
 from app.domain.organization.entity import Organization, OrganizationMembership
 from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
@@ -123,16 +124,31 @@ async def list_attention_for_user(db: AsyncSession, user: User) -> list[dict]:
         org_ids = list(
             await OrganizationMembershipService(db).admin_organization_ids(user)
         )
-        if not org_ids:
-            return []
-        integrations = await repo.list_integrations_needing_attention(org_ids)
+        integrations = (
+            await repo.list_integrations_needing_attention(org_ids) if org_ids else []
+        )
 
-    if not integrations:
+    if user.global_role == GlobalRole.SUPER_ADMIN:
+        setup_rows = await repo.list_setup_requested_integrations()
+    else:
+        org_ids_for_setup = list(
+            await OrganizationMembershipService(db).admin_organization_ids(user)
+        )
+        setup_rows = (
+            await repo.list_setup_requested_integrations(org_ids_for_setup)
+            if org_ids_for_setup
+            else []
+        )
+
+    if not integrations and not setup_rows:
         return []
 
-    org_ids = [i.organization_id for i in integrations]
+    all_org_ids = list(
+        {i.organization_id for i in integrations}
+        | {i.organization_id for i in setup_rows}
+    )
     org_result = await db.execute(
-        select(Organization).where(Organization.id.in_(org_ids))
+        select(Organization).where(Organization.id.in_(all_org_ids))
     )
     orgs = {o.id: o for o in org_result.scalars().all()}
     items: list[dict] = []
@@ -145,8 +161,23 @@ async def list_attention_for_user(db: AsyncSession, user: User) -> list[dict]:
                 "organization_slug": org.slug if org else "",
                 "channel": integration.channel,
                 "status": integration.status,
+                "attention_type": "NEEDS_ATTENTION",
                 "last_error": integration.last_error,
                 "last_error_at": integration.last_error_at,
+            }
+        )
+    for integration in setup_rows:
+        org = orgs.get(integration.organization_id)
+        items.append(
+            {
+                "organization_id": integration.organization_id,
+                "organization_name": org.name if org else "",
+                "organization_slug": org.slug if org else "",
+                "channel": MessageChannel.WHATSAPP.value,
+                "status": "SETUP_REQUESTED",
+                "attention_type": "SETUP_REQUESTED",
+                "last_error": None,
+                "last_error_at": None,
             }
         )
     return items
