@@ -156,3 +156,42 @@ async def test_whatsapp_unlink_revoked(
     assert res.json()["ui_status"] == "REVOKED"
     await db_session.refresh(integration)
     assert integration.secret_encrypted is None
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_unlink_does_not_touch_discord(
+    org_admin_client: AsyncClient,
+    test_organization: dict,
+    db_session: AsyncSession,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    from uuid import UUID
+    from app.core.crypto import encrypt_secret
+
+    org_uuid = UUID(test_organization["id"])
+    repo = MessagingRepository(db_session)
+    discord = await repo.ensure_integration(org_uuid, MessageChannel.DISCORD)
+    discord.secret_encrypted = encrypt_secret(
+        "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnop"
+    )
+    discord.enabled = True
+    wa = await repo.ensure_integration(org_uuid, MessageChannel.WHATSAPP)
+    wa.secret_encrypted = encrypt_secret('{"x":1}')
+    await db_session.commit()
+    discord_webhook = discord.secret_encrypted
+
+    class FakeSidecar:
+        async def logout(self, organization_id: str):
+            return None
+
+    monkeypatch.setattr(
+        "app.services.messaging.whatsapp_integration_service.WhatsAppSidecarClient",
+        lambda: FakeSidecar(),
+    )
+
+    await org_admin_client.delete(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/whatsapp",
+    )
+    await db_session.refresh(discord)
+    assert discord.secret_encrypted == discord_webhook
+    assert discord.enabled is True

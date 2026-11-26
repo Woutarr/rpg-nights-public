@@ -2,8 +2,9 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { useRouter } from '@/i18n/routing';
+import { Link, useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
+import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { organizationsApi, Organization, OrganizationCreate } from '@/lib/api/endpoints/organizations';
 import { Button, Card, Input, Badge, Modal, Select } from '@/components/ui';
 import { TIMEZONE_OPTIONS } from '@/lib/timezones';
@@ -12,8 +13,10 @@ import { useToast } from '@/contexts/ToastContext';
 
 export default function AdminOrganizationsPage() {
   const t = useTranslations('SuperAdmin.organizations');
+  const tMsg = useTranslations('Messaging');
   const tc = useTranslations('Common');
   const { user } = useAuth();
+  const { setActiveOrgBySlug } = useActiveOrg();
   const router = useRouter();
   const { showSuccess, showError } = useToast();
 
@@ -107,6 +110,14 @@ export default function AdminOrganizationsPage() {
                   <Button variant="secondary" size="sm" onClick={() => togglePublic(org)}>
                     {org.is_public ? t('makePrivate') : t('makePublic')}
                   </Button>
+                  <Link
+                    href="/admin/messaging"
+                    onClick={() => setActiveOrgBySlug(org.slug)}
+                  >
+                    <Button variant="secondary" size="sm" type="button">
+                      {tMsg('orgSettingsWhatsappLink')}
+                    </Button>
+                  </Link>
                 </div>
               </li>
             ))}

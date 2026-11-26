@@ -416,7 +416,8 @@
     "joinError": "Lid worden mislukt. Probeer opnieuw terwijl je bent ingelogd.",
     "copyInviteLink": "Kopieer uitnodigingslink",
     "inviteCopied": "Uitnodigingslink gekopieerd",
-    "inviteCopyFailed": "Link kopiëren mislukt"
+    "inviteCopyFailed": "Link kopiëren mislukt",
+    "messagingSettings": "Berichten & WhatsApp"
   },
   "Messaging": {
     "digestTitle": "Open plekken (handmatig kopiëren)",
@@ -498,6 +499,7 @@
         "OPTED_OUT": "Uitgeschakeld",
         "REVOKED": "Ingetrokken"
       }
-    }
+    },
+    "orgSettingsWhatsappLink": "Berichten & WhatsApp"
   }
 }

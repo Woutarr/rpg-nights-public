@@ -87,15 +87,13 @@ async function openSocket(
     if (connection === "close") {
       const code = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
       const loggedOut = code === DisconnectReason.loggedOut;
-      session.public.state = loggedOut ? "disconnected" : "disconnected";
       session.sock = null;
-      await postEvent(orgId, loggedOut ? "logged_out" : "disconnected").catch(
-        () => undefined,
-      );
       if (loggedOut) {
         session.public = { state: "disconnected" };
+        await postEvent(orgId, "logged_out").catch(() => undefined);
         return;
       }
+      session.public = { state: "disconnected" };
       scheduleReconnect(orgId, session);
     }
   });
@@ -117,6 +115,7 @@ function scheduleReconnect(orgId: string, session: ManagedSession): void {
   }
   if (session.reconnectAttempts >= RECONNECT_DELAYS_MS.length) {
     session.public = { state: "reconnect_needed" };
+    void postEvent(orgId, "disconnected").catch(() => undefined);
     return;
   }
   const delay = RECONNECT_DELAYS_MS[session.reconnectAttempts];
@@ -127,6 +126,7 @@ function scheduleReconnect(orgId: string, session: ManagedSession): void {
         state: "reconnect_needed",
         error: err instanceof Error ? err.message : "reconnect failed",
       };
+      void postEvent(orgId, "disconnected").catch(() => undefined);
     });
   }, delay);
 }
@@ -167,16 +167,22 @@ export async function listGroups(orgId: string) {
   if (!selfJid) {
     throw new Error("Missing self jid");
   }
-  const groups = Object.values(chats).map((g) =>
-    classifyGroup(
+  const selfLid = sock.authState.creds.me?.lid;
+  const groups = Object.values(chats).map((g) => {
+    const meta = g as {
+      isCommunityAnnounce?: boolean;
+      linkedParent?: string;
+    };
+    return classifyGroup(
       g.id,
       g.subject,
       g.participants as Array<{ id: string; admin?: string | null }>,
       selfJid,
-      (g as { announce?: boolean }).announce,
-      (g as { linkedParent?: string }).linkedParent,
-    ),
-  );
+      meta.isCommunityAnnounce,
+      meta.linkedParent,
+      selfLid,
+    );
+  });
   return { groups };
 }
 
@@ -185,7 +191,7 @@ export async function sendToGroup(orgId: string, jid: string, text: string) {
   if (!session?.sock || session.public.state !== "linked") {
     throw new Error("Session not linked");
   }
-  await session.sock.sendMessage(jid, { text }, { broadcast: true } as never);
+  await session.sock.sendMessage(jid, { text });
 }
 
 export async function logoutSession(orgId: string) {

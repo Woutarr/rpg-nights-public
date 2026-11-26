@@ -415,7 +415,8 @@
     "joinError": "Impossible de rejoindre l'organisation. Réessayez une fois connecté.",
     "copyInviteLink": "Copier le lien d'invitation",
     "inviteCopied": "Lien d'invitation copié",
-    "inviteCopyFailed": "Impossible de copier le lien"
+    "inviteCopyFailed": "Impossible de copier le lien",
+    "messagingSettings": "Messaging & WhatsApp"
   },
   "Messaging": {
     "digestTitle": "Open seats (manual copy)",
@@ -497,6 +498,7 @@
         "OPTED_OUT": "Opted out",
         "REVOKED": "Revoked"
       }
-    }
+    },
+    "orgSettingsWhatsappLink": "Messaging & WhatsApp"
   }
 }

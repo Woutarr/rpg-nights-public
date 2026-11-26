@@ -97,9 +97,10 @@ async def handle_whatsapp_sidecar_event(
                 try:
                     await backend.send(
                         EmailMessage(
-                            to=address,
+                            to_email=address,
+                            to_name=None,
                             subject=subject,
-                            html_body=html,
+                            body_html=html,
                         )
                     )
                 except Exception:
