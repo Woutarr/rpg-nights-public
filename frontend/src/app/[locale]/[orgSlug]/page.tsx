@@ -6,6 +6,7 @@ import { Link } from '@/i18n/routing';
 import { Button, Card } from '@/components/ui';
 import { useOrg } from '@/contexts/OrgContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { OpenSeatDigestPanel } from '@/components/messaging/OpenSeatDigestPanel';
 import { nightsApi, NightOccurrence } from '@/lib/api';
 import { organizationsApi } from '@/lib/api/endpoints/organizations';
 import { formatDate, formatTime } from '@/lib/utils';
@@ -16,7 +17,12 @@ export default function OrgLandingPage() {
   const t = useTranslations('Org');
   const tc = useTranslations('Common');
   const locale = useLocale();
-  const { isAuthenticated, isLoading } = useAuth();
+  const { isAuthenticated, isLoading, user, orgMemberships } = useAuth();
+  const canManageMessaging =
+    user?.global_role === 'SUPER_ADMIN' ||
+    orgMemberships.some(
+      (m) => m.organization_id === org.id && m.role === 'ADMIN'
+    );
   const [occurrences, setOccurrences] = useState<NightOccurrence[]>([]);
   const [joinStatus, setJoinStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
 
@@ -64,7 +70,8 @@ export default function OrgLandingPage() {
           <ul className="space-y-2">
             {occurrences.map((o) => (
               <li key={o.id} className="text-sm text-slate-700 dark:text-slate-300">
-                {formatDate(o.starts_at, locale)} · {formatTime(o.starts_at, locale)}
+                {formatDate(o.starts_at, locale, org.timezone)} ·{' '}
+                {formatTime(o.starts_at, locale, org.timezone)}
               </li>
             ))}
           </ul>
@@ -73,6 +80,10 @@ export default function OrgLandingPage() {
           <Button variant="secondary">{tc('clubNights')}</Button>
         </Link>
       </Card>
+
+      {isAuthenticated && canManageMessaging && (
+        <OpenSeatDigestPanel organizationId={org.id} />
+      )}
     </div>
   );
 }

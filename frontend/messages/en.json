@@ -246,6 +246,9 @@
     "weekday": "Day of the week",
     "dayOfMonth": "Day of the month",
     "selectOccurrence": "Choose a night",
+    "gmDoubleBookingTitle": "Overlapping session",
+    "gmDoubleBookingMessage": "You already host a published table during this time. You can only run one table at a time. Pick another night below, save your draft, and try publishing again.",
+    "gmDoubleBookingDismiss": "OK",
     "submit": "Submit proposal",
     "taken": "Taken",
     "autoSelected": "Auto-selected: {path}"
@@ -311,6 +314,7 @@
       }
     },
     "gameSystems": "Game systems",
+    "messagingNav": "Messaging",
     "organizationsNav": "Organisations",
     "organizations": {
       "title": "Organisations",
@@ -323,7 +327,8 @@
       "private": "Hidden from game nights",
       "makePublic": "Make public",
       "makePrivate": "Make private",
-      "created": "Organisation created"
+      "created": "Organisation created",
+      "timezone": "Event timezone"
     },
     "stats": {
       "totalUsers": "Total Users",
@@ -414,5 +419,27 @@
     "copyInviteLink": "Copy invite link",
     "inviteCopied": "Invite link copied to clipboard",
     "inviteCopyFailed": "Could not copy link"
+  },
+  "Messaging": {
+    "digestTitle": "Open-seat digest (manual copy)",
+    "settingsTitle": "Open-seat messaging",
+    "settingsDescription": "Configure languages and daily send time for automated digests (Discord/WhatsApp in later releases).",
+    "languageEn": "English digest text",
+    "languageNl": "Dutch digest text",
+    "sendTime": "Daily send time",
+    "timezoneLabel": "Organisation timezone: {timezone}",
+    "scheduleEnabled": "Enable scheduled digest job",
+    "emptyDigest": "No message will be sent today — no tables opened.",
+    "copyPart": "Copy message",
+    "copied": "Copied",
+    "copyFailed": "Could not copy to clipboard",
+    "partLabel": "Message part {index} of {total}",
+    "refresh": "Refresh",
+    "loading": "Loading…",
+    "save": "Save settings",
+    "saving": "Saving…",
+    "saved": "Settings saved",
+    "selectOrgHint": "Select an organisation in the header to manage messaging.",
+    "pageDescription": "Preview today's open-seat digest and copy WhatsApp-ready text for manual posting."
   }
 }

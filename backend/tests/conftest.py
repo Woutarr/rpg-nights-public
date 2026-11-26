@@ -78,6 +78,8 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
             "media",
             "audit_logs",
             "users",
+            "org_message_runs",
+            "org_message_schedules",
             "organizations",
         ]:
             try:

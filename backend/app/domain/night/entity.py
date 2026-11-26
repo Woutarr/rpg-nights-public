@@ -105,7 +105,6 @@ class NightSeries(Base, UUIDMixin, TimestampMixin):
         ForeignKey("organizations.id", ondelete="CASCADE")
     )
     name: Mapped[str] = mapped_column(String(255))
-    timezone: Mapped[str] = mapped_column(String(64), default="Europe/Amsterdam")
     local_start_time: Mapped[time] = mapped_column(Time)
     local_end_time: Mapped[time] = mapped_column(Time)
     frequency: Mapped[str] = mapped_column(String(20))
@@ -192,6 +191,9 @@ class NightTable(Base, UUIDMixin, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
     close_credit_awarded: Mapped[bool] = mapped_column(Boolean, default=False)
+    last_full_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     occurrence: Mapped["NightOccurrence"] = relationship(back_populates="sessions")
     bookings: Mapped[list["NightBooking"]] = relationship(back_populates="night_table")

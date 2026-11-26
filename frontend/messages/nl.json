@@ -244,6 +244,9 @@
     "weekday": "Dag van de week",
     "dayOfMonth": "Dag van de maand",
     "selectOccurrence": "Kies een avond",
+    "gmDoubleBookingTitle": "Overlappende sessie",
+    "gmDoubleBookingMessage": "Je host al een gepubliceerde tafel op dit tijdstip. Je kunt maar één tafel tegelijk draaien. Kies hieronder een andere avond, sla je concept op en publiceer opnieuw.",
+    "gmDoubleBookingDismiss": "OK",
     "submit": "Voorstel indienen",
     "taken": "Bezet",
     "autoSelected": "Automatisch gekozen: {path}"
@@ -309,6 +312,7 @@
       }
     },
     "gameSystems": "Spelsystemen",
+    "messagingNav": "Berichten",
     "organizationsNav": "Organisaties",
     "organizations": {
       "title": "Organisaties",
@@ -321,7 +325,8 @@
       "private": "Verborgen op spelavonden",
       "makePublic": "Openbaar maken",
       "makePrivate": "Privé maken",
-      "created": "Organisatie aangemaakt"
+      "created": "Organisatie aangemaakt",
+      "timezone": "Tijdzone voor spelavonden"
     },
     "stats": {
       "totalUsers": "Total Users",
@@ -412,5 +417,27 @@
     "copyInviteLink": "Kopieer uitnodigingslink",
     "inviteCopied": "Uitnodigingslink gekopieerd",
     "inviteCopyFailed": "Link kopiëren mislukt"
+  },
+  "Messaging": {
+    "digestTitle": "Open plekken (handmatig kopiëren)",
+    "settingsTitle": "Berichten over open plekken",
+    "settingsDescription": "Stel talen en het dagelijkse verzendtijdstip in voor geautomatiseerde berichten (Discord/WhatsApp volgen later).",
+    "languageEn": "Engelse digesttekst",
+    "languageNl": "Nederlandse digesttekst",
+    "sendTime": "Dagelijks verzendtijdstip",
+    "timezoneLabel": "Tijdzone van de organisatie: {timezone}",
+    "scheduleEnabled": "Geplande digest inschakelen",
+    "emptyDigest": "Er wordt vandaag geen bericht verstuurd — geen tafels vrijgekomen.",
+    "copyPart": "Bericht kopiëren",
+    "copied": "Gekopieerd",
+    "copyFailed": "Kopiëren naar klembord mislukt",
+    "partLabel": "Berichtdeel {index} van {total}",
+    "refresh": "Vernieuwen",
+    "loading": "Laden…",
+    "save": "Instellingen opslaan",
+    "saving": "Opslaan…",
+    "saved": "Instellingen opgeslagen",
+    "selectOrgHint": "Selecteer een organisatie in de header om berichten te beheren.",
+    "pageDescription": "Bekijk de digest van vandaag en kopieer WhatsApp-klare tekst voor handmatig plaatsen."
   }
 }

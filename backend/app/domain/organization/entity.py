@@ -34,6 +34,11 @@ class Organization(Base, TimestampMixin):
     )
     contact_email: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     is_public: Mapped[bool] = mapped_column(Boolean, default=False)
+    timezone: Mapped[str] = mapped_column(
+        String(64), default="Europe/Amsterdam", server_default="Europe/Amsterdam"
+    )
+    message_lang_en: Mapped[bool] = mapped_column(Boolean, default=True)
+    message_lang_nl: Mapped[bool] = mapped_column(Boolean, default=False)
 
     organization_memberships: Mapped[List["OrganizationMembership"]] = relationship(
         back_populates="organization", cascade="all, delete-orphan"

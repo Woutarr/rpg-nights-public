@@ -24,3 +24,4 @@ export type {
   NightTableAdminBooking,
 } from './endpoints/nights';
 export { organizationsApi } from './endpoints/organizations';
+export { messagingApi } from './endpoints/messaging';

@@ -10,6 +10,7 @@ from app.domain.organization.entity import Organization, OrganizationMembership
 from app.domain.user.entity import User
 from app.domain.game.entity import GameCategory, Game
 from app.domain.media.entity import Media, AuditLog
+from app.domain.messaging.entity import OrgMessageRun, OrgMessageSchedule
 from app.domain.night.entity import (
     GameSystem,
     GameSystemAlias,
@@ -40,4 +41,6 @@ __all__ = [
     "NightOccurrence",
     "NightTable",
     "NightBooking",
+    "OrgMessageSchedule",
+    "OrgMessageRun",
 ]

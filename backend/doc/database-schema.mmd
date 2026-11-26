@@ -6,6 +6,35 @@ erDiagram
         string legal_registration_number
         string contact_email
         boolean is_public
+        string timezone
+        boolean message_lang_en
+        boolean message_lang_nl
+        datetime created_at
+        datetime updated_at
+    }
+
+    OrgMessageSchedule {
+        uuid id PK
+        uuid organization_id FK
+        string message_type
+        time local_send_time
+        boolean enabled
+        uuid updated_by_user_id FK "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
+    OrgMessageRun {
+        uuid id PK
+        uuid organization_id FK
+        string message_type
+        string channel "nullable"
+        date run_local_date
+        datetime window_start
+        datetime window_end
+        jsonb table_ids
+        string outcome
+        text error "nullable"
         datetime created_at
         datetime updated_at
     }
@@ -27,7 +56,6 @@ erDiagram
         enum global_role "SUPER_ADMIN|USER"
         int store_credits
         uuid organization_id FK "legacy optional"
-        string timezone
         string locale
         date birth_date
         boolean is_active
@@ -103,7 +131,6 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         string name
-        string timezone
         time local_start_time
         time local_end_time
         enum frequency "WEEKLY|MONTHLY|ONCE"
@@ -142,6 +169,7 @@ erDiagram
         datetime cancelled_at "nullable"
         datetime room_table_reserved_at "nullable"
         boolean close_credit_awarded
+        datetime last_full_at "nullable"
         datetime created_at
         datetime updated_at
     }
@@ -177,6 +205,8 @@ erDiagram
     Organization ||--o{ OrganizationMembership : has
     Organization ||--o{ Venue : has
     Organization ||--o{ NightSeries : runs
+    Organization ||--o{ OrgMessageSchedule : schedules
+    Organization ||--o{ OrgMessageRun : message_runs
     User ||--o{ OrganizationMembership : org roles
     User ||--o{ NightTable : proposes
     User ||--o{ NightBooking : books

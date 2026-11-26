@@ -46,7 +46,7 @@ from app.api.deps.night_permissions import (
     assert_can_edit_night_table,
     is_platform_admin,
 )
-from app.services.night.archive import amsterdam_week_start, occurrence_date_amsterdam
+from app.services.night.archive import occurrence_local_date, org_week_start
 from app.services.night.draft_seat_hold import draft_hold_active
 from app.services.organization_membership import (
     HOST_ROLES,
@@ -137,7 +137,6 @@ class NightService:
         series = NightSeries(
             organization_id=data.organization_id,
             name=data.name,
-            timezone=data.timezone,
             local_start_time=data.local_start_time,
             local_end_time=data.local_end_time,
             frequency=data.frequency.value,
@@ -288,9 +287,13 @@ class NightService:
         return today + timedelta(days=series.open_weeks * 7)
 
     def is_occurrence_in_window(
-        self, series: NightSeries, occurrence: NightOccurrence, now_utc: datetime
+        self,
+        series: NightSeries,
+        occurrence: NightOccurrence,
+        now_utc: datetime,
+        tz_name: str,
     ) -> bool:
-        tz = ZoneInfo(series.timezone)
+        tz = ZoneInfo(tz_name)
         today = now_utc.astimezone(tz).date()
         occ_date = occurrence.starts_at.astimezone(tz).date()
         if occ_date < today:
@@ -309,13 +312,14 @@ class NightService:
         series: NightSeries,
         occurrence: NightOccurrence,
         now_utc: datetime,
+        tz_name: str,
     ) -> None:
         if occurrence.status != NightOccurrenceStatus.SCHEDULED.value:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This night is not available",
             )
-        if not self.is_occurrence_in_window(series, occurrence, now_utc):
+        if not self.is_occurrence_in_window(series, occurrence, now_utc, tz_name):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This night is outside the booking window",
@@ -328,8 +332,9 @@ class NightService:
 
     async def materialize_open_occurrences(self, series_id: UUID) -> list[NightOccurrence]:
         series = await self._get_series(series_id)
+        tz_name = await self._get_org_timezone(series.organization_id)
         now_utc = datetime.now(tz=ZoneInfo("UTC"))
-        tz = ZoneInfo(series.timezone)
+        tz = ZoneInfo(tz_name)
         today = now_utc.astimezone(tz).date()
         range_end = self._window_end_date(series, today)
         if series.frequency == NightSeriesFrequency.ONCE.value and series.occurs_on:
@@ -343,13 +348,13 @@ class NightService:
             series.frequency,
             series.weekday,
             series.day_of_month,
-            series.timezone,
+            tz_name,
             range_start,
             range_end,
             occurs_on=series.occurs_on,
         ):
             starts_at, ends_at = occurrence_bounds_for_date(
-                series.timezone,
+                tz_name,
                 local_date,
                 series.local_start_time,
                 series.local_end_time,
@@ -376,8 +381,6 @@ class NightService:
     async def run_archive_sweep(self, now_utc: Optional[datetime] = None) -> int:
         """Move eligible tables to ARCHIVED. Returns number of rows updated."""
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
-        week_start = amsterdam_week_start(now_utc)
-        week_start_date = week_start.date()
         cancel_cutoff = now_utc - timedelta(days=7)
 
         archived = 0
@@ -393,6 +396,7 @@ class NightService:
                 )
             )
         )
+        org_tz_cache: dict[UUID, str] = {}
         for table in result.scalars().all():
             if table.status == NightTableStatus.CANCELLED.value:
                 if table.cancelled_at and table.cancelled_at <= cancel_cutoff:
@@ -402,7 +406,12 @@ class NightService:
             if table.occurrence_id is None:
                 continue
             occ = await self._get_occurrence(table.occurrence_id)
-            if occurrence_date_amsterdam(occ.starts_at) < week_start_date:
+            org_id = occ.series.organization_id
+            if org_id not in org_tz_cache:
+                org_tz_cache[org_id] = await self._get_org_timezone(org_id)
+            tz_name = org_tz_cache[org_id]
+            week_start_date = org_week_start(now_utc, tz_name).date()
+            if occurrence_local_date(occ.starts_at, tz_name) < week_start_date:
                 table.status = NightTableStatus.ARCHIVED.value
                 archived += 1
         if archived:
@@ -459,6 +468,9 @@ class NightService:
 
         all_occ: list[NightOccurrence] = []
         now_utc = datetime.now(tz=ZoneInfo("UTC"))
+        org_tz = await self._org_timezones(
+            {s.organization_id for s in series_list}
+        )
         for series in series_list:
             await self.materialize_open_occurrences(series.id)
         result = await self.db.execute(
@@ -472,7 +484,8 @@ class NightService:
                 continue
             if organization_id and occ.series.organization_id != organization_id:
                 continue
-            if self.is_occurrence_in_window(occ.series, occ, now_utc):
+            tz_name = org_tz.get(occ.series.organization_id, "Europe/Amsterdam")
+            if self.is_occurrence_in_window(occ.series, occ, now_utc, tz_name):
                 all_occ.append(occ)
         return all_occ
 
@@ -654,14 +667,15 @@ class NightService:
             occ, series = await self._validate_table_location(
                 data.occurrence_id, data.room_table_id, now_utc=now_utc
             )
-            self.is_proposal_allowed(series, occ, now_utc)
+            tz_name = await self._get_org_timezone(series.organization_id)
+            self.is_proposal_allowed(series, occ, now_utc, tz_name)
             overlap = await self._gm_occurrence_overlap(
                 user.id, occ.starts_at, occ.ends_at
             )
             if overlap:
                 raise HTTPException(
                     status_code=status.HTTP_409_CONFLICT,
-                    detail="You already have a table on an overlapping night",
+                    detail="gm_schedule_overlap",
                 )
             if data.language not in ("nl", "en"):
                 raise HTTPException(
@@ -753,14 +767,15 @@ class NightService:
             exclude_table_id=table.id,
             now_utc=now_utc,
         )
-        self.is_proposal_allowed(series, occ, now_utc)
+        tz_name = await self._get_org_timezone(series.organization_id)
+        self.is_proposal_allowed(series, occ, now_utc, tz_name)
         overlap = await self._gm_occurrence_overlap(
             user.id, occ.starts_at, occ.ends_at, exclude_table_id=table.id
         )
         if overlap:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
-                detail="You already have a table on an overlapping night",
+                detail="gm_schedule_overlap",
             )
         table.status = NightTableStatus.PUBLISHED.value
         table.room_table_reserved_at = None
@@ -815,7 +830,8 @@ class NightService:
                 user, series.organization_id, self.db
             )
             if table.status == NightTableStatus.PUBLISHED.value:
-                self.is_proposal_allowed(series, occ, now_utc)
+                tz_name = await self._get_org_timezone(series.organization_id)
+                self.is_proposal_allowed(series, occ, now_utc, tz_name)
 
         if "game_system_name" in payload:
             system = await self.get_or_create_game_system(
@@ -851,6 +867,8 @@ class NightService:
             )
         for key, value in payload.items():
             setattr(table, key, value)
+        if "max_players" in payload and payload["max_players"] is not None:
+            await self._sync_last_full_at(table.id)
         await self.db.commit()
         await self.db.refresh(table)
         return table
@@ -1051,6 +1069,7 @@ class NightService:
                     "organization_id": org.id,
                     "organization_name": org.name,
                     "organization_slug": org.slug,
+                    "organization_timezone": org.timezone,
                     "is_upcoming": occ.starts_at > now_utc,
                 }
             )
@@ -1390,6 +1409,9 @@ class NightService:
             status=booking_status,
         )
         self.db.add(booking)
+        await self.db.flush()
+        if booking_status == NightBookingStatus.CONFIRMED.value:
+            await self._sync_last_full_at(night_table_id)
         await self.db.commit()
         await self.db.refresh(booking)
         if booking_status == NightBookingStatus.CONFIRMED.value:
@@ -1460,8 +1482,21 @@ class NightService:
                 continue
             next_booking.status = NightBookingStatus.CONFIRMED.value
             await self.db.flush()
+            await self._sync_last_full_at(night_table_id)
             return next_booking.id
         return None
+
+    async def _sync_last_full_at(
+        self, night_table_id: UUID, now_utc: Optional[datetime] = None
+    ) -> None:
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        table = await self._get_night_table(night_table_id)
+        if table.max_players is None:
+            return
+        confirmed, _ = await self.booking_counts(night_table_id)
+        if confirmed >= table.max_players:
+            table.last_full_at = now_utc
+            await self.db.flush()
 
     async def booking_counts(self, night_table_id: UUID) -> tuple[int, int]:
         confirmed = await self.db.execute(
@@ -1537,6 +1572,22 @@ class NightService:
         if not series:
             raise HTTPException(status_code=404, detail="Night series not found")
         return series
+
+    async def _get_org_timezone(self, organization_id: UUID) -> str:
+        org = await self.db.get(Organization, organization_id)
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        return org.timezone
+
+    async def _org_timezones(self, organization_ids: set[UUID]) -> dict[UUID, str]:
+        if not organization_ids:
+            return {}
+        result = await self.db.execute(
+            select(Organization.id, Organization.timezone).where(
+                Organization.id.in_(organization_ids)
+            )
+        )
+        return {row[0]: row[1] for row in result.all()}
 
     async def _get_occurrence(self, occurrence_id: UUID) -> NightOccurrence:
         result = await self.db.execute(

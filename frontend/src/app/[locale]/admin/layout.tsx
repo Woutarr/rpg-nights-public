@@ -40,6 +40,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       { href: '/admin/venues', label: t('venues') },
       { href: '/admin/night-series', label: t('nightSeries') },
       { href: '/admin/game-systems', label: t('gameSystems') },
+      { href: '/admin/messaging', label: t('messagingNav') },
     ];
     if (!isSuperAdmin) {
       return shared;

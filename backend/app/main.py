@@ -6,7 +6,7 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 
-from app.api.v1.endpoint import admin, auth, game, organization, user, night
+from app.api.v1.endpoint import admin, auth, game, messaging, organization, user, night
 from app.core.database import AsyncSessionLocal
 from app.services.gdpr import process_due_account_deletions
 
@@ -21,15 +21,29 @@ async def _gdpr_deletion_worker() -> None:
             pass
 
 
+async def _messaging_scheduler_worker() -> None:
+    from app.services.messaging.scheduler import run_due_digests
+
+    while True:
+        await asyncio.sleep(60)
+        try:
+            async with AsyncSessionLocal() as session:
+                await run_due_digests(session)
+        except Exception:
+            pass
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    task = asyncio.create_task(_gdpr_deletion_worker())
+    gdpr_task = asyncio.create_task(_gdpr_deletion_worker())
+    messaging_task = asyncio.create_task(_messaging_scheduler_worker())
     yield
-    task.cancel()
-    try:
-        await task
-    except asyncio.CancelledError:
-        pass
+    for task in (gdpr_task, messaging_task):
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 
 app = FastAPI(
@@ -49,6 +63,11 @@ app.include_router(
     organization.router,
     prefix="/api/v1/organizations",
     tags=["Organizations"],
+)
+app.include_router(
+    messaging.router,
+    prefix="/api/v1/organizations",
+    tags=["Messaging"],
 )
 app.include_router(
     game.router,
