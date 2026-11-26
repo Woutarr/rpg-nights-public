@@ -5,7 +5,7 @@ import uuid
 from datetime import date, datetime, time
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, String, Time, Text
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Time, Text
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -48,5 +48,41 @@ class OrgMessageRun(Base, UUIDMixin, TimestampMixin):
     table_ids: Mapped[list[Any]] = mapped_column(JSONB, default=list)
     outcome: Mapped[str] = mapped_column(String(32))
     error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    parts: Mapped[Optional[list[Any]]] = mapped_column(JSONB, nullable=True)
+    parts_sent: Mapped[int] = mapped_column(Integer, default=0)
 
     organization: Mapped["Organization"] = relationship()
+
+
+class OrgChannelIntegration(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "org_channel_integrations"
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE")
+    )
+    channel: Mapped[str] = mapped_column(String(32))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    secret_encrypted: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    config: Mapped[dict] = mapped_column(JSONB, default=dict)
+    status: Mapped[str] = mapped_column(String(32), default="NOT_CONNECTED")
+    last_success_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_error: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
+    last_error_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    configured_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    configured_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+    organization: Mapped["Organization"] = relationship()
+    configured_by_user: Mapped[Optional["User"]] = relationship()

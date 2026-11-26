@@ -10,7 +10,15 @@ from app.services.messaging.digest_types import DigestTableRow, OpenSeatDigest
 
 RenderStyle = Literal["whatsapp", "discord"]
 DEFAULT_CHAR_LIMIT = 4096
+DISCORD_CHAR_LIMIT = 2000
 MAX_PARTS = 10
+
+
+def escape_discord_markdown(text: str) -> str:
+    """Escape characters that break Discord markdown link labels."""
+    text = text.replace("\\", "\\\\")
+    text = text.replace("[", "\\[")
+    return text.replace("]", "\\]")
 BlockKind = Literal["header", "venue", "table", "lang_break"]
 
 
@@ -37,13 +45,14 @@ def _format_table_block(
     title = row.title
     if style == "whatsapp":
         return f"*{title}*\n{seats}\n{url}"
-    return f"[{title}]({url})\n{seats}"
+    safe_title = escape_discord_markdown(title)
+    return f"[{safe_title}]({url})\n{seats}"
 
 
 def _venue_header(venue_name: str, style: RenderStyle) -> str:
     if style == "whatsapp":
         return f"*{venue_name}*"
-    return f"**{venue_name}**"
+    return f"**{escape_discord_markdown(venue_name)}**"
 
 
 def _language_section(

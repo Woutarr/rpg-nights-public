@@ -35,6 +35,27 @@ erDiagram
         jsonb table_ids
         string outcome
         text error "nullable"
+        int attempts
+        datetime next_attempt_at "nullable"
+        jsonb parts "nullable"
+        int parts_sent
+        datetime created_at
+        datetime updated_at
+    }
+
+    OrgChannelIntegration {
+        uuid id PK
+        uuid organization_id FK
+        string channel
+        boolean enabled
+        text secret_encrypted "nullable"
+        jsonb config
+        string status
+        datetime last_success_at "nullable"
+        text last_error "nullable"
+        datetime last_error_at "nullable"
+        uuid configured_by_user_id FK "nullable"
+        datetime configured_at "nullable"
         datetime created_at
         datetime updated_at
     }
@@ -207,6 +228,7 @@ erDiagram
     Organization ||--o{ NightSeries : runs
     Organization ||--o{ OrgMessageSchedule : schedules
     Organization ||--o{ OrgMessageRun : message_runs
+    Organization ||--o{ OrgChannelIntegration : channel_integrations
     User ||--o{ OrganizationMembership : org roles
     User ||--o{ NightTable : proposes
     User ||--o{ NightBooking : books

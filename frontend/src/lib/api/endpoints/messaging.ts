@@ -38,6 +38,29 @@ export interface MessageRun {
   created_at: string;
 }
 
+export interface DiscordIntegration {
+  enabled: boolean;
+  status: string;
+  has_webhook: boolean;
+  masked_webhook?: string | null;
+  last_success_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+  configured_by_user_id?: string | null;
+  configured_by_name?: string | null;
+  configured_at?: string | null;
+}
+
+export interface DiscordIntegrationUpdate {
+  webhook_url?: string;
+  enabled?: boolean;
+}
+
+export interface DiscordTestResult {
+  ok: boolean;
+  error?: string | null;
+}
+
 export const messagingApi = {
   getSettings: (organizationId: string) =>
     api.get<MessagingSettings>(
@@ -58,5 +81,27 @@ export const messagingApi = {
   listRuns: (organizationId: string, limit = 50) =>
     api.get<MessageRun[]>(
       `/api/v1/organizations/${organizationId}/messaging/runs?limit=${limit}`
+    ),
+
+  getDiscordIntegration: (organizationId: string) =>
+    api.get<DiscordIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/discord`
+    ),
+
+  updateDiscordIntegration: (organizationId: string, data: DiscordIntegrationUpdate) =>
+    api.put<DiscordIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/discord`,
+      data
+    ),
+
+  deleteDiscordWebhook: (organizationId: string) =>
+    api.delete<DiscordIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/discord/webhook`
+    ),
+
+  testDiscordIntegration: (organizationId: string) =>
+    api.post<DiscordTestResult>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/discord/test`,
+      {}
     ),
 };

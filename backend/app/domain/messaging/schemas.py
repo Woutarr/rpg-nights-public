@@ -41,6 +41,35 @@ class DigestPreviewRead(BaseModel):
     window_end: Optional[datetime] = None
 
 
+class DiscordIntegrationRead(BaseModel):
+    enabled: bool
+    status: str
+    has_webhook: bool
+    masked_webhook: Optional[str] = None
+    last_success_at: Optional[datetime] = None
+    last_error: Optional[str] = None
+    last_error_at: Optional[datetime] = None
+    configured_by_user_id: Optional[UUID] = None
+    configured_by_name: Optional[str] = None
+    configured_at: Optional[datetime] = None
+
+
+class DiscordIntegrationUpdate(BaseModel):
+    webhook_url: Optional[str] = None
+    enabled: Optional[bool] = None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "DiscordIntegrationUpdate":
+        if not self.model_dump(exclude_unset=True):
+            raise ValueError("At least one field must be provided")
+        return self
+
+
+class DiscordTestResult(BaseModel):
+    ok: bool
+    error: Optional[str] = None
+
+
 class MessageRunRead(BaseModel):
     id: UUID
     message_type: str

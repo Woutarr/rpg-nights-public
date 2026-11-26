@@ -440,6 +440,31 @@
     "saving": "Saving…",
     "saved": "Settings saved",
     "selectOrgHint": "Select an organisation in the header to manage messaging.",
-    "pageDescription": "Preview today's open-seat digest and copy WhatsApp-ready text for manual posting."
+    "pageDescription": "Preview today's open-seat digest and copy WhatsApp-ready text for manual posting.",
+    "discord": {
+      "title": "Discord",
+      "description": "Post the daily open-seat digest to your community Discord channel via a webhook.",
+      "webhookLabel": "Webhook URL",
+      "webhookPlaceholder": "https://discord.com/api/webhooks/…",
+      "enabled": "Enable Discord digest",
+      "save": "Save",
+      "saving": "Saving…",
+      "saved": "Discord settings saved",
+      "removeWebhook": "Remove webhook",
+      "sendTest": "Send test message",
+      "testing": "Sending…",
+      "testSuccess": "Test message sent",
+      "testFailed": "Test message failed",
+      "invalidWebhook": "Enter a valid Discord webhook URL",
+      "loading": "Loading…",
+      "lastSuccess": "Last successful post: {time}",
+      "lastError": "Last error ({time}): {message}",
+      "configuredBy": "Last configured by {name} on {time}",
+      "status": {
+        "NOT_CONNECTED": "Not connected",
+        "CONNECTED": "Connected",
+        "ERROR": "Needs attention"
+      }
+    }
   }
 }

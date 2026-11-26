@@ -66,6 +66,25 @@ def test_render_test_prefix():
     assert parts[0].startswith("[Test] ")
 
 
+def test_render_discord_escapes_brackets_in_title():
+    digest = _sample_digest()
+    digest.venue_groups[0].tables[0].title = "D&D [One Shot]"
+    parts = render_open_seat_digest(digest, languages=["en"], style="discord")
+    assert "[D&D \\[One Shot\\]](" in parts[0] or "\\[One Shot\\]" in parts[0]
+
+
+def test_render_discord_uses_link_markdown():
+    digest = _sample_digest()
+    parts = render_open_seat_digest(
+        digest,
+        languages=["en"],
+        style="discord",
+        char_limit=2000,
+    )
+    assert "](" in parts[0]
+    assert "*Table 0*" not in parts[0]
+
+
 def test_render_splits_when_over_limit():
     digest = _sample_digest(table_count=40)
     parts = render_open_seat_digest(

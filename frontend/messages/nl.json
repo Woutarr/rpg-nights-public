@@ -438,6 +438,31 @@
     "saving": "Opslaan…",
     "saved": "Instellingen opgeslagen",
     "selectOrgHint": "Selecteer een organisatie in de header om berichten te beheren.",
-    "pageDescription": "Bekijk de digest van vandaag en kopieer WhatsApp-klare tekst voor handmatig plaatsen."
+    "pageDescription": "Bekijk de digest van vandaag en kopieer WhatsApp-klare tekst voor handmatig plaatsen.",
+    "discord": {
+      "title": "Discord",
+      "description": "Plaats de dagelijkse open-plekken-digest in je Discord-kanaal via een webhook.",
+      "webhookLabel": "Webhook-URL",
+      "webhookPlaceholder": "https://discord.com/api/webhooks/…",
+      "enabled": "Discord-digest inschakelen",
+      "save": "Opslaan",
+      "saving": "Opslaan…",
+      "saved": "Discord-instellingen opgeslagen",
+      "removeWebhook": "Webhook verwijderen",
+      "sendTest": "Testbericht versturen",
+      "testing": "Versturen…",
+      "testSuccess": "Testbericht verstuurd",
+      "testFailed": "Testbericht mislukt",
+      "invalidWebhook": "Voer een geldige Discord-webhook-URL in",
+      "loading": "Laden…",
+      "lastSuccess": "Laatste succesvolle post: {time}",
+      "lastError": "Laatste fout ({time}): {message}",
+      "configuredBy": "Laatst ingesteld door {name} op {time}",
+      "status": {
+        "NOT_CONNECTED": "Niet verbonden",
+        "CONNECTED": "Verbonden",
+        "ERROR": "Aandacht nodig"
+      }
+    }
   }
 }

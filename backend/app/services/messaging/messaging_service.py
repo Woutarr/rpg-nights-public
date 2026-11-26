@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.messaging.enums import MessageType
+from app.domain.messaging.enums import MessageChannel, MessageType
 from app.domain.messaging.schemas import (
     DigestPreviewRead,
     MessageRunRead,
@@ -87,18 +87,45 @@ class MessagingService:
         await self.db.refresh(schedule)
         return await self.get_settings(organization_id)
 
+    async def build_preview_digest(
+        self,
+        organization_id: UUID,
+        *,
+        now_utc: Optional[datetime] = None,
+    ):
+        org = await self.repo.get_organization(organization_id)
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        run_local_date = now_utc.astimezone(ZoneInfo(org.timezone)).date()
+        internal_run = await self.repo.get_run_for_local_date(
+            organization_id,
+            MessageType.OPEN_SEAT_DIGEST,
+            MessageChannel.INTERNAL,
+            run_local_date,
+        )
+        if internal_run and internal_run.table_ids:
+            digest = await self.builder.build_from_table_ids(
+                organization_id,
+                [UUID(str(t)) for t in internal_run.table_ids],
+                now_utc=now_utc,
+                window_start=internal_run.window_start,
+                window_end=internal_run.window_end,
+            )
+        else:
+            digest = await self.builder.build(organization_id, now_utc=now_utc)
+        return digest, org
+
     async def preview_digest(
         self,
         organization_id: UUID,
         *,
         now_utc: Optional[datetime] = None,
     ) -> DigestPreviewRead:
-        org = await self.repo.get_organization(organization_id)
-        if not org:
-            raise HTTPException(status_code=404, detail="Organization not found")
-
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
-        digest = await self.builder.build(organization_id, now_utc=now_utc)
+        digest, org = await self.build_preview_digest(
+            organization_id, now_utc=now_utc
+        )
         languages = self._languages(org)
         parts = (
             render_open_seat_digest(digest, languages=languages)

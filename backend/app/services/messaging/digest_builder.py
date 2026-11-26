@@ -87,7 +87,13 @@ async def resolve_message_window(
     now_local = now_utc.astimezone(tz)
     run_local_date = now_local.date()
 
-    latest = await repo.get_latest_run(organization_id, MessageType.OPEN_SEAT_DIGEST)
+    from app.domain.messaging.enums import MessageChannel
+
+    latest = await repo.get_latest_run(
+        organization_id,
+        MessageType.OPEN_SEAT_DIGEST,
+        channel=MessageChannel.INTERNAL,
+    )
     if latest:
         window_start = latest.window_end
     else:
@@ -210,5 +216,102 @@ class OpenSeatDigestBuilder:
                 venue_map[venue.id] = group
             group.tables.append(row)
 
+        digest.venue_groups = list(venue_map.values())
+        return digest
+
+    async def build_from_table_ids(
+        self,
+        organization_id: UUID,
+        table_ids: List[UUID],
+        *,
+        now_utc: Optional[datetime] = None,
+        window_start: Optional[datetime] = None,
+        window_end: Optional[datetime] = None,
+    ) -> OpenSeatDigest:
+        """Rebuild digest for specific tables (e.g. today's INTERNAL run), omitting full tables."""
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        org = await self.repo.get_organization(organization_id)
+        if not org:
+            raise ValueError("Organization not found")
+        if not table_ids:
+            return OpenSeatDigest(
+                organization_id=organization_id,
+                org_slug=org.slug,
+                target_date=None,
+                window_start=window_start or now_utc,
+                window_end=window_end or now_utc,
+            )
+
+        tz = ZoneInfo(org.timezone)
+        target_date = await resolve_target_date(
+            self.db, organization_id, org.timezone, now_utc
+        )
+        confirmed_subq = (
+            select(
+                NightBooking.night_table_id.label("table_id"),
+                func.count(NightBooking.id).label("confirmed_count"),
+            )
+            .where(NightBooking.status == NightBookingStatus.CONFIRMED.value)
+            .group_by(NightBooking.night_table_id)
+            .subquery()
+        )
+        stmt = (
+            select(
+                NightTable,
+                NightOccurrence,
+                Venue,
+                Room,
+                RoomTable,
+                func.coalesce(confirmed_subq.c.confirmed_count, 0).label(
+                    "confirmed_count"
+                ),
+            )
+            .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
+            .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
+            .join(RoomTable, NightTable.room_table_id == RoomTable.id)
+            .join(Room, RoomTable.room_id == Room.id)
+            .join(Venue, Room.venue_id == Venue.id)
+            .outerjoin(confirmed_subq, NightTable.id == confirmed_subq.c.table_id)
+            .where(
+                NightSeries.organization_id == organization_id,
+                NightTable.id.in_(table_ids),
+                NightTable.status == NightTableStatus.PUBLISHED.value,
+            )
+            .order_by(Venue.name, Room.name, RoomTable.label, NightTable.title)
+        )
+        result = await self.db.execute(stmt)
+        venue_map: dict[UUID, DigestVenueGroup] = {}
+        digest = OpenSeatDigest(
+            organization_id=organization_id,
+            org_slug=org.slug,
+            target_date=target_date,
+            window_start=window_start or now_utc,
+            window_end=window_end or now_utc,
+        )
+        for table, occ, venue, room, room_table, confirmed_count in result.all():
+            if table.max_players is None:
+                continue
+            if target_date is not None:
+                if occ.starts_at.astimezone(tz).date() != target_date:
+                    continue
+            if confirmed_count >= table.max_players:
+                continue
+            row = DigestTableRow(
+                table_id=table.id,
+                title=table.title,
+                confirmed_count=int(confirmed_count),
+                max_players=int(table.max_players),
+                venue_id=venue.id,
+                venue_name=venue.name,
+                room_name=room.name,
+                table_label=room_table.label,
+            )
+            group = venue_map.get(venue.id)
+            if not group:
+                group = DigestVenueGroup(
+                    venue_id=venue.id, venue_name=venue.name, tables=[]
+                )
+                venue_map[venue.id] = group
+            group.tables.append(row)
         digest.venue_groups = list(venue_map.values())
         return digest

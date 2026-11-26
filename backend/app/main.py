@@ -22,19 +22,28 @@ async def _gdpr_deletion_worker() -> None:
 
 
 async def _messaging_scheduler_worker() -> None:
-    from app.services.messaging.scheduler import run_due_digests
+    from app.services.messaging.scheduler import run_due_digests, run_due_retries
 
     while True:
         await asyncio.sleep(60)
         try:
             async with AsyncSessionLocal() as session:
                 await run_due_digests(session)
+                await run_due_retries(session)
         except Exception:
             pass
 
 
+def _register_messaging_dispatchers() -> None:
+    from app.services.messaging.discord.dispatcher import DiscordDispatcher
+    from app.services.messaging.dispatch import register_dispatcher
+
+    register_dispatcher(DiscordDispatcher())
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _register_messaging_dispatchers()
     gdpr_task = asyncio.create_task(_gdpr_deletion_worker())
     messaging_task = asyncio.create_task(_messaging_scheduler_worker())
     yield

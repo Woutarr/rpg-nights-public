@@ -22,3 +22,9 @@ class RunOutcome(str, Enum):
     FAILED = "FAILED"
     RETRYING = "RETRYING"
     SKIPPED_CHANNEL = "SKIPPED_CHANNEL"
+
+
+class IntegrationStatus(str, Enum):
+    NOT_CONNECTED = "NOT_CONNECTED"
+    CONNECTED = "CONNECTED"
+    ERROR = "ERROR"
