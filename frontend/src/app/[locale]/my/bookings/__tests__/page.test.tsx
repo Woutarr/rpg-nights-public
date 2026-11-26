@@ -21,7 +21,6 @@ jest.mock('@/contexts/ActiveOrgContext', () => ({
 
 jest.mock('@/contexts/AuthContext', () => ({
   useAuth: () => ({
-    user: { timezone: 'Europe/Amsterdam' },
     isLoading: false,
     isAuthenticated: true,
   }),
@@ -42,6 +41,7 @@ jest.mock('@/lib/api/endpoints/nights', () => ({
           organization_id: 'o1',
           organization_name: 'Club',
           organization_slug: 'club',
+          organization_timezone: 'Europe/Amsterdam',
         },
       ],
     }),

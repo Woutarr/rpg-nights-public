@@ -186,7 +186,13 @@ def get_string(key: str, locale: str = "en", **kwargs: Any) -> str:
     return value
 
 
-def format_datetime(dt: datetime, locale: str = "en") -> tuple[str, str]:
+def format_datetime(
+    dt: datetime, locale: str = "en", tz_name: str | None = None
+) -> tuple[str, str]:
+    from zoneinfo import ZoneInfo
+
+    if tz_name:
+        dt = dt.astimezone(ZoneInfo(tz_name))
     if locale == "fr":
         return dt.strftime("%d/%m/%Y"), dt.strftime("%H:%M")
     return dt.strftime("%B %d, %Y"), dt.strftime("%I:%M %p")

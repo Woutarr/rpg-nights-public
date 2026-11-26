@@ -9,23 +9,6 @@ import { useAuth } from '@/contexts/AuthContext';
 import { userApi } from '@/lib/api';
 import { Button, Input, Select } from '@/components/ui';
 
-const TIMEZONES = [
-  { value: 'Europe/Paris', label: 'Europe/Paris (CET)' },
-  { value: 'Europe/London', label: 'Europe/London (GMT)' },
-  { value: 'Europe/Berlin', label: 'Europe/Berlin (CET)' },
-  { value: 'Europe/Brussels', label: 'Europe/Brussels (CET)' },
-  { value: 'Europe/Amsterdam', label: 'Europe/Amsterdam (CET)' },
-  { value: 'Europe/Rome', label: 'Europe/Rome (CET)' },
-  { value: 'Europe/Madrid', label: 'Europe/Madrid (CET)' },
-  { value: 'Europe/Zurich', label: 'Europe/Zurich (CET)' },
-  { value: 'America/New_York', label: 'America/New_York (EST)' },
-  { value: 'America/Los_Angeles', label: 'America/Los_Angeles (PST)' },
-  { value: 'America/Chicago', label: 'America/Chicago (CST)' },
-  { value: 'America/Toronto', label: 'America/Toronto (EST)' },
-  { value: 'America/Montreal', label: 'America/Montreal (EST)' },
-  { value: 'UTC', label: 'UTC' },
-];
-
 const LOCALES = [
   { value: 'en', label: 'English' },
   { value: 'fr', label: 'Francais' },
@@ -34,7 +17,6 @@ const LOCALES = [
 const profileSchema = z.object({
   full_name: z.string().max(255).optional().nullable(),
   birth_date: z.string().optional().nullable(),
-  timezone: z.string().optional().nullable(),
   locale: z.string().optional().nullable(),
 });
 
@@ -59,7 +41,6 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
     defaultValues: {
       full_name: user?.full_name || '',
       birth_date: user?.birth_date || '',
-      timezone: user?.timezone || '',
       locale: user?.locale || 'en',
     },
   });
@@ -71,7 +52,6 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
     const response = await userApi.updateProfile({
       full_name: data.full_name || null,
       birth_date: data.birth_date || null,
-      timezone: data.timezone || null,
       locale: data.locale || null,
     });
 
@@ -112,14 +92,6 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
         label={t('birthDate')}
         helperText={t('birthDateHelper')}
         error={errors.birth_date?.message}
-      />
-
-      <Select
-        {...register('timezone')}
-        label={t('timezone')}
-        options={TIMEZONES}
-        placeholder={t('selectTimezone')}
-        error={errors.timezone?.message}
       />
 
       <Select

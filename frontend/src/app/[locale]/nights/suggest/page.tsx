@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/i18n/routing';
@@ -15,6 +15,8 @@ import { formatDate, formatTime } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useOptionalOrg } from '@/contexts/OrgContext';
 import { scopedPath } from '@/lib/orgPaths';
+import { GmDoubleBookingModal } from '@/components/nights/GmDoubleBookingModal';
+import { isGmScheduleOverlapError } from '@/lib/nights/gmScheduleOverlap';
 
 const emptyForm: NightTableFormValues = {
   title: '',
@@ -51,6 +53,8 @@ export default function SuggestNightTablePage() {
   const [form, setForm] = useState<NightTableFormValues>(emptyForm);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [overlapModalOpen, setOverlapModalOpen] = useState(false);
+  const occurrenceSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (authLoading) return;
@@ -156,19 +160,29 @@ export default function SuggestNightTablePage() {
     const res = await nightsApi.createTable(buildPayload(true));
     setSubmitting(false);
     if (res.error) {
+      if (isGmScheduleOverlapError(res.error)) {
+        setOverlapModalOpen(true);
+        return;
+      }
       setError(res.error.message || 'Error');
       return;
     }
     router.push(scoped('/nights'));
   };
 
+  const handleOverlapDismiss = () => {
+    setOverlapModalOpen(false);
+    occurrenceSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  };
+
   const occurrenceOptions = occurrences.map((o) => ({
     value: o.id,
-    label: `${formatDate(o.starts_at, locale)} · ${formatTime(o.starts_at, locale)}`,
+    label: `${formatDate(o.starts_at, locale, o.organization_timezone)} · ${formatTime(o.starts_at, locale, o.organization_timezone)}`,
   }));
 
   return (
     <div className="max-w-xl mx-auto">
+      <GmDoubleBookingModal isOpen={overlapModalOpen} onClose={handleOverlapDismiss} />
       <Card className="p-6 space-y-4">
         <h1 className="text-xl font-bold text-slate-900 dark:text-white">{t('suggestTable')}</h1>
 
@@ -181,12 +195,14 @@ export default function SuggestNightTablePage() {
           />
         )}
 
-        <Select
-          label={t('selectOccurrence')}
-          value={occurrenceId}
-          onChange={(e) => setOccurrenceId(e.target.value)}
-          options={occurrenceOptions}
-        />
+        <div ref={occurrenceSectionRef}>
+          <Select
+            label={t('selectOccurrence')}
+            value={occurrenceId}
+            onChange={(e) => setOccurrenceId(e.target.value)}
+            options={occurrenceOptions}
+          />
+        </div>
 
         {selectedOcc && (
           <VenuePicker

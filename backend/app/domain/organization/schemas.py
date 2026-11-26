@@ -16,6 +16,7 @@ class OrganizationBase(BaseModel):
     name: str = Field(..., min_length=1, max_length=255)
     legal_registration_number: Optional[str] = Field(None, max_length=100)
     contact_email: Optional[EmailStr] = None
+    timezone: str = Field(default="Europe/Amsterdam", max_length=64)
 
 
 class OrganizationCreate(OrganizationBase):
@@ -36,11 +37,17 @@ class OrganizationUpdate(BaseModel):
     legal_registration_number: Optional[str] = Field(None, max_length=100)
     contact_email: Optional[EmailStr] = None
     is_public: Optional[bool] = None
+    timezone: Optional[str] = Field(None, max_length=64)
 
 
 class OrganizationPublicUpdate(BaseModel):
     """Org admin may only toggle public visibility."""
     is_public: bool
+
+
+class OrganizationTimezoneUpdate(BaseModel):
+    """Org admin may set the organisation event timezone."""
+    timezone: str = Field(..., min_length=1, max_length=64)
 
 
 class OrganizationRead(OrganizationBase):
@@ -69,6 +76,7 @@ class OrganizationBySlugRead(BaseModel):
     name: str
     slug: str
     is_public: bool
+    timezone: str
 
     model_config = ConfigDict(from_attributes=True)
 

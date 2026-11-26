@@ -8,7 +8,7 @@ from app.domain.shared.entity import NightOccurrenceStatus, NightSeriesFrequency
 from app.services.night.recurrence import occurrence_bounds_for_date
 
 
-async def seed_club_nights(session, organization_id, tz_name: str = "Europe/Amsterdam"):
+async def seed_club_nights(session, organization_id):
     venue = Venue(
         id=uuid4(),
         organization_id=organization_id,
@@ -26,7 +26,6 @@ async def seed_club_nights(session, organization_id, tz_name: str = "Europe/Amst
         id=uuid4(),
         organization_id=organization_id,
         name="Wednesday RPG Night",
-        timezone=tz_name,
         local_start_time=time(19, 0),
         local_end_time=time(23, 0),
         frequency=NightSeriesFrequency.WEEKLY.value,
@@ -36,6 +35,10 @@ async def seed_club_nights(session, organization_id, tz_name: str = "Europe/Amst
     session.add(series)
     await session.flush()
 
+    from app.domain.organization.entity import Organization
+
+    org = await session.get(Organization, organization_id)
+    tz_name = org.timezone if org else "Europe/Amsterdam"
     tz = ZoneInfo(tz_name)
     today = datetime.now(tz=tz).date()
     days_ahead = (2 - today.weekday()) % 7 or 7

@@ -42,6 +42,19 @@ export default function AdminSessionsPage() {
   const [closeTarget, setCloseTarget] = useState<NightTableAdminRow | null>(null);
   const [closeBookings, setCloseBookings] = useState<NightTableAdminBooking[]>([]);
   const [closeLoading, setCloseLoading] = useState(false);
+  const [orgTimezone, setOrgTimezone] = useState<string | undefined>();
+
+  useEffect(() => {
+    const scopedOrgId = orgFilter || activeOrganizationId;
+    if (!scopedOrgId) {
+      setOrgTimezone(undefined);
+      return;
+    }
+    organizationsApi.listAdmin().then((res) => {
+      const org = res.data?.find((o) => o.id === scopedOrgId);
+      setOrgTimezone(org?.timezone);
+    });
+  }, [orgFilter, activeOrganizationId]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -185,7 +198,7 @@ export default function AdminSessionsPage() {
                   <td className="p-3">{row.organization_name ?? '—'}</td>
                   <td className="p-3">
                     {row.occurrence_starts_at
-                      ? `${formatDate(row.occurrence_starts_at, locale)} · ${formatTime(row.occurrence_starts_at, locale)}`
+                      ? `${formatDate(row.occurrence_starts_at, locale, orgTimezone)} · ${formatTime(row.occurrence_starts_at, locale, orgTimezone)}`
                       : '—'}
                   </td>
                   <td className="p-3">

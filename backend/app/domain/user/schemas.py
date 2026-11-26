@@ -16,7 +16,6 @@ class UserBase(BaseModel):
     """Base schema for users."""
     email: EmailStr
     full_name: Optional[str] = Field(None, max_length=255)
-    timezone: Optional[str] = Field(None, max_length=50)
     locale: str = Field(default="en", max_length=10)
 
 
@@ -48,7 +47,6 @@ class UserRead(UserBase):
 class UserUpdate(BaseModel):
     """Schema for updating a user (self-update)."""
     full_name: Optional[str] = Field(None, max_length=255)
-    timezone: Optional[str] = Field(None, max_length=50)
     locale: Optional[str] = Field(None, max_length=10)
 
 
@@ -95,6 +93,5 @@ class PaginatedUsersResponse(BaseModel):
 class UserProfileUpdate(BaseModel):
     """Schema for updating user profile including birth_date."""
     full_name: Optional[str] = Field(None, max_length=255)
-    timezone: Optional[str] = Field(None, max_length=50)
     locale: Optional[str] = Field(None, max_length=10)
     birth_date: Optional[date] = None

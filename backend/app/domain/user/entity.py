@@ -36,7 +36,6 @@ class User(Base, TimestampMixin):
         ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True
     )
 
-    timezone: Mapped[Optional[str]] = mapped_column(String(50), nullable=True)
     locale: Mapped[str] = mapped_column(String(10), default="en")
     birth_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)

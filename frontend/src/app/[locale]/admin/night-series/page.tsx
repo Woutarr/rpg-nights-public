@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Input, Card, Select, Modal, Checkbox } from '@/components/ui';
+import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { nightsApi, NightSeries, NightSeriesFrequency, OrganizationSummary } from '@/lib/api';
 import { organizationsApi, Organization } from '@/lib/api/endpoints/organizations';
@@ -71,6 +72,13 @@ export default function AdminNightSeriesPage() {
     else if (res.data) setMyOrg(res.data);
   };
 
+  const saveTimezone = async (timezone: string) => {
+    if (!myOrg) return;
+    const res = await organizationsApi.updateTimezone(myOrg.id, timezone);
+    if (res.error) showError(res.error.message);
+    else if (res.data) setMyOrg(res.data);
+  };
+
   const orgOptions = useMemo(
     () => organizations.map((o) => ({ value: o.id, label: o.name })),
     [organizations]
@@ -89,7 +97,6 @@ export default function AdminNightSeriesPage() {
     const res = await nightsApi.createSeries({
       organization_id: organizationId,
       name,
-      timezone: 'Europe/Amsterdam',
       local_start_time: '19:00:00',
       local_end_time: '23:00:00',
       frequency,
@@ -118,9 +125,17 @@ export default function AdminNightSeriesPage() {
               {myOrg.is_public ? tAdmin('public') : tAdmin('private')}
             </p>
           </div>
-          <Button variant="secondary" onClick={togglePublic}>
-            {myOrg.is_public ? tAdmin('makePrivate') : tAdmin('makePublic')}
-          </Button>
+          <div className="flex flex-wrap items-end gap-3">
+            <Select
+              label={tAdmin('timezone')}
+              value={myOrg.timezone}
+              onChange={(e) => void saveTimezone(e.target.value)}
+              options={[...TIMEZONE_OPTIONS]}
+            />
+            <Button variant="secondary" onClick={togglePublic}>
+              {myOrg.is_public ? tAdmin('makePrivate') : tAdmin('makePublic')}
+            </Button>
+          </div>
         </Card>
       )}
 

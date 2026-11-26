@@ -155,10 +155,10 @@ export default function NightTableDetailPage() {
         {table.occurrence_starts_at && (
           <div className="text-sm text-slate-600 dark:text-slate-400 space-y-1">
             <p>
-              📅 {formatDate(table.occurrence_starts_at, locale)} ·{' '}
-              {formatTime(table.occurrence_starts_at, locale)}
+              📅 {formatDate(table.occurrence_starts_at, locale, table.organization_timezone)} ·{' '}
+              {formatTime(table.occurrence_starts_at, locale, table.organization_timezone)}
               {table.occurrence_ends_at &&
-                ` – ${formatTime(table.occurrence_ends_at, locale)}`}
+                ` – ${formatTime(table.occurrence_ends_at, locale, table.organization_timezone)}`}
             </p>
           </div>
         )}

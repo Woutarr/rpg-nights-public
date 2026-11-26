@@ -7,6 +7,7 @@ export interface Organization {
   legal_registration_number?: string | null;
   contact_email?: string | null;
   is_public: boolean;
+  timezone: string;
   created_at: string;
   updated_at?: string | null;
 }
@@ -16,6 +17,7 @@ export interface OrganizationCreate {
   slug: string;
   legal_registration_number?: string;
   contact_email?: string;
+  timezone?: string;
 }
 
 export interface OrganizationUpdate {
@@ -23,9 +25,10 @@ export interface OrganizationUpdate {
   legal_registration_number?: string;
   contact_email?: string;
   is_public?: boolean;
+  timezone?: string;
 }
 
-export interface OrganizationBySlug extends Pick<Organization, 'id' | 'name' | 'slug'> {
+export interface OrganizationBySlug extends Pick<Organization, 'id' | 'name' | 'slug' | 'timezone'> {
   is_public: boolean;
 }
 
@@ -59,6 +62,9 @@ export const organizationsApi = {
 
   updatePublicFlag: (id: string, isPublic: boolean) =>
     api.patch<Organization>(`/api/v1/organizations/${id}/public`, { is_public: isPublic }),
+
+  updateTimezone: (id: string, timezone: string) =>
+    api.patch<Organization>(`/api/v1/organizations/${id}/timezone`, { timezone }),
 
   listMembers: (organizationId: string) =>
     api.get<OrganizationMember[]>(`/api/v1/organizations/${organizationId}/members`),

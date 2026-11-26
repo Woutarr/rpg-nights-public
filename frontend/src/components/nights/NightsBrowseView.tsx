@@ -102,7 +102,7 @@ export function NightsBrowseView({
 
   const occurrenceOptions = occurrences.map((o) => ({
     value: o.id,
-    label: `${formatDate(o.starts_at, locale)} · ${formatTime(o.starts_at, locale)}`,
+    label: `${formatDate(o.starts_at, locale, o.organization_timezone)} · ${formatTime(o.starts_at, locale, o.organization_timezone)}`,
   }));
 
   const suggestBase = scoped('/nights/suggest');

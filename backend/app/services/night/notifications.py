@@ -128,7 +128,9 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 return
             _booking, table, occ, org, player = ctx
             locale = _resolve_locale(player)
-            date_str, time_str = format_datetime(occ.starts_at, locale)
+            date_str, time_str = format_datetime(
+                occ.starts_at, locale, org.timezone
+            )
             when_text = f"{date_str} {time_str}"
             where_text = await _venue_path(session, table.room_table_id)
             template_key = kind if kind != "table_cancelled" else "table_cancelled"
@@ -156,7 +158,9 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
             if not host:
                 return
             locale = _resolve_locale(host)
-            date_str, time_str = format_datetime(occ.starts_at, locale)
+            date_str, time_str = format_datetime(
+                occ.starts_at, locale, org.timezone
+            )
             player_name = player.full_name or player.email
             subject, html = render_night_booking_email(
                 "booking_promoted_gm",
@@ -181,7 +185,9 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
             if not host:
                 return
             locale = _resolve_locale(host)
-            date_str, time_str = format_datetime(occ.starts_at, locale)
+            date_str, time_str = format_datetime(
+                occ.starts_at, locale, org.timezone
+            )
             player_name = player.full_name or player.email
             subject, html = render_night_booking_email(
                 "booking_cancelled_gm",
@@ -203,7 +209,9 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 return
             _booking, table, occ, org, player = ctx
             locale = _resolve_locale(player)
-            date_str, time_str = format_datetime(occ.starts_at, locale)
+            date_str, time_str = format_datetime(
+                occ.starts_at, locale, org.timezone
+            )
             subject, html = render_night_booking_email(
                 "occurrence_cancelled",
                 locale,

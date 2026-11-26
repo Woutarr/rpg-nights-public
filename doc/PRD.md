@@ -16,7 +16,7 @@ Structura Ludis helps tabletop RPG clubs run recurring **game nights**: organisa
 ### 1.1 Design principles
 
 - **i18n first:** UI strings live in locale files (`en`, `nl`; `fr` maintained for email/back-end where needed).
-- **UTC in storage:** Occurrence windows and bookings are timezone-aware in the API; display uses user/org context.
+- **UTC in storage:** Occurrence windows and bookings are timezone-aware in the API; display and emails use each organisation’s IANA timezone; account locale stays per user.
 - **Organisation-scoped permissions:** Hosting and club admin are membership roles, not global flags.
 
 ---

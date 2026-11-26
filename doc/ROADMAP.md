@@ -115,7 +115,7 @@ Exhibition/partner/session/GROG/event-request work (issues #7–#8, #10, #55–#
 
 ### User settings (#60)
 
-- Profile: name, birth date, timezone, locale
+- Profile: name, birth date, locale
 - Password / email change with verification
 - Remember me and password reset flows
 

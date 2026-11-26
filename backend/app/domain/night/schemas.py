@@ -54,7 +54,6 @@ class RoomTableRead(BaseModel):
 class NightSeriesCreate(BaseModel):
     organization_id: UUID
     name: str = Field(..., min_length=1, max_length=255)
-    timezone: str = Field(default="Europe/Amsterdam", max_length=64)
     local_start_time: time
     local_end_time: time
     frequency: NightSeriesFrequency
@@ -81,7 +80,6 @@ class NightSeriesCreate(BaseModel):
 
 class NightSeriesUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
-    timezone: Optional[str] = Field(None, max_length=64)
     local_start_time: Optional[time] = None
     local_end_time: Optional[time] = None
     frequency: Optional[NightSeriesFrequency] = None
@@ -99,7 +97,6 @@ class NightSeriesRead(BaseModel):
     id: UUID
     organization_id: UUID
     name: str
-    timezone: str
     local_start_time: time
     local_end_time: time
     frequency: str
@@ -117,6 +114,7 @@ class NightOccurrenceRead(BaseModel):
     id: UUID
     series_id: UUID
     organization_id: UUID
+    organization_timezone: str
     starts_at: datetime
     ends_at: datetime
     status: str
@@ -265,6 +263,7 @@ class NightTableRead(BaseModel):
     waitlist_enabled: bool = True
     max_waitlist: Optional[int] = None
     organization_id: Optional[UUID] = None
+    organization_timezone: Optional[str] = None
     occurrence_starts_at: Optional[datetime] = None
     occurrence_ends_at: Optional[datetime] = None
     venue_path: Optional[str] = None
@@ -294,6 +293,7 @@ class MyNightBookingRead(BaseModel):
     organization_id: UUID
     organization_name: str
     organization_slug: str
+    organization_timezone: str
 
 
 class PaginatedNightTableAdminResponse(BaseModel):

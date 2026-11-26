@@ -33,7 +33,6 @@ export interface User {
   global_role: GlobalRole;
   store_credits?: number;
   organization_id?: string | null;
-  timezone: string | null;
   locale: string;
   is_active: boolean;
   email_verified: boolean;
@@ -79,7 +78,6 @@ export interface RegisterRequest {
 
 export interface UserProfileUpdate {
   full_name?: string | null;
-  timezone?: string | null;
   locale?: string | null;
   birth_date?: string | null;
 }

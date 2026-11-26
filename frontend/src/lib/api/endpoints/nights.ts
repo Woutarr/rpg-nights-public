@@ -29,6 +29,7 @@ export interface NightOccurrence {
   id: string;
   series_id: string;
   organization_id: string;
+  organization_timezone: string;
   starts_at: string;
   ends_at: string;
   status: string;
@@ -40,7 +41,6 @@ export interface NightSeries {
   id: string;
   organization_id: string;
   name: string;
-  timezone: string;
   local_start_time: string;
   local_end_time: string;
   frequency: NightSeriesFrequency;
@@ -82,6 +82,7 @@ export interface NightTable {
   waitlist_enabled?: boolean;
   max_waitlist?: number | null;
   organization_id?: string;
+  organization_timezone?: string;
   occurrence_starts_at?: string;
   occurrence_ends_at?: string;
   venue_path?: string;
@@ -109,6 +110,7 @@ export interface MyNightBooking {
   organization_id: string;
   organization_name: string;
   organization_slug: string;
+  organization_timezone: string;
 }
 
 export interface NightTableAdminRow {
@@ -163,7 +165,6 @@ export const nightsApi = {
   createSeries: (data: {
     organization_id: string;
     name: string;
-    timezone?: string;
     local_start_time: string;
     local_end_time: string;
     frequency: NightSeriesFrequency;

@@ -23,6 +23,7 @@ from app.domain.organization.schemas import (
     OrganizationPublicRead,
     OrganizationPublicUpdate,
     OrganizationRead,
+    OrganizationTimezoneUpdate,
     OrganizationUpdate,
 )
 from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
@@ -228,6 +229,32 @@ async def update_organization_public_flag(
 
     await assert_same_organization(current_user, organization_id, db)
     organization.is_public = body.is_public
+    await db.flush()
+    await db.refresh(organization)
+    return organization
+
+
+@router.patch("/{organization_id}/timezone", response_model=OrganizationRead)
+async def update_organization_timezone(
+    organization_id: UUID,
+    body: OrganizationTimezoneUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Org admin sets the organisation event timezone."""
+    result = await db.execute(
+        select(Organization).where(Organization.id == organization_id)
+    )
+    organization = result.scalar_one_or_none()
+
+    if not organization:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+
+    await assert_same_organization(current_user, organization_id, db)
+    organization.timezone = body.timezone
     await db.flush()
     await db.refresh(organization)
     return organization

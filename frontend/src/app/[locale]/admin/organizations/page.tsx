@@ -5,7 +5,8 @@ import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
 import { organizationsApi, Organization, OrganizationCreate } from '@/lib/api/endpoints/organizations';
-import { Button, Card, Input, Badge, Modal } from '@/components/ui';
+import { Button, Card, Input, Badge, Modal, Select } from '@/components/ui';
+import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { useToast } from '@/contexts/ToastContext';
 
@@ -24,6 +25,7 @@ export default function AdminOrganizationsPage() {
     name: '',
     slug: '',
     contact_email: '',
+    timezone: 'Europe/Amsterdam',
   });
 
   useEffect(() => {
@@ -45,7 +47,7 @@ export default function AdminOrganizationsPage() {
 
   const closeModal = () => {
     setShowCreateModal(false);
-    setForm({ name: '', slug: '', contact_email: '' });
+    setForm({ name: '', slug: '', contact_email: '', timezone: 'Europe/Amsterdam' });
   };
 
   const createOrg = async () => {
@@ -93,7 +95,9 @@ export default function AdminOrganizationsPage() {
               <li key={org.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <p className="font-medium text-slate-900 dark:text-white">{org.name}</p>
-                  <p className="text-sm text-slate-500">{org.slug}</p>
+                  <p className="text-sm text-slate-500">
+                    {org.slug} · {org.timezone}
+                  </p>
                 </div>
                 <div className="flex items-center gap-2">
                   <InviteLinkButton slug={org.slug} />
@@ -150,6 +154,12 @@ export default function AdminOrganizationsPage() {
             label={t('contactEmail')}
             value={form.contact_email || ''}
             onChange={(e) => setForm((f) => ({ ...f, contact_email: e.target.value }))}
+          />
+          <Select
+            label={t('timezone')}
+            value={form.timezone || 'Europe/Amsterdam'}
+            onChange={(e) => setForm((f) => ({ ...f, timezone: e.target.value }))}
+            options={[...TIMEZONE_OPTIONS]}
           />
         </div>
       </Modal>

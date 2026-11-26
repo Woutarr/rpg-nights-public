@@ -13,7 +13,8 @@ export function cn(...inputs: ClassValue[]): string {
  */
 export function formatDate(
   date: string | Date,
-  locale: string = 'nl'
+  locale: string = 'nl',
+  timeZone?: string
 ): string {
   const d = typeof date === 'string' ? new Date(date) : date;
   const tag = locale === 'nl' ? 'nl-NL' : 'en-US';
@@ -21,6 +22,7 @@ export function formatDate(
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 
@@ -29,13 +31,15 @@ export function formatDate(
  */
 export function formatTime(
   date: string | Date,
-  locale: string = 'nl'
+  locale: string = 'nl',
+  timeZone?: string
 ): string {
   const d = typeof date === 'string' ? new Date(date) : date;
   const tag = locale === 'nl' ? 'nl-NL' : 'en-US';
   return d.toLocaleTimeString(tag, {
     hour: '2-digit',
     minute: '2-digit',
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 

@@ -8,6 +8,7 @@ from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.night.entity import (
+    NightBooking,
     NightOccurrence,
     NightSeries,
     NightTable,
@@ -19,6 +20,7 @@ from app.domain.night.schemas import NightSeriesCreate, NightTableCreate
 from app.domain.organization.entity import Organization
 from app.domain.shared.entity import (
     GlobalRole,
+    NightBookingStatus,
     NightOccurrenceStatus,
     NightSeriesFrequency,
     NightTableStatus,
@@ -93,7 +95,6 @@ async def night_stack(db_session: AsyncSession, night_venue: dict) -> dict:
         id=uuid4(),
         organization_id=UUID(night_venue["organization_id"]),
         name="Wednesday RPG",
-        timezone="Europe/Amsterdam",
         local_start_time=time(19, 0),
         local_end_time=time(23, 0),
         frequency=NightSeriesFrequency.WEEKLY.value,
@@ -332,6 +333,7 @@ async def test_list_my_bookings(
     rows = await service.list_my_bookings(player)
     assert len(rows) >= 1
     assert rows[0]["table_title"] == "Mine"
+    assert rows[0]["organization_timezone"] == "Europe/Amsterdam"
 
 
 @pytest.mark.asyncio
@@ -375,7 +377,15 @@ async def test_promote_waitlist_skips_player_with_overlapping_booking(
     now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
     room2 = Room(id=uuid4(), venue_id=UUID(night_stack["venue_id"]), name="Side")
     rt2 = RoomTable(id=uuid4(), room_id=room2.id, label="B")
-    db_session.add_all([room2, rt2])
+    occ = await db_session.get(NightOccurrence, UUID(night_stack["occurrence_id"]))
+    occ2 = NightOccurrence(
+        id=uuid4(),
+        series_id=occ.series_id,
+        starts_at=occ.starts_at + timedelta(hours=2),
+        ends_at=occ.ends_at + timedelta(hours=1),
+        status=NightOccurrenceStatus.SCHEDULED.value,
+    )
+    db_session.add_all([room2, rt2, occ2])
     await db_session.commit()
 
     table_a = await service.suggest_table(
@@ -391,9 +401,12 @@ async def test_promote_waitlist_skips_player_with_overlapping_booking(
         gm,
         now_utc=now_utc,
     )
+    gm2 = await _as_gm(
+        db_session, second_test_user["id"], night_stack["organization_id"]
+    )
     table_b = await service.suggest_table(
         NightTableCreate(
-            occurrence_id=UUID(night_stack["occurrence_id"]),
+            occurrence_id=occ2.id,
             room_table_id=rt2.id,
             game_system_name="Fate",
             title="Table B",
@@ -401,7 +414,7 @@ async def test_promote_waitlist_skips_player_with_overlapping_booking(
             max_players=4,
             publish=True,
         ),
-        gm,
+        gm2,
         now_utc=now_utc,
     )
     p1 = await db_session.get(User, UUID(test_user["id"]))
@@ -413,7 +426,15 @@ async def test_promote_waitlist_skips_player_with_overlapping_booking(
     assert b2.status == "WAITING_LIST"
     b3 = await service.book_table(table_a.id, p3)
     assert b3.status == "WAITING_LIST"
-    await service.book_table(table_b.id, p2)
+    db_session.add(
+        NightBooking(
+            id=uuid4(),
+            night_table_id=table_b.id,
+            user_id=p2.id,
+            status=NightBookingStatus.CONFIRMED.value,
+        )
+    )
+    await db_session.commit()
     await service.cancel_booking(b1.id, p1)
     await db_session.refresh(b2)
     await db_session.refresh(b3)
@@ -857,6 +878,119 @@ async def test_player_cannot_create_table(
         headers={"X-User-ID": test_user["id"]},
     )
     assert resp.status_code == 403
+
+
+async def _overlapping_occurrence_stack(
+    db_session: AsyncSession, night_stack: dict
+) -> dict:
+    """Second open occurrence with the same time window and an extra room table."""
+    series_id = UUID(night_stack["series_id"])
+    occ = await db_session.get(NightOccurrence, UUID(night_stack["occurrence_id"]))
+    occ2 = NightOccurrence(
+        id=uuid4(),
+        series_id=series_id,
+        starts_at=occ.starts_at + timedelta(hours=2),
+        ends_at=occ.ends_at + timedelta(hours=1),
+        status=NightOccurrenceStatus.SCHEDULED.value,
+    )
+    room2 = Room(id=uuid4(), venue_id=UUID(night_stack["venue_id"]), name="Side")
+    rt2 = RoomTable(id=uuid4(), room_id=room2.id, label="T2")
+    db_session.add_all([occ2, room2, rt2])
+    await db_session.commit()
+    return {
+        **night_stack,
+        "overlap_occurrence_id": str(occ2.id),
+        "overlap_room_table_id": str(rt2.id),
+    }
+
+
+@pytest.mark.asyncio
+async def test_gm_publish_rejects_overlapping_tables_on_create(
+    db_session: AsyncSession, night_stack: dict, test_user: dict
+):
+    stack = await _overlapping_occurrence_stack(db_session, night_stack)
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], stack["organization_id"])
+    start = stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    base = dict(
+        game_system_name="Fate",
+        language="en",
+        max_players=5,
+        publish=True,
+    )
+    await service.create_table(
+        NightTableCreate(
+            occurrence_id=UUID(stack["occurrence_id"]),
+            room_table_id=UUID(stack["room_table_id"]),
+            title="First table",
+            **base,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    with pytest.raises(Exception) as exc:
+        await service.create_table(
+            NightTableCreate(
+                occurrence_id=UUID(stack["overlap_occurrence_id"]),
+                room_table_id=UUID(stack["overlap_room_table_id"]),
+                title="Overlapping table",
+                **base,
+            ),
+            gm,
+            now_utc=now_utc,
+        )
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "gm_schedule_overlap"
+
+
+@pytest.mark.asyncio
+async def test_gm_publish_draft_rejects_overlap_and_stays_draft(
+    db_session: AsyncSession, night_stack: dict, test_user: dict
+):
+    from app.domain.night.schemas import GameSystemCreate
+
+    stack = await _overlapping_occurrence_stack(db_session, night_stack)
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], stack["organization_id"])
+    start = stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    await service.create_table(
+        NightTableCreate(
+            occurrence_id=UUID(stack["occurrence_id"]),
+            room_table_id=UUID(stack["room_table_id"]),
+            game_system_name="Fate",
+            title="Published first",
+            language="en",
+            max_players=5,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    draft = await service.create_table(
+        NightTableCreate(
+            occurrence_id=UUID(stack["overlap_occurrence_id"]),
+            room_table_id=UUID(stack["overlap_room_table_id"]),
+            game_system_name="Fate",
+            title="Draft overlap",
+            language="en",
+            max_players=4,
+            publish=False,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    assert draft.status == NightTableStatus.DRAFT.value
+    system = await service.get_or_create_game_system(GameSystemCreate(name="Fate"))
+    draft.game_system_id = system.id
+    await db_session.commit()
+    with pytest.raises(Exception) as exc:
+        await service.publish_table(draft.id, gm, now_utc=now_utc)
+    assert exc.value.status_code == 409
+    assert exc.value.detail == "gm_schedule_overlap"
+    await db_session.refresh(draft)
+    assert draft.status == NightTableStatus.DRAFT.value
 
 
 @pytest.mark.asyncio

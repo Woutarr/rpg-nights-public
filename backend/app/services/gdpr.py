@@ -30,7 +30,6 @@ async def build_user_data_export(db: AsyncSession, user: User) -> dict[str, Any]
             "email": user.email,
             "full_name": user.full_name,
             "locale": user.locale,
-            "timezone": user.timezone,
             "birth_date": user.birth_date.isoformat() if user.birth_date else None,
             "privacy_accepted_at": (
                 user.privacy_accepted_at.isoformat()

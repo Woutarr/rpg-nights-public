@@ -172,7 +172,7 @@ async def seed(force: bool = False):
             )
         )
 
-        await seed_club_nights(session, org.id, "Europe/Amsterdam")
+        await seed_club_nights(session, org.id)
         await session.commit()
 
         print("Database seeded (club nights). Password for all accounts: password123")

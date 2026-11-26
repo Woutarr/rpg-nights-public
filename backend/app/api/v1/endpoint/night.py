@@ -63,11 +63,13 @@ async def _to_night_table_read(
 ) -> NightTableRead:
     confirmed, waitlist = await service.booking_counts(table.id)
     organization_id = None
+    organization_timezone = None
     occurrence_starts_at = None
     occurrence_ends_at = None
     waitlist_enabled = True
     if occ is not None:
         organization_id = occ.series.organization_id
+        organization_timezone = await service._get_org_timezone(organization_id)
         occurrence_starts_at = occ.starts_at
         occurrence_ends_at = occ.ends_at
         waitlist_enabled = bool(getattr(occ.series, "waitlist_enabled", True))
@@ -97,6 +99,7 @@ async def _to_night_table_read(
         confirmed_count=confirmed,
         waitlist_count=waitlist,
         organization_id=organization_id,
+        organization_timezone=organization_timezone,
         occurrence_starts_at=occurrence_starts_at,
         occurrence_ends_at=occurrence_ends_at,
         venue_path=venue_path,
@@ -256,11 +259,17 @@ async def list_open_occurrences(
         organization_id=organization_id,
         viewer=current_user,
     )
+    org_tz = await service._org_timezones(
+        {occ.series.organization_id for occ in occurrences}
+    )
     return [
         NightOccurrenceRead(
             id=occ.id,
             series_id=occ.series_id,
             organization_id=occ.series.organization_id,
+            organization_timezone=org_tz.get(
+                occ.series.organization_id, "Europe/Amsterdam"
+            ),
             starts_at=occ.starts_at,
             ends_at=occ.ends_at,
             status=occ.status,

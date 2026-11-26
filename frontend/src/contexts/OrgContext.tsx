@@ -7,6 +7,7 @@ export interface OrgSummary {
   name: string;
   slug: string;
   is_public: boolean;
+  timezone: string;
 }
 
 const OrgContext = createContext<OrgSummary | null>(null);
