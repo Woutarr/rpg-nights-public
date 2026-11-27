@@ -53,7 +53,12 @@
     "resetPasswordError": "Failed to reset password. Please try again.",
     "invalidResetToken": "This password reset link is invalid or has already been used.",
     "resetTokenExpired": "This password reset link has expired. Please request a new one.",
-    "requestNewLink": "Request new link"
+    "requestNewLink": "Request new link",
+    "acceptInviteTitle": "Accept your invitation",
+    "acceptInviteSubtitle": "Choose a password to activate your account.",
+    "acceptInviteButton": "Activate account",
+    "acceptInviteSuccess": "Your account is ready. You can log in now.",
+    "acceptInviteError": "Could not activate your account. Try again or ask an admin for a new invite."
   },
   "Settings": {
     "title": "Settings",
@@ -315,7 +320,21 @@
     },
     "gameSystems": "Game systems",
     "messagingNav": "Messaging",
+    "messagingChannelsNav": "Channels",
+    "messagingMessagesNav": "Messages",
     "messagingOverviewNav": "Messaging overview",
+    "navGroupOrg": "Organisation",
+    "navGroupMessaging": "Messaging",
+    "navGroupPlatform": "Platform",
+    "activeOrgLabel": "Scope",
+    "singleOrgHint": "Single organisation",
+    "menu": "Menu",
+    "closeMenu": "Close",
+    "orgScope": {
+      "selectOrgDescription": "Choose an organisation to manage these settings.",
+      "selectOrgPlaceholder": "Select organisation…",
+      "selectOrgLabel": "Organisation"
+    },
     "organizationsNav": "Organisations",
     "organizations": {
       "title": "Organisations",
@@ -333,7 +352,13 @@
     },
     "stats": {
       "totalUsers": "Total Users",
-      "superAdmins": "Super admins"
+      "superAdmins": "Super admins",
+      "members": "Members",
+      "upcomingNights": "Upcoming nights",
+      "openSeats": "Open seats",
+      "publishedTables": "Published tables",
+      "platformSection": "Platform",
+      "orgSection": "Your organisation"
     },
     "userManagement": {
       "title": "User Management",
@@ -377,7 +402,16 @@
       "roleAdmin": "Org admin",
       "roleGm": "GM",
       "roleMember": "Member",
-      "atLeastOneOrgAdmin": "Assign at least one organisation with org admin role before promoting to Super Admin."
+      "atLeastOneOrgAdmin": "Assign at least one organisation with org admin role before promoting to Super Admin.",
+      "addUser": "Add user",
+      "addUserTitle": "Invite new user",
+      "inviting": "Sending invite…",
+      "pendingInvite": "Pending invite",
+      "resendInvite": "Resend invite",
+      "inviteResent": "Invitation email sent",
+      "allOrganizations": "All organisations",
+      "emailRequired": "Enter an email address",
+      "userLocale": "Email language"
     },
     "globalRoles": {
       "SUPER_ADMIN": "Super Admin",
@@ -442,7 +476,22 @@
     "saving": "Saving…",
     "saved": "Settings saved",
     "selectOrgHint": "Select an organisation in the header to manage messaging.",
-    "pageDescription": "Preview today's open-seat digest and copy WhatsApp-ready text for manual posting.",
+    "channelsPageDescription": "Connect Discord and WhatsApp to deliver automated messages.",
+    "messagesListDescription": "Choose which automated messages this organisation sends.",
+    "pageDescription": "Configure scheduled messages and preview what will be sent.",
+    "scheduleTitle": "Schedule & delivery",
+    "channels": "Channels",
+    "channelDiscord": "Discord",
+    "channelWhatsapp": "WhatsApp",
+    "channelsLink": "Connect channels",
+    "enabled": "Enabled",
+    "disabled": "Disabled",
+    "sendTimeShort": "Sends at {time}",
+    "backToMessages": "All messages",
+    "types": {
+      "openSeatDigest": "Open seats today",
+      "openSeatDigestDescription": "Daily digest when tables have free seats for upcoming nights."
+    },
     "discord": {
       "title": "Discord",
       "description": "Post the daily open-seat digest to your community Discord channel via a webhook.",

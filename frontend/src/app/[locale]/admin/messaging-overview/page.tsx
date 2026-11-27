@@ -12,6 +12,7 @@ import {
 import { WhatsAppAdminTargetModal } from '@/components/messaging/WhatsAppAdminTargetModal';
 import { OpenSeatDigestPanel } from '@/components/messaging/OpenSeatDigestPanel';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 
 export default function MessagingOverviewPage() {
   const t = useTranslations('Messaging.adminOverview');
@@ -43,7 +44,7 @@ export default function MessagingOverviewPage() {
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <h1 className="text-xl font-semibold">{t('title')}</h1>
+      <AdminPageHeader title={t('title')} />
       <Card className="p-4 overflow-x-auto">
         {loading ? (
           <p>{t('loading')}</p>

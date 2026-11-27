@@ -24,6 +24,8 @@ from app.domain.shared.entity import OrganizationMembershipRole, GlobalRole
 from app.api.deps.permissions import require_super_admin, require_org_platform_admin
 from app.services.organization_membership import OrganizationMembershipService
 from app.domain.organization.entity import OrganizationMembership
+from app.api.deps.permissions import assert_same_organization
+from app.services.admin_org_stats import get_organization_admin_stats
 
 router = APIRouter()
 
@@ -195,6 +197,16 @@ async def update_user_status(
     await db.flush()
     await db.refresh(user)
     return user
+
+
+@router.get("/organizations/{organization_id}/stats")
+async def get_organization_stats(
+    organization_id: UUID,
+    current_user: User = Depends(require_org_platform_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await get_organization_admin_stats(db, organization_id)
 
 
 @router.get("/stats")

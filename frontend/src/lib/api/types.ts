@@ -142,3 +142,10 @@ export interface PlatformStats {
     by_role: Record<string, number>;
   };
 }
+
+export interface OrganizationAdminStats {
+  member_count: number;
+  upcoming_nights: number;
+  published_tables: number;
+  open_seats: number;
+}

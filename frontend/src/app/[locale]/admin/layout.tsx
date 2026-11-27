@@ -1,11 +1,11 @@
 'use client';
 
-import { useEffect, useMemo } from 'react';
+import { useEffect } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useRouter } from '@/i18n/routing';
-import { Link, usePathname } from '@/i18n/routing';
+import { AdminSidebar } from '@/components/admin/AdminSidebar';
 
 interface AdminLayoutProps {
   children: React.ReactNode;
@@ -14,10 +14,8 @@ interface AdminLayoutProps {
 export default function AdminLayout({ children }: AdminLayoutProps) {
   const t = useTranslations('SuperAdmin');
   const router = useRouter();
-  const pathname = usePathname();
-  const { user, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { isLoading: authLoading, isAuthenticated } = useAuth();
   const { canAccessAdmin } = useActiveOrg();
-  const isSuperAdmin = user?.global_role === 'SUPER_ADMIN';
   const isAdmin = canAccessAdmin;
 
   useEffect(() => {
@@ -32,28 +30,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
     }
   }, [authLoading, isAuthenticated, isAdmin, router]);
 
-  const navItems = useMemo(() => {
-    const shared = [
-      { href: '/admin', label: t('dashboard'), exact: true as const },
-      { href: '/admin/sessions', label: t('sessionsNav') },
-      { href: '/admin/members', label: t('membersNav') },
-      { href: '/admin/venues', label: t('venues') },
-      { href: '/admin/night-series', label: t('nightSeries') },
-      { href: '/admin/game-systems', label: t('gameSystems') },
-      { href: '/admin/messaging', label: t('messagingNav') },
-    ];
-    if (!isSuperAdmin) {
-      return shared;
-    }
-    return [
-      shared[0],
-      { href: '/admin/users', label: t('users') },
-      { href: '/admin/organizations', label: t('organizationsNav') },
-      { href: '/admin/messaging-overview', label: t('messagingOverviewNav') },
-      ...shared.slice(1),
-    ];
-  }, [isSuperAdmin, t]);
-
   if (authLoading || !isAuthenticated || !isAdmin) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -64,15 +40,8 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
     );
   }
 
-  const isActive = (href: string, exact?: boolean) => {
-    if (exact) {
-      return pathname === href;
-    }
-    return pathname.startsWith(href);
-  };
-
   return (
-    <div className="max-w-6xl mx-auto">
+    <div className="max-w-6xl mx-auto px-4 sm:px-0">
       <h1
         className="text-2xl font-bold mb-6"
         style={{ color: 'var(--color-text-primary)' }}
@@ -80,30 +49,10 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         {t('title')}
       </h1>
 
-      <div
-        className="flex border-b mb-6 overflow-x-auto"
-        style={{ borderColor: 'var(--color-border)' }}
-      >
-        {navItems.map((item) => (
-          <Link
-            key={item.href}
-            href={item.href}
-            className="px-4 py-2 text-sm font-medium whitespace-nowrap border-b-2 -mb-px transition-colors"
-            style={{
-              borderColor: isActive(item.href, item.exact)
-                ? 'var(--color-accent)'
-                : 'transparent',
-              color: isActive(item.href, item.exact)
-                ? 'var(--color-accent)'
-                : 'var(--color-text-secondary)',
-            }}
-          >
-            {item.label}
-          </Link>
-        ))}
+      <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
+        <AdminSidebar />
+        <main className="flex-1 min-w-0 pb-8">{children}</main>
       </div>
-
-      {children}
     </div>
   );
 }

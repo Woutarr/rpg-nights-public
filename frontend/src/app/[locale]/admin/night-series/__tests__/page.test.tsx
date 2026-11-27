@@ -33,9 +33,18 @@ jest.mock('@/lib/api/endpoints/organizations', () => ({
   organizationsApi: { listAdmin: jest.fn().mockResolvedValue({ data: [] }) },
 }));
 
+jest.mock('@/contexts/ActiveOrgContext', () => ({
+  ALL_ORGS_SLUG: '',
+  useActiveOrg: () => ({
+    selectableOrgs: [{ id: 'org-1', name: 'Club', slug: 'club' }],
+    setActiveOrgBySlug: jest.fn(),
+    switcherValue: '',
+  }),
+}));
+
 describe('AdminNightSeriesPage', () => {
-  it('keeps organization selector visible', async () => {
+  it('shows org scope empty state when no org is selected', async () => {
     render(<AdminNightSeriesPage />);
-    expect(await screen.findByText('organization')).toBeInTheDocument();
+    expect(await screen.findByText('selectOrgDescription')).toBeInTheDocument();
   });
 });

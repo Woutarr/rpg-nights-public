@@ -10,6 +10,7 @@ import {
   AdminUser,
   GlobalRole,
   PlatformStats,
+  OrganizationAdminStats,
 } from '../types';
 
 interface ListUsersParams {
@@ -106,5 +107,13 @@ export const adminApi = {
    */
   getStats: async (): Promise<ApiResponse<PlatformStats>> => {
     return api.get<PlatformStats>('/api/v1/admin/stats');
+  },
+
+  getOrganizationStats: async (
+    organizationId: string
+  ): Promise<ApiResponse<OrganizationAdminStats>> => {
+    return api.get<OrganizationAdminStats>(
+      `/api/v1/admin/organizations/${organizationId}/stats`
+    );
   },
 };
