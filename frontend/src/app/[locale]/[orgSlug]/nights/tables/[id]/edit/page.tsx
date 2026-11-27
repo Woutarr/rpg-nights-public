@@ -1,0 +1,1 @@
+export { default } from '../../../../../nights/tables/[id]/edit/page';

@@ -4,62 +4,76 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
+import { useActiveOrg } from '@/contexts/ActiveOrgContext';
+import { useOrgFromPath } from '@/hooks/useOrgFromPath';
 import { Button } from '@/components/ui';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
+import { OrgSwitcher } from './OrgSwitcher';
 
 export function Header() {
   const t = useTranslations('Common');
   const { user, isAuthenticated, logout } = useAuth();
+  const { activeOrg, canAccessAdmin, displayOrgLabel, scopedPath, showOrgSwitcher } =
+    useActiveOrg();
+  const orgFromPath = useOrgFromPath();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
+  const homeHref = activeOrg ? `/${activeOrg.slug}` : orgFromPath ? `/${orgFromPath.slug}` : '/';
+  const nightsHref = scopedPath('/nights');
+  const loginHref = orgFromPath ? `/${orgFromPath.slug}/auth/login` : '/auth/login';
+  const registerHref = orgFromPath ? `/${orgFromPath.slug}/auth/register` : '/auth/register';
+
+  const staticOrgLabel =
+    displayOrgLabel ?? (orgFromPath && !showOrgSwitcher ? orgFromPath.name : null);
 
   return (
     <header
       className="sticky top-0 z-50 backdrop-blur border-b transition-colors"
       style={{
         backgroundColor: 'var(--color-bg-header)',
-        borderColor: 'var(--color-border)'
+        borderColor: 'var(--color-border)',
       }}
     >
       <div className="container mx-auto px-4">
         <div className="flex items-center justify-between h-16">
-          {/* Logo */}
-          <Link href="/" className="flex items-center space-x-2">
-            <span className="text-xl font-bold text-ludis-primary">
-              Structura Ludis
-            </span>
-          </Link>
+          <div className="flex items-center gap-2 min-w-0">
+            <Link href={homeHref} className="flex items-center space-x-2 shrink-0">
+              <span className="text-xl font-bold text-ludis-primary">
+                Structura Ludis
+              </span>
+            </Link>
+            <OrgSwitcher />
+            {staticOrgLabel && (
+              <span
+                className="text-sm font-medium hidden sm:inline truncate"
+                style={{ color: 'var(--color-text-secondary)' }}
+              >
+                · {staticOrgLabel}
+              </span>
+            )}
+          </div>
 
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center space-x-6">
             <Link
-              href="/exhibitions"
+              href={nightsHref}
               className="transition-colors"
               style={{ color: 'var(--color-text-secondary)' }}
             >
-              {t('exhibitions')}
+              {t('clubNights')}
             </Link>
             {isAuthenticated && (
               <Link
-                href="/my/agenda"
+                href="/my/bookings"
                 className="transition-colors"
                 style={{ color: 'var(--color-text-secondary)' }}
               >
-                {t('myAgenda')}
+                {t('myBookings')}
               </Link>
             )}
-            {isAuthenticated && (
-              <Link
-                href="/my/events"
-                className="transition-colors"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                {t('myEvents')}
-              </Link>
-            )}
-            {(user?.global_role === 'SUPER_ADMIN' || user?.global_role === 'ADMIN') && (
+            {canAccessAdmin && (
               <Link
                 href="/admin"
                 className="transition-colors font-medium"
@@ -105,12 +119,12 @@ export function Header() {
               </div>
             ) : (
               <div className="flex items-center space-x-2">
-                <Link href="/auth/login">
+                <Link href={loginHref}>
                   <Button variant="ghost" size="sm">
                     {t('login')}
                   </Button>
                 </Link>
-                <Link href="/auth/register">
+                <Link href={registerHref}>
                   <Button variant="primary" size="sm">
                     {t('register')}
                   </Button>
@@ -144,36 +158,29 @@ export function Header() {
             className="md:hidden py-4 border-t"
             style={{ borderColor: 'var(--color-border)' }}
           >
+            <div className="px-2 pb-3">
+              <OrgSwitcher className="w-full" />
+            </div>
             <nav className="flex flex-col space-y-3">
               <Link
-                href="/exhibitions"
+                href={nightsHref}
                 className="px-2 py-2 rounded-lg transition-colors"
                 style={{ color: 'var(--color-text-primary)' }}
                 onClick={closeMobileMenu}
               >
-                {t('exhibitions')}
+                {t('clubNights')}
               </Link>
               {isAuthenticated && (
-                <>
-                  <Link
-                    href="/my/agenda"
-                    className="px-2 py-2 rounded-lg transition-colors"
-                    style={{ color: 'var(--color-text-primary)' }}
-                    onClick={closeMobileMenu}
-                  >
-                    {t('myAgenda')}
-                  </Link>
-                  <Link
-                    href="/my/events"
-                    className="px-2 py-2 rounded-lg transition-colors"
-                    style={{ color: 'var(--color-text-primary)' }}
-                    onClick={closeMobileMenu}
-                  >
-                    {t('myEvents')}
-                  </Link>
-                </>
+                <Link
+                  href="/my/bookings"
+                  className="px-2 py-2 rounded-lg transition-colors"
+                  style={{ color: 'var(--color-text-primary)' }}
+                  onClick={closeMobileMenu}
+                >
+                  {t('myBookings')}
+                </Link>
               )}
-              {(user?.global_role === 'SUPER_ADMIN' || user?.global_role === 'ADMIN') && (
+              {canAccessAdmin && (
                 <Link
                   href="/admin"
                   className="px-2 py-2 rounded-lg transition-colors font-medium"
@@ -184,10 +191,8 @@ export function Header() {
                 </Link>
               )}
 
-              {/* Divider */}
               <div className="border-t my-2" style={{ borderColor: 'var(--color-border)' }} />
 
-              {/* Theme & Language */}
               <div className="flex items-center justify-between px-2 py-2">
                 <span style={{ color: 'var(--color-text-secondary)' }}>{t('theme')}</span>
                 <ThemeToggle />
@@ -197,10 +202,8 @@ export function Header() {
                 <LanguageSwitcher />
               </div>
 
-              {/* Divider */}
               <div className="border-t my-2" style={{ borderColor: 'var(--color-border)' }} />
 
-              {/* Auth actions */}
               {isAuthenticated ? (
                 <>
                   <Link
@@ -214,19 +217,22 @@ export function Header() {
                   <button
                     className="px-2 py-2 rounded-lg transition-colors text-left"
                     style={{ color: 'var(--color-text-danger)' }}
-                    onClick={() => { logout(); closeMobileMenu(); }}
+                    onClick={() => {
+                      logout();
+                      closeMobileMenu();
+                    }}
                   >
                     {t('logout')}
                   </button>
                 </>
               ) : (
                 <div className="flex flex-col space-y-2 px-2">
-                  <Link href="/auth/login" onClick={closeMobileMenu}>
+                  <Link href={loginHref} onClick={closeMobileMenu}>
                     <Button variant="ghost" size="sm" className="w-full">
                       {t('login')}
                     </Button>
                   </Link>
-                  <Link href="/auth/register" onClick={closeMobileMenu}>
+                  <Link href={registerHref} onClick={closeMobileMenu}>
                     <Button variant="primary" size="sm" className="w-full">
                       {t('register')}
                     </Button>

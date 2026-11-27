@@ -19,7 +19,12 @@ from app.core.templates import render_password_reset, render_password_changed
 from app.domain.auth.schemas import LoginRequest, RegisterRequest, Token
 from app.domain.user.entity import User
 from app.domain.user.schemas import UserRead
-from app.services.auth import AuthService, PrivacyPolicyNotAcceptedError, AccountDeactivatedError
+from app.services.auth import (
+    AuthService,
+    PrivacyPolicyNotAcceptedError,
+    AccountDeactivatedError,
+    OrganizationNotFoundForRegistrationError,
+)
 from app.services.email_verification import EmailVerificationService
 from app.api.deps import get_current_active_user
 
@@ -108,6 +113,11 @@ async def register(
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="You must accept the privacy policy to register",
+        )
+    except OrganizationNotFoundForRegistrationError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
         )
 
     if not user:

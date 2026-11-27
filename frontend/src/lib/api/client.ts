@@ -7,7 +7,22 @@
  * - Typed error handling
  */
 
-import { ApiResponse } from './types';
+import type { ApiError, ApiResponse } from './types';
+
+export type { ApiResponse } from './types';
+
+/** User-visible message from an API error (never render the raw ApiError object). */
+export function apiErrorMessage(
+  error: ApiError | string | null | undefined,
+  fallback = 'Request failed'
+): string {
+  if (!error) return fallback;
+  if (typeof error === 'string') return error;
+  if (typeof error.detail === 'string' && error.detail.trim()) {
+    return error.detail;
+  }
+  return error.message || fallback;
+}
 
 // Client-side API calls use relative URLs (/api/*)
 // Next.js rewrites proxy them to the backend (configured via API_URL env var)
@@ -34,7 +49,7 @@ export function getAccessToken(): string | null {
 }
 
 /**
- * Get current locale from URL path (e.g., /fr/... -> fr)
+ * Get current locale from URL path (e.g., /nl/... -> nl)
  */
 function getCurrentLocale(): string {
   if (typeof window === 'undefined') return 'en';

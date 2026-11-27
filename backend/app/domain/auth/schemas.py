@@ -18,6 +18,13 @@ class RegisterRequest(BaseModel):
     email: EmailStr
     password: str = Field(..., min_length=8)
     full_name: str = Field(None, max_length=255)
+    organization_slug: str = Field(
+        ...,
+        min_length=1,
+        max_length=100,
+        pattern=r"^[a-z0-9-]+$",
+        description="Organisation slug from invite link",
+    )
     accept_privacy_policy: bool = Field(
         ...,
         description="User must accept the privacy policy to register"

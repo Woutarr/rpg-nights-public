@@ -1,0 +1,232 @@
+import { api } from '../client';
+
+export interface MessagingSettings {
+  message_lang_en: boolean;
+  message_lang_nl: boolean;
+  local_send_time: string;
+  schedule_enabled: boolean;
+  timezone: string;
+  updated_by_user_id?: string | null;
+}
+
+export interface MessagingSettingsUpdate {
+  message_lang_en?: boolean;
+  message_lang_nl?: boolean;
+  local_send_time?: string;
+  schedule_enabled?: boolean;
+}
+
+export interface DigestPreview {
+  target_date?: string | null;
+  parts: string[];
+  table_count: number;
+  empty: boolean;
+  window_start?: string;
+  window_end?: string;
+}
+
+export interface MessageRun {
+  id: string;
+  message_type: string;
+  channel?: string | null;
+  run_local_date: string;
+  window_start: string;
+  window_end: string;
+  table_ids: string[];
+  outcome: string;
+  error?: string | null;
+  created_at: string;
+}
+
+export interface DiscordIntegration {
+  enabled: boolean;
+  status: string;
+  has_webhook: boolean;
+  masked_webhook?: string | null;
+  last_success_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+  configured_by_user_id?: string | null;
+  configured_by_name?: string | null;
+  configured_at?: string | null;
+}
+
+export interface DiscordIntegrationUpdate {
+  webhook_url?: string;
+  enabled?: boolean;
+}
+
+export interface DiscordTestResult {
+  ok: boolean;
+  error?: string | null;
+}
+
+export const messagingApi = {
+  getSettings: (organizationId: string) =>
+    api.get<MessagingSettings>(
+      `/api/v1/organizations/${organizationId}/messaging/settings`
+    ),
+
+  updateSettings: (organizationId: string, data: MessagingSettingsUpdate) =>
+    api.put<MessagingSettings>(
+      `/api/v1/organizations/${organizationId}/messaging/settings`,
+      data
+    ),
+
+  getDigestPreview: (organizationId: string) =>
+    api.get<DigestPreview>(
+      `/api/v1/organizations/${organizationId}/messaging/open-seat-digest/preview`
+    ),
+
+  listRuns: (organizationId: string, limit = 50) =>
+    api.get<MessageRun[]>(
+      `/api/v1/organizations/${organizationId}/messaging/runs?limit=${limit}`
+    ),
+
+  getDiscordIntegration: (organizationId: string) =>
+    api.get<DiscordIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/discord`
+    ),
+
+  updateDiscordIntegration: (organizationId: string, data: DiscordIntegrationUpdate) =>
+    api.put<DiscordIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/discord`,
+      data
+    ),
+
+  deleteDiscordWebhook: (organizationId: string) =>
+    api.delete<DiscordIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/discord/webhook`
+    ),
+
+  testDiscordIntegration: (organizationId: string) =>
+    api.post<DiscordTestResult>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/discord/test`,
+      {}
+    ),
+
+  listAttention: () =>
+    api.get<MessagingAttentionItem[]>(`/api/v1/messaging/attention`),
+
+  getWhatsAppIntegration: (organizationId: string) =>
+    api.get<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp`
+    ),
+
+  updateWhatsAppIntegration: (organizationId: string, data: WhatsAppIntegrationUpdate) =>
+    api.put<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp`,
+      data
+    ),
+
+  acknowledgeWhatsAppDisclosure: (organizationId: string) =>
+    api.post<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/disclosure`,
+      {}
+    ),
+
+  startWhatsAppLink: (organizationId: string, data: WhatsAppLinkStart) =>
+    api.post<WhatsAppLinkStatus>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/link`,
+      data
+    ),
+
+  getWhatsAppLinkStatus: (organizationId: string) =>
+    api.get<WhatsAppLinkStatus>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/link`
+    ),
+
+  listWhatsAppGroups: (organizationId: string) =>
+    api.get<WhatsAppGroupList>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/groups`
+    ),
+
+  selectWhatsAppGroup: (organizationId: string, data: WhatsAppGroupSelect) =>
+    api.put<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/group`,
+      data
+    ),
+
+  testWhatsAppIntegration: (organizationId: string) =>
+    api.post<WhatsAppTestResult>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp/test`,
+      {}
+    ),
+
+  unlinkWhatsAppIntegration: (organizationId: string) =>
+    api.delete<WhatsAppIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/whatsapp`
+    ),
+};
+
+export interface MessagingAttentionItem {
+  organization_id: string;
+  organization_name: string;
+  organization_slug: string;
+  channel: string;
+  status: string;
+  attention_type?: string;
+  last_error?: string | null;
+  last_error_at?: string | null;
+}
+
+export interface WhatsAppIntegration {
+  enabled: boolean;
+  status: string;
+  ui_status: string;
+  disclosure_acknowledged: boolean;
+  disclosure_ack_at?: string | null;
+  phone_number?: string | null;
+  masked_phone?: string | null;
+  linked_by_name?: string | null;
+  setup_requested_at?: string | null;
+  setup_requested_by_name?: string | null;
+  override_opted_out?: boolean;
+  group_jid?: string | null;
+  group_name?: string | null;
+  community_jid?: string | null;
+  last_success_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+}
+
+export interface WhatsAppIntegrationUpdate {
+  enabled?: boolean;
+}
+
+export interface WhatsAppLinkStart {
+  method: 'qr' | 'pairing';
+  phone?: string;
+}
+
+export interface WhatsAppLinkStatus {
+  state: string;
+  qr?: string | null;
+  pairing_code?: string | null;
+  phone?: string | null;
+  error?: string | null;
+}
+
+export interface WhatsAppGroupCandidate {
+  jid: string;
+  name: string;
+  isCommunityAnnounce: boolean;
+  linkedParent?: string | null;
+  selfIsAdmin: boolean;
+}
+
+export interface WhatsAppGroupList {
+  auto_selected?: WhatsAppGroupCandidate | null;
+  candidates: WhatsAppGroupCandidate[];
+}
+
+export interface WhatsAppGroupSelect {
+  group_jid: string;
+  group_name?: string;
+  community_jid?: string;
+}
+
+export interface WhatsAppTestResult {
+  ok: boolean;
+  error?: string | null;
+}

@@ -1,0 +1,307 @@
+"""Persistence access for organisation messaging."""
+from __future__ import annotations
+
+from datetime import date, datetime, time
+from typing import List, Optional
+from uuid import UUID
+
+from sqlalchemy import delete, select
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.domain.messaging.entity import (
+    OrgChannelIntegration,
+    OrgMessageRun,
+    OrgMessageSchedule,
+    WhatsappAuthKey,
+)
+from app.domain.messaging.enums import MessageChannel, MessageType, RunOutcome
+from app.domain.organization.entity import Organization
+
+
+class MessagingRepository:
+    def __init__(self, db: AsyncSession) -> None:
+        self.db = db
+
+    async def get_organization(self, organization_id: UUID) -> Optional[Organization]:
+        result = await self.db.execute(
+            select(Organization).where(Organization.id == organization_id)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_schedule(
+        self, organization_id: UUID, message_type: MessageType
+    ) -> Optional[OrgMessageSchedule]:
+        result = await self.db.execute(
+            select(OrgMessageSchedule).where(
+                OrgMessageSchedule.organization_id == organization_id,
+                OrgMessageSchedule.message_type == message_type.value,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def ensure_schedule(
+        self,
+        organization_id: UUID,
+        message_type: MessageType = MessageType.OPEN_SEAT_DIGEST,
+    ) -> OrgMessageSchedule:
+        schedule = await self.get_schedule(organization_id, message_type)
+        if schedule:
+            return schedule
+        schedule = OrgMessageSchedule(
+            organization_id=organization_id,
+            message_type=message_type.value,
+            local_send_time=time(15, 0),
+            enabled=True,
+        )
+        self.db.add(schedule)
+        await self.db.flush()
+        return schedule
+
+    async def get_integration(
+        self, organization_id: UUID, channel: MessageChannel
+    ) -> Optional[OrgChannelIntegration]:
+        result = await self.db.execute(
+            select(OrgChannelIntegration).where(
+                OrgChannelIntegration.organization_id == organization_id,
+                OrgChannelIntegration.channel == channel.value,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def ensure_integration(
+        self, organization_id: UUID, channel: MessageChannel
+    ) -> OrgChannelIntegration:
+        integration = await self.get_integration(organization_id, channel)
+        if integration:
+            return integration
+        integration = OrgChannelIntegration(
+            organization_id=organization_id,
+            channel=channel.value,
+            enabled=False,
+            status="NOT_CONNECTED",
+        )
+        self.db.add(integration)
+        await self.db.flush()
+        return integration
+
+    async def list_enabled_integrations(
+        self, organization_id: UUID
+    ) -> List[OrgChannelIntegration]:
+        result = await self.db.execute(
+            select(OrgChannelIntegration).where(
+                OrgChannelIntegration.organization_id == organization_id,
+                OrgChannelIntegration.enabled.is_(True),
+                OrgChannelIntegration.secret_encrypted.isnot(None),
+            )
+        )
+        return list(result.scalars().all())
+
+    async def list_enabled_schedules(
+        self, message_type: MessageType
+    ) -> List[OrgMessageSchedule]:
+        result = await self.db.execute(
+            select(OrgMessageSchedule)
+            .where(
+                OrgMessageSchedule.message_type == message_type.value,
+                OrgMessageSchedule.enabled.is_(True),
+            )
+            .order_by(OrgMessageSchedule.organization_id)
+        )
+        return list(result.scalars().all())
+
+    async def get_run_for_local_date(
+        self,
+        organization_id: UUID,
+        message_type: MessageType,
+        channel: MessageChannel,
+        run_local_date: date,
+    ) -> Optional[OrgMessageRun]:
+        result = await self.db.execute(
+            select(OrgMessageRun).where(
+                OrgMessageRun.organization_id == organization_id,
+                OrgMessageRun.message_type == message_type.value,
+                OrgMessageRun.channel == channel.value,
+                OrgMessageRun.run_local_date == run_local_date,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def get_latest_run(
+        self,
+        organization_id: UUID,
+        message_type: MessageType,
+        *,
+        channel: Optional[MessageChannel] = None,
+    ) -> Optional[OrgMessageRun]:
+        q = select(OrgMessageRun).where(
+            OrgMessageRun.organization_id == organization_id,
+            OrgMessageRun.message_type == message_type.value,
+        )
+        if channel is not None:
+            q = q.where(OrgMessageRun.channel == channel.value)
+        result = await self.db.execute(
+            q.order_by(OrgMessageRun.window_end.desc()).limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def get_retrying_run(
+        self,
+        organization_id: UUID,
+        message_type: MessageType,
+        channel: MessageChannel,
+    ) -> Optional[OrgMessageRun]:
+        result = await self.db.execute(
+            select(OrgMessageRun)
+            .where(
+                OrgMessageRun.organization_id == organization_id,
+                OrgMessageRun.message_type == message_type.value,
+                OrgMessageRun.channel == channel.value,
+                OrgMessageRun.outcome == RunOutcome.RETRYING.value,
+            )
+            .order_by(OrgMessageRun.created_at.desc())
+            .limit(1)
+        )
+        return result.scalar_one_or_none()
+
+    async def list_due_retries(self, now_utc: datetime) -> List[OrgMessageRun]:
+        result = await self.db.execute(
+            select(OrgMessageRun).where(
+                OrgMessageRun.outcome == RunOutcome.RETRYING.value,
+                OrgMessageRun.next_attempt_at.isnot(None),
+                OrgMessageRun.next_attempt_at <= now_utc,
+            )
+        )
+        return list(result.scalars().all())
+
+    async def create_run(
+        self,
+        *,
+        organization_id: UUID,
+        message_type: MessageType,
+        channel: Optional[MessageChannel],
+        run_local_date: date,
+        window_start: datetime,
+        window_end: datetime,
+        table_ids: List[str],
+        outcome: str,
+        error: Optional[str] = None,
+        parts: Optional[List[str]] = None,
+        attempts: int = 0,
+        parts_sent: int = 0,
+        next_attempt_at: Optional[datetime] = None,
+    ) -> OrgMessageRun:
+        run = OrgMessageRun(
+            organization_id=organization_id,
+            message_type=message_type.value,
+            channel=channel.value if channel else None,
+            run_local_date=run_local_date,
+            window_start=window_start,
+            window_end=window_end,
+            table_ids=table_ids,
+            outcome=outcome,
+            error=error,
+            parts=parts,
+            attempts=attempts,
+            parts_sent=parts_sent,
+            next_attempt_at=next_attempt_at,
+        )
+        self.db.add(run)
+        await self.db.flush()
+        return run
+
+    async def list_runs(
+        self, organization_id: UUID, limit: int = 50
+    ) -> List[OrgMessageRun]:
+        result = await self.db.execute(
+            select(OrgMessageRun)
+            .where(OrgMessageRun.organization_id == organization_id)
+            .order_by(OrgMessageRun.created_at.desc())
+            .limit(limit)
+        )
+        return list(result.scalars().all())
+
+    async def list_whatsapp_linked_organization_ids(self) -> List[UUID]:
+        result = await self.db.execute(
+            select(OrgChannelIntegration.organization_id).where(
+                OrgChannelIntegration.channel == MessageChannel.WHATSAPP.value,
+                OrgChannelIntegration.secret_encrypted.isnot(None),
+            )
+        )
+        return list(result.scalars().all())
+
+    async def get_whatsapp_keys(
+        self, organization_id: UUID, *, category: Optional[str] = None
+    ) -> List[WhatsappAuthKey]:
+        q = select(WhatsappAuthKey).where(
+            WhatsappAuthKey.organization_id == organization_id
+        )
+        if category is not None:
+            q = q.where(WhatsappAuthKey.category == category)
+        result = await self.db.execute(q)
+        return list(result.scalars().all())
+
+    async def upsert_whatsapp_key(
+        self,
+        organization_id: UUID,
+        category: str,
+        key_id: str,
+        value_encrypted: str,
+    ) -> WhatsappAuthKey:
+        result = await self.db.execute(
+            select(WhatsappAuthKey).where(
+                WhatsappAuthKey.organization_id == organization_id,
+                WhatsappAuthKey.category == category,
+                WhatsappAuthKey.key_id == key_id,
+            )
+        )
+        row = result.scalar_one_or_none()
+        if row:
+            row.value_encrypted = value_encrypted
+        else:
+            row = WhatsappAuthKey(
+                organization_id=organization_id,
+                category=category,
+                key_id=key_id,
+                value_encrypted=value_encrypted,
+            )
+            self.db.add(row)
+        await self.db.flush()
+        return row
+
+    async def delete_whatsapp_keys(self, organization_id: UUID) -> None:
+        await self.db.execute(
+            delete(WhatsappAuthKey).where(
+                WhatsappAuthKey.organization_id == organization_id
+            )
+        )
+
+    async def list_setup_requested_integrations(
+        self, organization_ids: Optional[List[UUID]] = None
+    ) -> List[OrgChannelIntegration]:
+        q = select(OrgChannelIntegration).where(
+            OrgChannelIntegration.channel == MessageChannel.WHATSAPP.value,
+            OrgChannelIntegration.secret_encrypted.is_(None),
+        )
+        if organization_ids is not None:
+            q = q.where(OrgChannelIntegration.organization_id.in_(organization_ids))
+        result = await self.db.execute(q)
+        rows = list(result.scalars().all())
+        filtered: list[OrgChannelIntegration] = []
+        for row in rows:
+            cfg = row.config or {}
+            if cfg.get("setup_requested_at") and not cfg.get("revoked_at"):
+                filtered.append(row)
+        return filtered
+
+    async def list_integrations_needing_attention(
+        self, organization_ids: Optional[List[UUID]] = None
+    ) -> List[OrgChannelIntegration]:
+        from app.domain.messaging.enums import IntegrationStatus
+
+        q = select(OrgChannelIntegration).where(
+            OrgChannelIntegration.status == IntegrationStatus.NEEDS_ATTENTION.value
+        )
+        if organization_ids is not None:
+            q = q.where(OrgChannelIntegration.organization_id.in_(organization_ids))
+        result = await self.db.execute(q)
+        return list(result.scalars().all())

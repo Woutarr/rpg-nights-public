@@ -7,9 +7,32 @@ from uuid import uuid4
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy import select
+
 from app.core.security import get_password_hash, create_access_token
+from app.domain.organization.entity import Organization, OrganizationMembership
 from app.domain.user.entity import User
-from app.domain.shared.entity import GlobalRole
+from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
+
+REGISTER_ORG_SLUG = "test-org"
+
+
+@pytest.fixture(autouse=True)
+async def register_test_organization(db_session: AsyncSession):
+    """Organisation required for user registration."""
+    result = await db_session.execute(
+        select(Organization).where(Organization.slug == REGISTER_ORG_SLUG)
+    )
+    if result.scalar_one_or_none() is None:
+        db_session.add(
+            Organization(
+                id=uuid4(),
+                name="Register Test Org",
+                slug=REGISTER_ORG_SLUG,
+                is_public=True,
+            )
+        )
+        await db_session.commit()
 
 
 class TestRegister:
@@ -21,6 +44,7 @@ class TestRegister:
             "email": "newuser@example.com",
             "password": "securepassword123",
             "full_name": "New User",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 
@@ -38,6 +62,58 @@ class TestRegister:
         # Password should not be returned
         assert "password" not in data
         assert "hashed_password" not in data
+
+    async def test_register_creates_org_membership(
+        self, client: AsyncClient, db_session: AsyncSession
+    ):
+        """Register with org slug creates MEMBER membership."""
+        payload = {
+            "email": "member@example.com",
+            "password": "securepassword123",
+            "organization_slug": REGISTER_ORG_SLUG,
+            "accept_privacy_policy": True,
+        }
+        response = await client.post("/api/v1/auth/register", json=payload)
+        assert response.status_code == 201
+        user_id = response.json()["id"]
+
+        org = (
+            await db_session.execute(
+                select(Organization).where(Organization.slug == REGISTER_ORG_SLUG)
+            )
+        ).scalar_one()
+        membership = (
+            await db_session.execute(
+                select(OrganizationMembership).where(
+                    OrganizationMembership.user_id == user_id,
+                    OrganizationMembership.organization_id == org.id,
+                )
+            )
+        ).scalar_one_or_none()
+        assert membership is not None
+        assert membership.role == OrganizationMembershipRole.MEMBER.value
+
+    async def test_register_unknown_org_slug(self, client: AsyncClient):
+        """Unknown organisation slug returns 404 and does not create a user."""
+        payload = {
+            "email": "noorg@example.com",
+            "password": "securepassword123",
+            "organization_slug": "missing-org-slug",
+            "accept_privacy_policy": True,
+        }
+        response = await client.post("/api/v1/auth/register", json=payload)
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Organization not found"
+
+    async def test_register_without_organization_slug(self, client: AsyncClient):
+        """Register without organisation slug returns 422."""
+        payload = {
+            "email": "noslug@example.com",
+            "password": "securepassword123",
+            "accept_privacy_policy": True,
+        }
+        response = await client.post("/api/v1/auth/register", json=payload)
+        assert response.status_code == 422
 
     async def test_register_without_privacy_consent_field(self, client: AsyncClient):
         """Register without accept_privacy_policy field returns 422."""
@@ -58,6 +134,7 @@ class TestRegister:
             "email": "rejected@example.com",
             "password": "securepassword123",
             "full_name": "Rejected User",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": False,
         }
 
@@ -85,6 +162,7 @@ class TestRegister:
         payload = {
             "email": "existing@example.com",
             "password": "newpassword123",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 
@@ -98,6 +176,7 @@ class TestRegister:
         payload = {
             "email": "not-an-email",
             "password": "securepassword123",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 
@@ -110,6 +189,7 @@ class TestRegister:
         payload = {
             "email": "user@example.com",
             "password": "short",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 
@@ -275,6 +355,7 @@ class TestJWTAuthentication:
             "email": "flow@example.com",
             "password": "securepassword123",
             "full_name": "Flow User",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
         register_resp = await client.post("/api/v1/auth/register", json=register_payload)
@@ -289,12 +370,13 @@ class TestJWTAuthentication:
         assert login_resp.status_code == 200
         token = login_resp.json()["access_token"]
 
-        # Access protected route (list organizations - should work)
-        orgs_resp = await client.get(
-            "/api/v1/organizations/",
+        # Access protected route (profile - should work for any logged-in user)
+        profile_resp = await client.get(
+            "/api/v1/users/me",
             headers={"Authorization": f"Bearer {token}"},
         )
-        assert orgs_resp.status_code == 200
+        assert profile_resp.status_code == 200
+        assert profile_resp.json()["email"] == "flow@example.com"
 
 
 class TestEmailVerification:
@@ -306,6 +388,7 @@ class TestEmailVerification:
             "email": "needsverify@example.com",
             "password": "securepassword123",
             "full_name": "Needs Verify",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 
@@ -506,6 +589,7 @@ class TestLocale:
             "email": "french@example.com",
             "password": "securepassword123",
             "full_name": "French User",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 
@@ -527,6 +611,7 @@ class TestLocale:
             "email": "english@example.com",
             "password": "securepassword123",
             "full_name": "English User",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 
@@ -548,6 +633,7 @@ class TestLocale:
             "email": "noheader@example.com",
             "password": "securepassword123",
             "full_name": "No Header User",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 
@@ -568,6 +654,7 @@ class TestLocale:
             "email": "german@example.com",
             "password": "securepassword123",
             "full_name": "German User",
+            "organization_slug": REGISTER_ORG_SLUG,
             "accept_privacy_policy": True,
         }
 

@@ -4,8 +4,9 @@
 - See @doc/PRD.md for product requirements.
 - See @doc/ROADMAP.md for feature prioritization.
 - See @doc/PROJECT-CONTEXT.md for project context.
+- See @doc/email-setup.md for production email (SMTP) configuration.
+- See @doc/roles-and-permissions.md for global roles, org memberships, and UI access.
 - See @backend/doc/database-schema.mmd for DB Mermaid schema.
-- See @backend/doc/session-workflow.md for session workflow.
 
 ## Tech Stack
 - **Backend**: Python 3.12, FastAPI, SQLAlchemy 2.0 (Async), Pydantic v2.
@@ -64,13 +65,12 @@
 - Each time the database schema is updated, update the Mermaid schema located at `backend/doc/database-schema.mmd`.
 
 ## Business Logic Invariants
-- **Consistency**: A User's schedule must be conflict-free within a single Exhibition.
-- **Ownership**: Every GameTable must be linked to a UserGroup (Organization or Club).
-- **Validation**: Only users with 'MODERATOR' or 'ADMIN' permissions in their UserGroup can approve a GameTable.
-- **Age Policy**: Registration must verify that User.age >= GameTable.min_age.
-- **External Data**: Always prioritize the 'external_id' mapping for Game entities to sync with catalogs (like GROG).
+- **Consistency**: A user's club-night bookings must not overlap on the same occurrence window.
+- **Ownership**: Night tables belong to an organisation's series and venue resources.
+- **Validation**: Org ADMIN/GM roles gate hosting and org admin actions (see organisation memberships).
+- **Age Policy**: Registration must verify that `User.age >= NightTable.min_age` when age limits apply.
 
 ## AI Instructions
 - Be concise.
 - If a change affects multiple files, explain the impact before coding.
-- Always check for time-slot overlaps in table registrations.
+- Always check for schedule overlaps on club-night bookings.

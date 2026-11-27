@@ -1,15 +1,14 @@
 """
 User API endpoints.
 
-User profile and dashboard (JS.B6).
+User profile and account settings.
 """
 import secrets
 from datetime import datetime, timezone, timedelta
-from typing import List, Optional
-from uuid import UUID
+from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
-from sqlalchemy import select, func
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, EmailStr, Field
 
@@ -20,19 +19,16 @@ from app.core.templates import render_email_change, render_password_changed
 from app.domain.user.entity import User
 from app.core.security import verify_password, get_password_hash
 from app.domain.user.schemas import (
-    UserRead,
+    UserDeletionRequest,
+    UserPreferencesUpdate,
     UserProfileUpdate,
-    MySessionSummary,
-    MyBookingSummary,
-    UserAgenda,
-    SessionConflict,
-    MyExhibitions,
+    UserRead,
 )
-from app.domain.game.entity import Game, GameSession, Booking
-from app.domain.exhibition.entity import Exhibition, Zone, PhysicalTable, ExhibitionRegistration
-from app.domain.exhibition.schemas import ExhibitionRead
-from app.domain.user.entity import UserExhibitionRole
-from app.domain.shared.entity import SessionStatus, BookingStatus, ExhibitionStatus, GlobalRole
+from app.services.gdpr import (
+    build_user_data_export,
+    record_audit,
+    request_account_deletion,
+)
 from app.api.deps import get_current_active_user
 
 router = APIRouter()
@@ -64,6 +60,31 @@ async def get_current_user_profile(
 ):
     """Get current user's profile."""
     return current_user
+
+
+@router.get(
+    "/me/organization-memberships",
+    response_model=list,
+)
+async def get_my_organization_memberships(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.domain.user.schemas import UserOrganizationMembershipRead
+    from app.domain.shared.entity import OrganizationMembershipRole
+    from app.services.organization_membership import OrganizationMembershipService
+
+    svc = OrganizationMembershipService(db)
+    rows = await svc.list_for_user(current_user.id)
+    return [
+        UserOrganizationMembershipRead(
+            organization_id=org.id,
+            organization_name=org.name,
+            organization_slug=org.slug,
+            role=OrganizationMembershipRole(m.role),
+        )
+        for m, org in rows
+    ]
 
 
 @router.put("/me", response_model=UserRead)
@@ -304,435 +325,43 @@ async def verify_email_change(
     )
 
 
-# =============================================================================
-# User Dashboard / Agenda (JS.B6)
-# =============================================================================
-
-@router.get("/me/sessions", response_model=List[MySessionSummary])
-async def list_my_sessions(
-    exhibition_id: UUID = None,
+@router.get("/me/data-export")
+async def export_my_data(
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    List sessions created by the current user (as GM).
-
-    Optionally filter by exhibition.
-    """
-    query = (
-        select(
-            GameSession,
-            Exhibition.title.label("exhibition_title"),
-            Zone.name.label("zone_name"),
-            PhysicalTable.label.label("table_label"),
-        )
-        .join(Exhibition, GameSession.exhibition_id == Exhibition.id)
-        .outerjoin(PhysicalTable, GameSession.physical_table_id == PhysicalTable.id)
-        .outerjoin(Zone, PhysicalTable.zone_id == Zone.id)
-        .where(GameSession.created_by_user_id == current_user.id)
-        .order_by(GameSession.scheduled_start)
-    )
-
-    if exhibition_id:
-        query = query.where(GameSession.exhibition_id == exhibition_id)
-
-    result = await db.execute(query)
-    rows = result.all()
-
-    sessions = []
-    for row in rows:
-        session = row[0]
-        exhibition_title = row[1]
-        zone_name = row[2]
-        table_label = row[3]
-
-        # Count confirmed and waitlist bookings
-        booking_counts = await db.execute(
-            select(
-                Booking.status,
-                func.count(Booking.id),
-            )
-            .where(Booking.game_session_id == session.id)
-            .group_by(Booking.status)
-        )
-        counts = {row[0]: row[1] for row in booking_counts.fetchall()}
-
-        confirmed = counts.get(BookingStatus.CONFIRMED, 0) + counts.get(BookingStatus.CHECKED_IN, 0)
-        waitlist = counts.get(BookingStatus.WAITING_LIST, 0)
-
-        sessions.append(MySessionSummary(
-            id=session.id,
-            title=session.title,
-            exhibition_id=session.exhibition_id,
-            exhibition_title=exhibition_title,
-            status=session.status,
-            scheduled_start=session.scheduled_start,
-            scheduled_end=session.scheduled_end,
-            zone_name=zone_name,
-            table_label=table_label,
-            max_players_count=session.max_players_count,
-            confirmed_players=confirmed,
-            waitlist_count=waitlist,
-        ))
-
-    return sessions
+    payload = await build_user_data_export(db, current_user)
+    await record_audit(db, current_user.id, "gdpr.data_export", {})
+    await db.commit()
+    return payload
 
 
-@router.get("/me/bookings", response_model=List[MyBookingSummary])
-async def list_my_bookings(
-    exhibition_id: UUID = None,
+@router.patch("/me/preferences", response_model=UserRead)
+async def update_my_preferences(
+    data: UserPreferencesUpdate,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    List bookings for the current user (as player).
-
-    Optionally filter by exhibition.
-    """
-    query = (
-        select(
-            Booking,
-            GameSession.title.label("session_title"),
-            GameSession.scheduled_start,
-            GameSession.scheduled_end,
-            GameSession.exhibition_id,
-            Exhibition.title.label("exhibition_title"),
-            Zone.name.label("zone_name"),
-            PhysicalTable.label.label("table_label"),
-            User.full_name.label("gm_name"),
-            GameSession.max_players_count,
-            GameSession.id.label("session_id"),
-        )
-        .join(GameSession, Booking.game_session_id == GameSession.id)
-        .join(Exhibition, GameSession.exhibition_id == Exhibition.id)
-        .join(User, GameSession.created_by_user_id == User.id)
-        .outerjoin(PhysicalTable, GameSession.physical_table_id == PhysicalTable.id)
-        .outerjoin(Zone, PhysicalTable.zone_id == Zone.id)
-        .where(Booking.user_id == current_user.id)
-        .order_by(GameSession.scheduled_start)
-    )
-
-    if exhibition_id:
-        query = query.where(GameSession.exhibition_id == exhibition_id)
-
-    result = await db.execute(query)
-    rows = result.all()
-
-    bookings = []
-    for row in rows:
-        booking = row[0]
-        session_id = row[10]
-
-        # Count confirmed and waitlist bookings for this session
-        booking_counts = await db.execute(
-            select(
-                Booking.status,
-                func.count(Booking.id),
-            )
-            .where(Booking.game_session_id == session_id)
-            .group_by(Booking.status)
-        )
-        counts = {r[0]: r[1] for r in booking_counts.fetchall()}
-        confirmed = counts.get(BookingStatus.CONFIRMED, 0) + counts.get(BookingStatus.CHECKED_IN, 0)
-        waitlist = counts.get(BookingStatus.WAITING_LIST, 0)
-
-        bookings.append(MyBookingSummary(
-            id=booking.id,
-            game_session_id=booking.game_session_id,
-            session_title=row[1],
-            exhibition_id=row[4],
-            exhibition_title=row[5],
-            status=booking.status,
-            role=booking.role,
-            scheduled_start=row[2],
-            scheduled_end=row[3],
-            zone_name=row[6],
-            table_label=row[7],
-            gm_name=row[8],
-            max_players_count=row[9],
-            confirmed_players=confirmed,
-            waitlist_count=waitlist,
-        ))
-
-    return bookings
+    for field, value in data.model_dump(exclude_unset=True).items():
+        setattr(current_user, field, value)
+    await db.flush()
+    await db.refresh(current_user)
+    return current_user
 
 
-@router.get("/me/agenda/{exhibition_id}", response_model=UserAgenda)
-async def get_my_agenda(
-    exhibition_id: UUID,
+@router.post("/me/delete-request", response_model=UserRead)
+async def request_delete_my_account(
+    data: UserDeletionRequest,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """
-    Get combined agenda for an exhibition (JS.B6).
-
-    Returns all sessions (as GM) and bookings (as player) with
-    conflict detection for overlapping schedules.
-    """
-    # Get exhibition
-    exhibition_result = await db.execute(
-        select(Exhibition).where(Exhibition.id == exhibition_id)
-    )
-    exhibition = exhibition_result.scalar_one_or_none()
-    if not exhibition:
+    if not verify_password(data.password, current_user.hashed_password):
         raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Exhibition not found",
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect",
         )
+    user = await request_account_deletion(db, current_user)
+    await db.commit()
+    await db.refresh(user)
+    return user
 
-    # Get my sessions
-    sessions_query = (
-        select(
-            GameSession,
-            Zone.name.label("zone_name"),
-            PhysicalTable.label.label("table_label"),
-            Game.title.label("game_title"),
-            Game.cover_image_url.label("game_cover_image_url"),
-            Game.external_provider.label("game_external_provider"),
-        )
-        .outerjoin(PhysicalTable, GameSession.physical_table_id == PhysicalTable.id)
-        .outerjoin(Zone, PhysicalTable.zone_id == Zone.id)
-        .outerjoin(Game, GameSession.game_id == Game.id)
-        .where(
-            GameSession.created_by_user_id == current_user.id,
-            GameSession.exhibition_id == exhibition_id,
-            GameSession.status.notin_([SessionStatus.CANCELLED, SessionStatus.REJECTED]),
-        )
-        .order_by(GameSession.scheduled_start)
-    )
-    sessions_result = await db.execute(sessions_query)
-    session_rows = sessions_result.all()
-
-    my_sessions = []
-    session_times = []  # For conflict detection
-
-    for row in session_rows:
-        session = row[0]
-
-        # Count bookings
-        booking_counts = await db.execute(
-            select(
-                Booking.status,
-                func.count(Booking.id),
-            )
-            .where(Booking.game_session_id == session.id)
-            .group_by(Booking.status)
-        )
-        counts = {r[0]: r[1] for r in booking_counts.fetchall()}
-        confirmed = counts.get(BookingStatus.CONFIRMED, 0) + counts.get(BookingStatus.CHECKED_IN, 0)
-        waitlist = counts.get(BookingStatus.WAITING_LIST, 0)
-
-        my_sessions.append(MySessionSummary(
-            id=session.id,
-            title=session.title,
-            exhibition_id=session.exhibition_id,
-            exhibition_title=exhibition.title,
-            status=session.status,
-            scheduled_start=session.scheduled_start,
-            scheduled_end=session.scheduled_end,
-            zone_name=row[1],
-            table_label=row[2],
-            language=session.language,
-            max_players_count=session.max_players_count,
-            confirmed_players=confirmed,
-            waitlist_count=waitlist,
-            game_title=row[3],
-            game_cover_image_url=row[4],
-            game_external_provider=row[5],
-        ))
-
-        session_times.append({
-            "type": "gm",
-            "title": session.title,
-            "start": session.scheduled_start,
-            "end": session.scheduled_end,
-        })
-
-    # Get my bookings
-    bookings_query = (
-        select(
-            Booking,
-            GameSession.title.label("session_title"),
-            GameSession.scheduled_start,
-            GameSession.scheduled_end,
-            Zone.name.label("zone_name"),
-            PhysicalTable.label.label("table_label"),
-            User.full_name.label("gm_name"),
-            GameSession.max_players_count,
-            GameSession.id.label("session_id"),
-            Game.title.label("game_title"),
-            GameSession.language.label("session_language"),
-            Game.cover_image_url.label("game_cover_image_url"),
-            Game.external_provider.label("game_external_provider"),
-        )
-        .join(GameSession, Booking.game_session_id == GameSession.id)
-        .join(User, GameSession.created_by_user_id == User.id)
-        .outerjoin(PhysicalTable, GameSession.physical_table_id == PhysicalTable.id)
-        .outerjoin(Zone, PhysicalTable.zone_id == Zone.id)
-        .outerjoin(Game, GameSession.game_id == Game.id)
-        .where(
-            Booking.user_id == current_user.id,
-            GameSession.exhibition_id == exhibition_id,
-            Booking.status.in_([
-                BookingStatus.CONFIRMED,
-                BookingStatus.CHECKED_IN,
-                BookingStatus.WAITING_LIST,
-            ]),
-        )
-        .order_by(GameSession.scheduled_start)
-    )
-    bookings_result = await db.execute(bookings_query)
-    booking_rows = bookings_result.all()
-
-    my_bookings = []
-    for row in booking_rows:
-        booking = row[0]
-        session_id = row[8]
-
-        # Count confirmed and waitlist bookings for this session
-        booking_counts = await db.execute(
-            select(
-                Booking.status,
-                func.count(Booking.id),
-            )
-            .where(Booking.game_session_id == session_id)
-            .group_by(Booking.status)
-        )
-        counts = {r[0]: r[1] for r in booking_counts.fetchall()}
-        confirmed = counts.get(BookingStatus.CONFIRMED, 0) + counts.get(BookingStatus.CHECKED_IN, 0)
-        waitlist = counts.get(BookingStatus.WAITING_LIST, 0)
-
-        my_bookings.append(MyBookingSummary(
-            id=booking.id,
-            game_session_id=booking.game_session_id,
-            session_title=row[1],
-            exhibition_id=exhibition_id,
-            exhibition_title=exhibition.title,
-            status=booking.status,
-            role=booking.role,
-            scheduled_start=row[2],
-            scheduled_end=row[3],
-            zone_name=row[4],
-            table_label=row[5],
-            gm_name=row[6],
-            language=row[10] or "fr",
-            max_players_count=row[7],
-            confirmed_players=confirmed,
-            waitlist_count=waitlist,
-            game_title=row[9],
-            game_cover_image_url=row[11],
-            game_external_provider=row[12],
-        ))
-
-        session_times.append({
-            "type": "player",
-            "title": row[1],
-            "start": row[2],
-            "end": row[3],
-        })
-
-    # Detect conflicts
-    conflicts = []
-    for i, t1 in enumerate(session_times):
-        for t2 in session_times[i + 1:]:
-            # Check overlap
-            if t1["start"] < t2["end"] and t1["end"] > t2["start"]:
-                conflicts.append(SessionConflict(
-                    session1_title=t1["title"],
-                    session1_role=t1["type"],
-                    session2_title=t2["title"],
-                    session2_role=t2["type"],
-                ))
-
-    return UserAgenda(
-        user_id=current_user.id,
-        exhibition_id=exhibition_id,
-        exhibition_title=exhibition.title,
-        my_sessions=my_sessions,
-        my_bookings=my_bookings,
-        conflicts=conflicts,
-    )
-
-
-# =============================================================================
-# My Exhibitions (Issue #96 - JS.C11)
-# =============================================================================
-
-@router.get("/me/exhibitions", response_model=MyExhibitions)
-async def get_my_exhibitions(
-    current_user: User = Depends(get_current_active_user),
-    db: AsyncSession = Depends(get_db),
-):
-    """
-    Get exhibitions the user organizes and is registered to (JS.C11).
-
-    Returns:
-    - organized: exhibitions user can manage (organizer/partner role)
-    - registered: exhibitions user is registered to (excluding organized ones)
-    """
-    # Get all published exhibitions
-    result = await db.execute(
-        select(Exhibition).where(Exhibition.status == ExhibitionStatus.PUBLISHED)
-    )
-    all_exhibitions = result.scalars().all()
-
-    organized = []
-    registered = []
-    organized_ids = set()
-
-    # Check user roles for each exhibition
-    for exhibition in all_exhibitions:
-        # Check if user has a role (organizer/partner)
-        role_result = await db.execute(
-            select(UserExhibitionRole).where(
-                UserExhibitionRole.user_id == current_user.id,
-                UserExhibitionRole.exhibition_id == exhibition.id,
-            )
-        )
-        role = role_result.scalar_one_or_none()
-
-        # Also check for super admin
-        is_admin = current_user.global_role == GlobalRole.SUPER_ADMIN
-
-        if role or is_admin:
-            # User can manage this exhibition
-            response = ExhibitionRead.model_validate(exhibition)
-            response.can_manage = True
-            response.user_exhibition_role = (
-                "ORGANIZER" if is_admin else
-                (role.role.value if hasattr(role.role, 'value') else str(role.role))
-            )
-            response.is_user_registered = True  # Organizers are implicitly "registered"
-            organized.append(response)
-            organized_ids.add(exhibition.id)
-
-    # Get exhibitions user is registered to (excluding ones they organize)
-    reg_result = await db.execute(
-        select(ExhibitionRegistration).where(
-            ExhibitionRegistration.user_id == current_user.id,
-            ExhibitionRegistration.cancelled_at.is_(None),
-        )
-    )
-    registrations = reg_result.scalars().all()
-
-    for reg in registrations:
-        if reg.exhibition_id not in organized_ids:
-            # Get the exhibition
-            exhibition_result = await db.execute(
-                select(Exhibition).where(
-                    Exhibition.id == reg.exhibition_id,
-                    Exhibition.status == ExhibitionStatus.PUBLISHED,
-                )
-            )
-            exhibition = exhibition_result.scalar_one_or_none()
-            if exhibition:
-                response = ExhibitionRead.model_validate(exhibition)
-                response.can_manage = False
-                response.is_user_registered = True
-                registered.append(response)
-
-    # Sort by start date (newest first)
-    organized.sort(key=lambda e: e.start_date, reverse=True)
-    registered.sort(key=lambda e: e.start_date, reverse=True)
-
-    return MyExhibitions(organized=organized, registered=registered)

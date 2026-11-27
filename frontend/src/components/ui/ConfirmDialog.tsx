@@ -14,6 +14,7 @@ interface ConfirmDialogProps {
   variant?: 'danger' | 'warning' | 'default';
   isLoading?: boolean;
   confirmDisabled?: boolean;
+  children?: ReactNode;
 }
 
 export function ConfirmDialog({
@@ -27,6 +28,7 @@ export function ConfirmDialog({
   variant = 'default',
   isLoading = false,
   confirmDisabled = false,
+  children,
 }: ConfirmDialogProps) {
   // Handle escape key
   const handleEscape = useCallback(
@@ -70,7 +72,7 @@ export function ConfirmDialog({
       onClick={handleBackdropClick}
     >
       <div
-        className="bg-white dark:bg-slate-800 rounded-lg shadow-xl max-w-md w-full mx-4 p-6"
+        className="bg-white dark:bg-slate-800 rounded-lg shadow-xl max-w-lg w-full mx-4 p-6 max-h-[90vh] overflow-y-auto"
         role="dialog"
         aria-modal="true"
         aria-labelledby="dialog-title"
@@ -81,7 +83,8 @@ export function ConfirmDialog({
         >
           {title}
         </h2>
-        <div className="text-slate-600 dark:text-slate-400 mb-6 whitespace-pre-line">{message}</div>
+        <div className="text-slate-600 dark:text-slate-400 mb-4 whitespace-pre-line">{message}</div>
+        {children ? <div className="mb-6">{children}</div> : null}
         <div className="flex justify-end gap-3">
           <Button variant="ghost" onClick={onClose} disabled={isLoading}>
             {cancelLabel}

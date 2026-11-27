@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
+import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useRouter } from '@/i18n/routing';
 import { Link, usePathname } from '@/i18n/routing';
 
@@ -15,25 +16,44 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   const router = useRouter();
   const pathname = usePathname();
   const { user, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { canAccessAdmin } = useActiveOrg();
+  const isSuperAdmin = user?.global_role === 'SUPER_ADMIN';
+  const isAdmin = canAccessAdmin;
 
-  // SUPER_ADMIN and ADMIN can access admin portal
-  const isAdmin = user?.global_role === 'SUPER_ADMIN' || user?.global_role === 'ADMIN';
-
-  // Redirect if not authenticated
   useEffect(() => {
     if (!authLoading && !isAuthenticated) {
       router.push('/auth/login');
     }
   }, [authLoading, isAuthenticated, router]);
 
-  // Redirect if not SUPER_ADMIN or ADMIN
   useEffect(() => {
     if (!authLoading && isAuthenticated && !isAdmin) {
       router.push('/');
     }
   }, [authLoading, isAuthenticated, isAdmin, router]);
 
-  // Loading state
+  const navItems = useMemo(() => {
+    const shared = [
+      { href: '/admin', label: t('dashboard'), exact: true as const },
+      { href: '/admin/sessions', label: t('sessionsNav') },
+      { href: '/admin/members', label: t('membersNav') },
+      { href: '/admin/venues', label: t('venues') },
+      { href: '/admin/night-series', label: t('nightSeries') },
+      { href: '/admin/game-systems', label: t('gameSystems') },
+      { href: '/admin/messaging', label: t('messagingNav') },
+    ];
+    if (!isSuperAdmin) {
+      return shared;
+    }
+    return [
+      shared[0],
+      { href: '/admin/users', label: t('users') },
+      { href: '/admin/organizations', label: t('organizationsNav') },
+      { href: '/admin/messaging-overview', label: t('messagingOverviewNav') },
+      ...shared.slice(1),
+    ];
+  }, [isSuperAdmin, t]);
+
   if (authLoading || !isAuthenticated || !isAdmin) {
     return (
       <div className="flex items-center justify-center min-h-[400px]">
@@ -43,13 +63,6 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
       </div>
     );
   }
-
-  const navItems = [
-    { href: '/admin', label: t('dashboard'), exact: true },
-    { href: '/admin/users', label: t('users') },
-    { href: '/admin/exhibitions', label: t('exhibitions') },
-    { href: '/admin/event-requests', label: t('eventRequests') },
-  ];
 
   const isActive = (href: string, exact?: boolean) => {
     if (exact) {
@@ -67,23 +80,21 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
         {t('title')}
       </h1>
 
-      {/* Navigation tabs */}
       <div
-        className="flex border-b mb-6"
+        className="flex border-b mb-6 overflow-x-auto"
         style={{ borderColor: 'var(--color-border)' }}
       >
         {navItems.map((item) => (
           <Link
             key={item.href}
             href={item.href}
-            className={`px-4 py-2 text-sm font-medium transition-colors border-b-2 -mb-px ${
-              isActive(item.href, item.exact)
-                ? 'border-ludis-primary'
-                : 'border-transparent hover:border-slate-300 dark:hover:border-slate-600'
-            }`}
+            className="px-4 py-2 text-sm font-medium whitespace-nowrap border-b-2 -mb-px transition-colors"
             style={{
+              borderColor: isActive(item.href, item.exact)
+                ? 'var(--color-accent)'
+                : 'transparent',
               color: isActive(item.href, item.exact)
-                ? 'var(--color-primary)'
+                ? 'var(--color-accent)'
                 : 'var(--color-text-secondary)',
             }}
           >

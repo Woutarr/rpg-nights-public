@@ -1,42 +1,75 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
-import { Button, Input, Checkbox } from '@/components/ui';
+import { Button, Input, Checkbox, Select } from '@/components/ui';
+import { organizationsApi } from '@/lib/api/endpoints/organizations';
 
-const registerSchema = z
-  .object({
-    email: z.string().email(),
-    fullName: z.string().optional(),
-    password: z.string().min(8),
-    confirmPassword: z.string().min(8),
-    acceptPrivacy: z.boolean(),
-  })
-  .refine((data) => data.password === data.confirmPassword, {
-    path: ['confirmPassword'],
-  })
-  .refine((data) => data.acceptPrivacy === true, {
-    path: ['acceptPrivacy'],
-  });
+type RegisterFormData = {
+  email: string;
+  fullName?: string;
+  password: string;
+  confirmPassword: string;
+  organizationSlug: string;
+  acceptPrivacy: boolean;
+};
 
-type RegisterFormData = z.infer<typeof registerSchema>;
+export interface RegisterFormProps {
+  /** When set (org invite URL), organisation is fixed and hidden. */
+  organizationSlug?: string;
+}
 
-export function RegisterForm() {
+export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: RegisterFormProps) {
   const t = useTranslations('Auth');
   const tErrors = useTranslations('Errors');
   const { register: registerUser } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [publicOrgs, setPublicOrgs] = useState<{ slug: string; name: string }[]>([]);
+  const [orgsLoading, setOrgsLoading] = useState(!fixedOrganizationSlug);
+
+  useEffect(() => {
+    if (fixedOrganizationSlug) return;
+    organizationsApi.listPublic().then((res) => {
+      if (res.data) {
+        setPublicOrgs(res.data.map((o) => ({ slug: o.slug, name: o.name })));
+      }
+      setOrgsLoading(false);
+    });
+  }, [fixedOrganizationSlug]);
+
+  const registerSchema = useMemo(
+    () =>
+      z
+        .object({
+          email: z.string().email(),
+          fullName: z.string().optional(),
+          password: z.string().min(8),
+          confirmPassword: z.string().min(8),
+          organizationSlug: fixedOrganizationSlug
+            ? z.string().optional()
+            : z.string().min(1, t('organizationRequired')),
+          acceptPrivacy: z.boolean(),
+        })
+        .refine((data) => data.password === data.confirmPassword, {
+          path: ['confirmPassword'],
+        })
+        .refine((data) => data.acceptPrivacy === true, {
+          path: ['acceptPrivacy'],
+        }),
+    [fixedOrganizationSlug, t]
+  );
 
   const {
     register,
     handleSubmit,
     watch,
+    setValue,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
@@ -45,9 +78,16 @@ export function RegisterForm() {
       fullName: '',
       password: '',
       confirmPassword: '',
+      organizationSlug: fixedOrganizationSlug ?? '',
       acceptPrivacy: false,
     },
   });
+
+  useEffect(() => {
+    if (fixedOrganizationSlug) {
+      setValue('organizationSlug', fixedOrganizationSlug);
+    }
+  }, [fixedOrganizationSlug, setValue]);
 
   const password = watch('password');
 
@@ -72,10 +112,17 @@ export function RegisterForm() {
   const onSubmit = async (data: RegisterFormData) => {
     setServerError(null);
 
+    const slug = fixedOrganizationSlug ?? data.organizationSlug;
+    if (!slug) {
+      setServerError(t('organizationRequired'));
+      return;
+    }
+
     const result = await registerUser({
       email: data.email,
       password: data.password,
       full_name: data.fullName || undefined,
+      organization_slug: slug,
       accept_privacy_policy: data.acceptPrivacy,
     });
 
@@ -115,6 +162,31 @@ export function RegisterForm() {
         <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-600 dark:text-red-400 text-sm">
           {serverError}
         </div>
+      )}
+
+      {!fixedOrganizationSlug && (
+        <Select
+          label={t('selectOrganization')}
+          value={watch('organizationSlug')}
+          onChange={(e) => setValue('organizationSlug', e.target.value, { shouldValidate: true })}
+          options={[
+            { value: '', label: orgsLoading ? '…' : t('chooseOrganization') },
+            ...publicOrgs.map((o) => ({ value: o.slug, label: o.name })),
+          ]}
+          error={errors.organizationSlug?.message}
+        />
+      )}
+
+      {!fixedOrganizationSlug && (
+        <Input
+          id="organizationSlug"
+          type="text"
+          label={t('organizationSlug')}
+          placeholder="leiden-rpg-nights"
+          value={watch('organizationSlug')}
+          onChange={(e) => setValue('organizationSlug', e.target.value, { shouldValidate: true })}
+          error={errors.organizationSlug?.message}
+        />
       )}
 
       <Input

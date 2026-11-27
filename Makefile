@@ -24,29 +24,21 @@ help:
 	@echo "    make backend-restart - Restart backend container"
 	@echo "    make backend-logs    - Follow backend logs"
 	@echo "    make backend-shell   - Open shell in backend container"
+	@echo "    make whatsapp-logs   - Follow WhatsApp sidecar logs"
 	@echo ""
 	@echo "  Database:"
-	@echo "    make db-migrate      - Run database migrations"
+	@echo "    make db-migrate      - Run database migrations (starts sl-db + sl-api if needed)"
 	@echo "    make db-seed         - Load fixtures (keeps existing data)"
 	@echo "    make db-fixtures     - Reset DB and load fresh fixtures"
 	@echo "    make db-reset        - Reset database (WARNING: deletes all data)"
 	@echo "    make db-shell        - Open psql shell"
 	@echo ""
-	@echo "  GROG Import (#55):"
-	@echo "    make import-grog            - Import games from fixtures to DB"
-	@echo "    make import-grog-force      - Re-import and update existing games"
-	@echo "    make import-grog-dry        - Dry run (show what would be imported)"
-	@echo "    make import-grog-live       - Import live from GROG (~2 min)"
-	@echo "    make import-grog-live-force - Live import + update existing"
-	@echo "    make import-grog-full       - Import ALL games from GROG (~15-20 min)"
-	@echo "    make grog-list              - List curated game slugs"
-	@echo "    make grog-add SLUG=x        - Add a game and regenerate fixtures"
-	@echo "    make generate-grog-fixtures - Regenerate fixtures from GROG"
-	@echo ""
-	@echo "  Tests:"
-	@echo "    make test            - Run all tests"
-	@echo "    make test-backend    - Run backend tests"
-	@echo "    make test-frontend   - Run frontend tests"
+	@echo "  Tests (Docker; need sl-db up — make up):"
+	@echo "    make test                 - All tests"
+	@echo "    make test-backend         - Full backend suite (separate test DB; can take several min)"
+	@echo "    make test-backend-night   - Club night tests only (quick check)"
+	@echo "    make test-frontend        - Frontend tests in sl-frontend"
+	@echo "    make test-backend-local   - Host: poetry run pytest (after make install)"
 
 # =============================================================================
 # Docker commands
@@ -79,6 +71,7 @@ frontend-restart:
 	@echo "Restarting frontend with clean cache..."
 	docker compose stop sl-frontend
 	docker compose rm -f sl-frontend
+	docker compose run --rm --no-deps sl-frontend npm ci
 	docker compose up -d sl-frontend
 	@echo "Frontend restarted. Waiting for it to be ready..."
 	@sleep 3
@@ -106,16 +99,25 @@ backend-logs:
 backend-shell:
 	docker compose exec sl-api bash
 
+whatsapp-logs:
+	docker compose logs -f sl-whatsapp
+
 # =============================================================================
 # Database commands
 # =============================================================================
 
+# compose exec can inherit DATABASE_URL=..._test from the shell; use docker exec + dev URL.
+DEV_DATABASE_URL ?= postgresql+asyncpg://sl_admin:sl_password@sl-db:5432/structura_ludis
+
 db-migrate:
-	docker compose exec sl-api alembic upgrade head
+	@echo "Ensuring sl-db and sl-api are running..."
+	docker compose up -d sl-db sl-api
+	@until docker compose exec -T sl-api true 2>/dev/null; do sleep 1; done
+	docker exec -i -e DATABASE_URL=$(DEV_DATABASE_URL) sl_api alembic upgrade head
 
 db-seed:
 	@echo "Loading fixtures (use db-fixtures to reset and reload)..."
-	docker compose exec sl-api python -m scripts.seed_db
+	docker exec -i -e DATABASE_URL=$(DEV_DATABASE_URL) sl_api python -m scripts.seed_db
 
 db-fixtures:
 	@echo "WARNING: This will reset the database and load fresh fixtures!"
@@ -129,15 +131,14 @@ db-fixtures:
 	docker compose start sl-api
 	@sleep 3
 	@echo "Running migrations..."
-	docker compose exec sl-api alembic upgrade head
+	docker exec -i -e DATABASE_URL=$(DEV_DATABASE_URL) sl_api alembic upgrade head
 	@echo "Loading fixtures..."
-	docker compose exec sl-api python -m scripts.seed_db
+	docker exec -i -e DATABASE_URL=$(DEV_DATABASE_URL) sl_api python -m scripts.seed_db
 	@echo ""
 	@echo "Done! Test accounts (password: password123):"
-	@echo "  Admin:     admin@structura-ludis.dev"
-	@echo "  Organizer: organizer@fdj-lyon.com"
-	@echo "  GM:        gm1@example.com"
-	@echo "  Player:    player1@example.com"
+	@echo "  Admin:        admin@structura-ludis.dev"
+	@echo "  Leiden admin: orgadmin@leidenrpg.nl  (gm1@example.com … gm7, player1@example.com … player21)"
+	@echo "  Hague admin:  orgadmin@haagsespelavond.nl  (gm1@haagsespelavond.nl, player1@haagsespelavond.nl)"
 
 db-reset:
 	@echo "WARNING: This will delete all database data!"
@@ -157,63 +158,45 @@ db-shell:
 	docker compose exec sl-db psql -U sl_admin -d structura_ludis
 
 # =============================================================================
-# GROG Import commands (#55)
-# =============================================================================
-
-# Import games from fixtures to database (fast, uses pre-generated JSON)
-import-grog:
-	docker compose exec sl-api python -m app.cli.import_grog --from-fixtures
-
-import-grog-force:
-	docker compose exec sl-api python -m app.cli.import_grog --from-fixtures --force
-
-import-grog-dry:
-	docker compose exec sl-api python -m app.cli.import_grog --from-fixtures --dry-run
-
-# Import games live from GROG website
-# Usage:
-#   make import-grog-live                    # From curated list (~2 min)
-#   make import-grog-live OPTS="--full"      # All games (~15-20 min)
-#   make import-grog-live OPTS="--full --letter=a"  # Only letter A
-#   make import-grog-live OPTS="--full --limit=50"  # First 50 games
-import-grog-live:
-	docker compose exec sl-api python -m app.cli.import_grog --from-curated $(OPTS)
-
-import-grog-live-force:
-	docker compose exec sl-api python -m app.cli.import_grog --from-curated --force $(OPTS)
-
-import-grog-live-dry:
-	docker compose exec sl-api python -m app.cli.import_grog --from-curated --dry-run $(OPTS)
-
-# Import ALL games from GROG (full scan, ~15-20 min)
-import-grog-full:
-	docker compose exec sl-api python -m app.cli.import_grog --full $(OPTS)
-
-import-grog-full-dry:
-	docker compose exec sl-api python -m app.cli.import_grog --full --dry-run $(OPTS)
-
-# Fixtures generation (runs locally, fetches from GROG website)
-grog-list:
-	cd backend && PYTHONPATH=. poetry run python scripts/generate_grog_fixtures.py --list
-
-grog-add:
-	@test -n "$(SLUG)" || (echo "Usage: make grog-add SLUG=game-slug" && exit 1)
-	cd backend && PYTHONPATH=. poetry run python scripts/generate_grog_fixtures.py --add $(SLUG)
-
-generate-grog-fixtures:
-	@echo "Fetching game details from GROG (takes ~2 minutes for 100 games)..."
-	cd backend && PYTHONPATH=. poetry run python scripts/generate_grog_fixtures.py
-
-# =============================================================================
 # Test commands
 # =============================================================================
 
 test: test-backend test-frontend
 
-test-backend:
-	cd backend && PYTHONPATH=. pytest -v
+# Tests use a separate DB and a one-off API container so drop_all does not block on the running dev server.
+TEST_DB_NAME ?= structura_ludis_test
+TEST_DATABASE_URL = postgresql+asyncpg://sl_admin:sl_password@sl-db:5432/$(TEST_DB_NAME)
+
+test-backend: test-db-ensure
+	docker compose run --rm --no-deps \
+		-e DATABASE_URL=$(TEST_DATABASE_URL) \
+		-e PYTHONPATH=. \
+		-e EMAIL_BACKEND=console \
+		-e EMAIL_ENABLED=false \
+		sl-api sh -c 'pip install -q -r requirements-dev.txt 2>/dev/null; python -m pytest -v --tb=short'
+
+test-backend-night: test-db-ensure
+	docker compose run --rm --no-deps \
+		-e DATABASE_URL=$(TEST_DATABASE_URL) \
+		-e PYTHONPATH=. \
+		-e EMAIL_BACKEND=console \
+		-e EMAIL_ENABLED=false \
+		sl-api sh -c 'pip install -q -r requirements-dev.txt 2>/dev/null; python -m pytest -v --tb=short tests/api/v1/test_night.py tests/services/test_night_recurrence.py tests/services/test_night_html_sanitize.py'
+
+test-db-ensure:
+	@docker compose exec -T sl-db psql -U sl_admin -d postgres -tc \
+		"SELECT 1 FROM pg_database WHERE datname = '$(TEST_DB_NAME)'" | grep -q 1 \
+		|| docker compose exec -T sl-db psql -U sl_admin -d postgres -c \
+		"CREATE DATABASE $(TEST_DB_NAME)"
 
 test-frontend:
+	docker compose exec -T sl-frontend npm test
+
+# Optional: run on host after `make install` (mirrors CI).
+test-backend-local:
+	cd backend && poetry run pytest -v
+
+test-frontend-local:
 	cd frontend && npm test
 
 # =============================================================================
@@ -222,8 +205,8 @@ test-frontend:
 
 # Install dependencies locally (for IDE support)
 install:
-	cd frontend && npm install
-	cd backend && pip install -e ".[dev]"
+	cd frontend && npm ci
+	cd backend && poetry install --no-interaction --no-root --with dev
 
 # Format code
 format:

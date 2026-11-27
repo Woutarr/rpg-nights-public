@@ -1,0 +1,505 @@
+# RPG systems for the club-night picker.
+# One published system per line. Names are the ones players search for.
+# Normalization must stay unique: "&" becomes "and", accents are stripped.
+
+# === Dungeons & Dragons and close descendants ===
+Original Dungeons & Dragons
+Basic/Expert Dungeons & Dragons
+Advanced Dungeons & Dragons
+Advanced Dungeons & Dragons 2nd Edition
+Dungeons & Dragons 3rd Edition
+Dungeons & Dragons 3.5
+Dungeons & Dragons 4th Edition
+Dungeons & Dragons 5e
+Dungeons & Dragons 2024
+Dungeon Crawl Classics
+Old-School Essentials
+Shadowdark
+Tales of the Valiant
+Daggerheart
+Draw Steel
+Thirteen Age
+Castles & Crusades
+Swords & Wizardry
+Labyrinth Lord
+Basic Fantasy Role-Playing Game
+Whitehack
+The Black Hack
+Knave
+Cairn
+Into the Odd
+Electric Bastionland
+Maze Rats
+Troika!
+Five Torches Deep
+Dolmenwood
+His Majesty the Worm
+Mythic Bastionland
+Errant
+Block, Dodge, Parry
+Nimble
+DC20
+Héros & Dragons
+
+# === Pathfinder and Paizo ===
+Pathfinder
+Pathfinder 2e
+Starfinder
+Starfinder 2e
+
+# === Chaosium, BRP, and Glorantha ===
+Basic Roleplaying
+Call of Cthulhu
+Call of Cthulhu 7th Edition
+Pulp Cthulhu
+RuneQuest
+RuneQuest: Roleplaying in Glorantha
+Mythras
+OpenQuest
+Pendragon
+Pendragon 6th Edition
+Stormbringer
+Elric!
+Hawkmoon
+Rivers of London
+Achtung! Cthulhu
+
+# === Cthulhu, horror, and investigation ===
+Delta Green
+Trail of Cthulhu
+Fall of Delta Green
+Cthulhu Dark
+The Cthulhu Hack
+Night's Black Agents
+Kult
+Kult: Divinity Lost
+Chill
+Unknown Armies
+Vaesen
+The Between
+Brindlewood Bay
+Public Access
+Apocalypse Keys
+Candela Obscura
+Ten Candles
+Dread
+Alice is Missing
+Sombre
+Pénombre
+Maléfices
+L'Ombre du Seigneur Démon
+Chronicles of Darkness
+World of Darkness
+
+# === World of Darkness ===
+Vampire: The Masquerade
+Vampire: The Masquerade 5th Edition
+Vampire: The Masquerade 20th Anniversary Edition
+Vampire: The Dark Ages
+Werewolf: The Apocalypse
+Werewolf: The Apocalypse 5th Edition
+Mage: The Ascension
+Mage: The Ascension 20th Anniversary Edition
+Wraith: The Oblivion
+Changeling: The Dreaming
+Hunter: The Reckoning
+Hunter: The Reckoning 5th Edition
+Demon: The Fallen
+Mummy: The Resurrection
+Orpheus
+Kindred of the East
+
+# === Chronicles of Darkness ===
+Vampire: The Requiem
+Werewolf: The Forsaken
+Mage: The Awakening
+Changeling: The Lost
+Hunter: The Vigil
+Geist: The Sin-Eaters
+Promethean: The Created
+Demon: The Descent
+Deviant: The Renegades
+Beast: The Primordial
+Mummy: The Curse
+
+# === Storypath and White Wolf descendants ===
+Exalted
+Exalted 3rd Edition
+Scion
+Scion 2nd Edition
+Trinity Continuum
+Trinity Continuum: Aberrant
+Trinity Continuum: Aeon
+Trinity Continuum: Adventure!
+They Came from Beyond the Grave!
+
+# === Warhammer ===
+Warhammer Fantasy Roleplay
+Warhammer Fantasy Roleplay 2nd Edition
+Warhammer Fantasy Roleplay 4th Edition
+Warhammer Age of Sigmar: Soulbound
+Warhammer 40,000: Dark Heresy
+Warhammer 40,000: Dark Heresy 2nd Edition
+Warhammer 40,000: Rogue Trader
+Warhammer 40,000: Deathwatch
+Warhammer 40,000: Black Crusade
+Warhammer 40,000: Only War
+Warhammer 40,000: Wrath & Glory
+Warhammer 40,000: Imperium Maledictum
+Zweihänder
+
+# === Free League and Year Zero ===
+Year Zero Engine
+Alien RPG
+Blade Runner RPG
+Coriolis: The Third Horizon
+Forbidden Lands
+Dragonbane
+Mutant: Year Zero
+Symbaroum
+Tales from the Loop
+Things from the Flood
+The One Ring
+The One Ring 2nd Edition
+Twilight: 2000
+The Electric State RPG
+The Walking Dead Universe RPG
+Death in Space
+Coriolis: The Great Dark
+Ruins of Symbaroum
+
+# === Mörk Borg and Borg-likes ===
+Mörk Borg
+Cy_Borg
+Pirate Borg
+Vast Grimm
+Cloud Empress
+
+# === Powered by the Apocalypse ===
+Apocalypse World
+Dungeon World
+Stonetop
+Chasing Adventure
+Monster of the Week
+Masks: A New Generation
+Monsterhearts
+Urban Shadows
+Urban Shadows 2nd Edition
+The Sprawl
+Fellowship
+Avatar Legends
+Root: The Roleplaying Game
+Thirsty Sword Lesbians
+Pasión de las Pasiones
+World Wide Wrestling
+Night Witches
+Bluebeard's Bride
+Cartel
+Legacy: Life Among the Ruins
+The Sword, the Crown, and the Unspeakable Power
+Escape from Dino Island
+Nahual
+Tremulus
+
+# === Forged in the Dark and Resistance ===
+Blades in the Dark
+Scum and Villainy
+Band of Blades
+Girl by Moonlight
+Beam Saber
+A Nocturne
+Heart: The City Beneath
+Spire: The City Must Fall
+CBR+PNK
+Songs for the Dusk
+
+# === Ironsworn and siblings ===
+Ironsworn
+Ironsworn: Starforged
+Ironsworn: Sundered Isles
+Sagas of the Icelanders
+
+# === Cyberpunk and the near future ===
+Cyberpunk
+Cyberpunk 2020
+Cyberpunk RED
+Shadowrun
+Shadowrun 5th Edition
+Shadowrun: Sixth World
+Shadowrun: Anarchy
+Hard Wired Island
+Hack the Planet
+Technoir
+The Veil
+
+# === Science fiction ===
+Traveller
+Classic Traveller
+MegaTraveller
+Mongoose Traveller
+Mongoose Traveller 2nd Edition
+Traveller5
+Stars Without Number
+Worlds Without Number
+Cities Without Number
+Ashes Without Number
+Eclipse Phase
+Lancer
+Mothership
+Those Dark Places
+Fading Suns
+Star Trek Adventures
+Star Trek Adventures 2nd Edition
+The Expanse Roleplaying Game
+Dune: Adventures in the Imperium
+Infinity: The Roleplaying Game
+Paranoia
+Gamma World
+Mutant Crawl Classics
+Numenera
+The Strange
+Cypher System
+Invisible Sun
+Empire Galactique
+Metamorphosis Alpha
+2300 AD
+Space: 1889
+
+# === Star Wars and other licensed lines ===
+Star Wars: The Roleplaying Game
+Star Wars Roleplaying Game Saga Edition
+Star Wars: Edge of the Empire
+Star Wars: Age of Rebellion
+Star Wars: Force and Destiny
+The Witcher RPG
+Fallout: The Roleplaying Game
+Conan: Adventures in an Age Undreamed Of
+John Carter of Mars
+Dragon Age RPG
+A Song of Ice and Fire Roleplaying
+The Lord of the Rings Roleplaying
+Adventures in Middle-earth
+Middle-earth Role Playing
+Marvel Multiverse Role-Playing Game
+Marvel Heroic Roleplaying
+DC Heroes
+Mutants & Masterminds
+Icons
+Cosmere Roleplaying Game
+
+# === Fantasy and swords & sorcery ===
+Legend of the Five Rings
+Legend of the Five Rings 5th Edition
+7th Sea
+7th Sea 2nd Edition
+Earthdawn
+Shadow of the Demon Lord
+Shadow of the Weird Wizard
+Lamentations of the Flame Princess
+Barbarians of Lemuria
+Everywhen
+Fabula Ultima
+Ryuutama
+Break!!
+Icon
+Gubat Banwa
+Ars Magica
+Ars Magica 5th Edition
+Rolemaster
+HARP
+Against the Darkmaster
+The Dark Eye
+Warlock!
+Black Sword Hack
+Scarlet Heroes
+Godbound
+Wolves of God
+Swords of the Serpentine
+Agon
+Mouse Guard
+Torchbearer
+Burning Wheel
+Burning Empires
+Dogs in the Vineyard
+Reign
+Wild Talents
+Godlike
+Monsters and Other Childish Things
+In Nomine
+Amber Diceless Roleplaying
+Nobilis
+Chuubo's Marvelous Wish-Granting Engine
+Blue Rose
+Fantasy AGE
+Modern AGE
+Wanderhome
+Yazeba's Bed & Breakfast
+Mausritter
+Magical Kitties Save the Day
+Pugmire
+Monarchies of Mau
+Tiny Dungeon
+Index Card RPG
+EZd6
+Household
+Orbital Blues
+Eat the Reich
+Trophy Gold
+Trophy Dark
+
+# === Generic and toolkit systems ===
+GURPS
+Savage Worlds
+Savage Worlds Adventure Edition
+Fate
+Fate Core
+Fate Accelerated
+Fate Condensed
+Genesys
+Cortex Prime
+Cortex Plus
+Hero System
+Fudge
+Risus
+OpenD6
+Mini Six
+WOIN
+True20
+D6 System
+Powered by the Apocalypse
+Forged in the Dark
+GUMSHOE
+One-Roll Engine
+DramaSystem
+Freeform Universal
+Tricube Tales
+Quest
+QuestWorlds
+
+# === Gumshoe and Pelgrane ===
+The Esoterrorists
+Mutant City Blues
+Ashen Stars
+Bubblegumshoe
+TimeWatch
+The Yellow King RPG
+Fear Itself
+
+# === Weird west, historical, and pulp ===
+Deadlands
+Deadlands: The Weird West
+Deadlands: Reloaded
+Torg
+Torg Eternity
+Feng Shui
+Feng Shui 2
+Over the Edge
+Hollow Earth Expedition
+Leagues of Adventure
+Spirit of the Century
+The Kerberos Club
+Swashbucklers of the 7 Skies
+Honor + Intrigue
+All for One: Regime Diabolique
+Te Deum pour un Massacre
+Pavillon Noir
+Mousquetaires de l'Ombre
+Berlin XVIII
+Lex Arcana
+Lex Arcana 2nd Edition
+
+# === French and European club staples ===
+Chroniques Oubliées
+Chroniques Oubliées Contemporain
+Chroniques Oubliées Galactiques
+Chroniques Oubliées Fantasy
+In Nomine Satanis / Magna Veritas
+Nephilim
+Agone
+Polaris
+Wastburg
+Ecryme
+Capharnaum
+La Brigade Chimérique
+Hurlements
+Nightprowler
+COPS
+Bloodlust
+Crimes
+Shaan
+MEGA
+Scales
+Bitume
+Yggdrasill
+Oltrée
+Metal Adventures
+Knight
+Kuro
+L'Œil Noir
+Terres de Légende
+Cats! La Mascarade
+Sens
+Hexagon Universe
+Chroniques Oubliées Cthulhu
+Brigandyne
+Miles Christi
+Patient 13
+Vermine
+Antika
+BaSIC
+Meute
+Les Lames du Cardinal
+Quinze
+Aventures Extraordinaires & Machinations
+Qin
+Qin: The Warring States
+Prophecy
+Guildes
+Légendes Celtiques
+Jeu de Rôle des Terres du Milieu
+Empires & Dynasties
+Bloodlust Metal
+Sable Rouge
+Etherne
+Requiem: Chevalier Vampire
+F.I.S.T.
+
+# === Story games and short-form ===
+Fiasco
+Microscope
+Kingdom
+The Quiet Year
+Dialect
+Fall of Magic
+For the Queen
+The Ground Itself
+Icarus
+Ribbon Drive
+Archipelago
+Shock: Social Science Fiction
+Polaris: Chivalric Tragedy at the Utmost North
+My Life with Master
+Sorcerer
+Primetime Adventures
+Hillfolk
+InSpectres
+Don't Rest Your Head
+Lady Blackbird
+Lasers & Feelings
+Honey Heist
+Follow
+The Skeletons
+Mobile Frame Zero: Firebrands
+
+# === Kids, cozy, and light ===
+Kids on Bikes
+Kids on Brooms
+Golden Sky Stories
+
+# === More current club picks ===
+Wildsea
+Slugblaster
+Salvage Union
+Legend in the Mist
+City of Mist
+Otherscape

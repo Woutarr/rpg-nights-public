@@ -1,0 +1,29 @@
+{% extends "email/base.html" %}
+
+{% block content %}
+<h2 style="color: #1f2937; margin-bottom: 16px;">{{ greeting }}</h2>
+
+{% if user_name %}
+<p>{{ hello_text }} {{ user_name }},</p>
+{% endif %}
+
+<p>{{ intro_text }}</p>
+
+<div class="info-box">
+  <p style="margin: 0;"><strong>{{ table_label }}</strong> {{ table_title }}</p>
+  {% if when_text %}
+  <p style="margin: 8px 0 0 0;"><strong>{{ when_label }}</strong> {{ when_text }}</p>
+  {% endif %}
+  {% if where_text %}
+  <p style="margin: 8px 0 0 0;"><strong>{{ where_label }}</strong> {{ where_text }}</p>
+  {% endif %}
+</div>
+
+{% if action_url and action_button_text %}
+<div style="text-align: center; margin: 30px 0;">
+    <a href="{{ action_url }}" class="button">{{ action_button_text }}</a>
+</div>
+{% endif %}
+
+<p style="margin-top: 20px;">{{ closing_text }}</p>
+{% endblock %}

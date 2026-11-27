@@ -1,16 +1,11 @@
 # Structura Ludis
 
-**Structura Ludis** is an advanced event management system for tabletop gaming (RPG, Board Games, TCG). It bridges the gap between digital planning and physical logistics by treating table space as a dynamic resource.
+**Structura Ludis** is club-night and organisation management for tabletop RPG groups: recurring evenings, venue tables, GM proposals, and player bookings.
 
-## Functional Vision
-
-Designed to eliminate "dead table time" and physical queues at large-scale festivals like *OctoGônes* or *Cannes*.
-
-### Key Pillars
-- **Physical Topology:** Map buildings, rooms, and numbered tables.
-- **RPG & Multi-Game Focus:** Advanced GM workflows with Safety Tools, drafting mode, and catalog integration.
-- **Partner Autonomy (Clubs & Publishers):** Dedicated dashboards for exhibitors to manage their own staff and physical tables independently.
-- **Mobile-First Player Journey:** Discovery filters, digital waitlists, and mandatory check-ins to prevent no-shows.
+### Key pillars
+- **Organisations & memberships:** Admin, GM, and member roles per club.
+- **Club nights:** Recurring series, occurrences, room tables, and waitlists.
+- **Game catalogue:** Categories and games (manual catalogue; no live GROG sync).
 
 ---
 
@@ -110,18 +105,16 @@ The seed script creates a complete dataset for development and testing:
 | Role | Email |
 |------|-------|
 | Super Admin | admin@structura-ludis.dev |
-| Organizer | organizer@fdj-lyon.com |
-| Partner (XII Singes) | contact@les12singes.com |
-| Partner (Arkhane) | contact@arkhane.com |
-| GMs | gm1@example.com, gm2@example.com, gm3@example.com |
-| Players | player1@example.com ... player12@example.com |
+| Org admin | orgadmin@leidenrpg.nl |
+| GM | gm1@example.com |
+| Player | player1@example.com |
 
-### Fixture Data
-- **Organizations:** Festival du Jeu Lyon + 2 partner exhibitors
-- **Games:** 13 games (11 RPGs from GROG + 2 board games)
-- **Exhibition:** "Festival du Jeu Lyon 2026" with 3 zones, 23 tables, 8 time slots
-- **Sessions:** 16 game sessions in various states (validated, in progress, finished, cancelled, draft)
-- **Bookings:** Confirmed, waitlist, and checked-in bookings
+### Fixture data
+- **Organisation:** Leiden RPG Nights (public)
+- **Venue:** Grotius Centre with 4 room tables
+- **Series:** Weekly Wednesday night + next occurrence
+- **Game systems:** D&D 5e, Call of Cthulhu
+- **Sample game** in the catalogue
 
 ### Fixture Commands
 

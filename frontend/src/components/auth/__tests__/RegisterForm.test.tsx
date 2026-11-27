@@ -9,6 +9,14 @@ jest.mock('@/contexts/AuthContext', () => ({
   }),
 }));
 
+jest.mock('@/lib/api/endpoints/organizations', () => ({
+  organizationsApi: {
+    listPublic: jest.fn().mockResolvedValue({
+      data: [{ id: '1', name: 'Test Org', slug: 'test-org' }],
+    }),
+  },
+}));
+
 describe('RegisterForm', () => {
   beforeEach(() => {
     mockRegister.mockReset();
@@ -61,6 +69,9 @@ describe('RegisterForm', () => {
     fireEvent.change(screen.getByLabelText('confirmPassword'), {
       target: { value: 'securepassword123' },
     });
+    fireEvent.change(screen.getByLabelText('organizationSlug'), {
+      target: { value: 'test-org' },
+    });
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'registerButton' }));
 
@@ -69,9 +80,34 @@ describe('RegisterForm', () => {
         email: 'test@example.com',
         password: 'securepassword123',
         full_name: 'John Doe',
+        organization_slug: 'test-org',
         accept_privacy_policy: true,
       });
     });
+  });
+
+  it('uses fixed organisation slug on invite URLs', async () => {
+    mockRegister.mockResolvedValue({ success: true });
+    render(<RegisterForm organizationSlug="invite-org" />);
+
+    fireEvent.change(screen.getByLabelText('email'), {
+      target: { value: 'invite@example.com' },
+    });
+    fireEvent.change(screen.getByLabelText('password'), {
+      target: { value: 'securepassword123' },
+    });
+    fireEvent.change(screen.getByLabelText('confirmPassword'), {
+      target: { value: 'securepassword123' },
+    });
+    fireEvent.click(screen.getByRole('checkbox'));
+    fireEvent.click(screen.getByRole('button', { name: 'registerButton' }));
+
+    await waitFor(() => {
+      expect(mockRegister).toHaveBeenCalledWith(
+        expect.objectContaining({ organization_slug: 'invite-org' })
+      );
+    });
+    expect(screen.queryByLabelText('organizationSlug')).not.toBeInTheDocument();
   });
 
   it('shows success message on successful registration', async () => {
@@ -87,6 +123,9 @@ describe('RegisterForm', () => {
     });
     fireEvent.change(screen.getByLabelText('confirmPassword'), {
       target: { value: 'securepassword123' },
+    });
+    fireEvent.change(screen.getByLabelText('organizationSlug'), {
+      target: { value: 'test-org' },
     });
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'registerButton' }));
@@ -114,6 +153,9 @@ describe('RegisterForm', () => {
     });
     fireEvent.change(screen.getByLabelText('confirmPassword'), {
       target: { value: 'securepassword123' },
+    });
+    fireEvent.change(screen.getByLabelText('organizationSlug'), {
+      target: { value: 'test-org' },
     });
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'registerButton' }));

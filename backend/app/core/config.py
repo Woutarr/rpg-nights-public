@@ -63,6 +63,12 @@ class Settings(BaseSettings):
     # Frontend URL for email links (Issue #73)
     FRONTEND_URL: str = "http://localhost:3000"
 
+    # Fernet key for org channel webhook secrets (base64 url-safe); dev falls back to SECRET_KEY
+    MESSAGING_ENCRYPTION_KEY: str = ""
+
+    WHATSAPP_SIDECAR_URL: str = "http://sl-whatsapp:3001"
+    WHATSAPP_INTERNAL_TOKEN: str = "change-me-whatsapp-internal"
+
 
 # Singleton instance
 settings = Settings()

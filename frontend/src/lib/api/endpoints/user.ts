@@ -11,11 +11,7 @@ import {
   EmailChangeRequest,
   EmailChangeResponse,
   EmailChangeConfirmResponse,
-  MySessionSummary,
-  MyBookingSummary,
-  UserAgenda,
-  Booking,
-  MyExhibitions,
+  UserOrgMembership,
 } from '../types';
 
 export const userApi = {
@@ -26,11 +22,30 @@ export const userApi = {
     return api.get<User>('/api/v1/users/me');
   },
 
+  getMyOrganizationMemberships: async (): Promise<ApiResponse<UserOrgMembership[]>> => {
+    return api.get<UserOrgMembership[]>('/api/v1/users/me/organization-memberships');
+  },
+
   /**
    * Update current user's profile.
    */
   updateProfile: async (data: UserProfileUpdate): Promise<ApiResponse<User>> => {
     return api.put<User>('/api/v1/users/me', data);
+  },
+
+  exportMyData: async (): Promise<ApiResponse<Record<string, unknown>>> => {
+    return api.get<Record<string, unknown>>('/api/v1/users/me/data-export');
+  },
+
+  updatePreferences: async (data: {
+    email_notifications?: boolean;
+    marketing_emails?: boolean;
+  }): Promise<ApiResponse<User>> => {
+    return api.patch<User>('/api/v1/users/me/preferences', data);
+  },
+
+  requestAccountDeletion: async (password: string): Promise<ApiResponse<User>> => {
+    return api.post<User>('/api/v1/users/me/delete-request', { password });
   },
 
   /**
@@ -60,49 +75,5 @@ export const userApi = {
     return api.get<EmailChangeConfirmResponse>(
       `/api/v1/users/me/email/verify?token=${encodeURIComponent(token)}`
     );
-  },
-
-  /**
-   * Get sessions I'm running (as GM).
-   */
-  getMySessions: async (
-    exhibitionId?: string
-  ): Promise<ApiResponse<MySessionSummary[]>> => {
-    const query = exhibitionId ? `?exhibition_id=${exhibitionId}` : '';
-    return api.get<MySessionSummary[]>(`/api/v1/users/me/sessions${query}`);
-  },
-
-  /**
-   * Get my bookings (as player).
-   */
-  getMyBookings: async (
-    exhibitionId?: string
-  ): Promise<ApiResponse<MyBookingSummary[]>> => {
-    const query = exhibitionId ? `?exhibition_id=${exhibitionId}` : '';
-    return api.get<MyBookingSummary[]>(`/api/v1/users/me/bookings${query}`);
-  },
-
-  /**
-   * Get my full agenda for an exhibition.
-   */
-  getMyAgenda: async (
-    exhibitionId: string
-  ): Promise<ApiResponse<UserAgenda>> => {
-    return api.get<UserAgenda>(`/api/v1/users/me/agenda/${exhibitionId}`);
-  },
-
-  /**
-   * Check in for a booking.
-   */
-  checkIn: async (bookingId: string): Promise<ApiResponse<Booking>> => {
-    return api.post<Booking>(`/api/v1/bookings/${bookingId}/check-in`);
-  },
-
-  /**
-   * Get my exhibitions (organized + registered).
-   * Issue #96 - JS.C11.
-   */
-  getMyExhibitions: async (): Promise<ApiResponse<MyExhibitions>> => {
-    return api.get<MyExhibitions>('/api/v1/users/me/exhibitions');
   },
 };

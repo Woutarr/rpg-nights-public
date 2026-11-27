@@ -24,7 +24,7 @@ export function LanguageSwitcher() {
               ? 'bg-ludis-primary text-white'
               : 'text-slate-600 dark:text-slate-400 hover:text-slate-900 dark:hover:text-white'
           }`}
-          aria-label={`Switch to ${l === 'fr' ? 'French' : 'English'}`}
+          aria-label={`Switch to ${l === 'nl' ? 'Dutch' : 'English'}`}
         >
           {l.toUpperCase()}
         </button>

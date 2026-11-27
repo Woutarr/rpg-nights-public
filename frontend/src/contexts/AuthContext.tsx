@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useState,
   ReactNode,
 } from 'react';
@@ -16,9 +17,14 @@ import {
   getAccessToken,
   setAccessToken,
 } from '@/lib/api';
+import { userApi } from '@/lib/api/endpoints/user';
+import type { UserOrgMembership } from '@/lib/api/types';
 
 interface AuthContextType {
   user: User | null;
+  orgMemberships: UserOrgMembership[];
+  isOrgPlatformAdmin: boolean;
+  primaryOrgAdminId: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
   login: (data: LoginRequest) => Promise<{ success: boolean; error?: string }>;
@@ -33,12 +39,14 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
+  const [orgMemberships, setOrgMemberships] = useState<UserOrgMembership[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
   const refreshUser = useCallback(async () => {
     const token = getAccessToken();
     if (!token) {
       setUser(null);
+      setOrgMemberships([]);
       setIsLoading(false);
       return;
     }
@@ -46,10 +54,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const response = await authApi.getCurrentUser();
     if (response.data) {
       setUser(response.data);
+      const mem = await userApi.getMyOrganizationMemberships();
+      setOrgMemberships(mem.data ?? []);
     } else {
-      // Token invalid, clear it
       setAccessToken(null);
       setUser(null);
+      setOrgMemberships([]);
     }
     setIsLoading(false);
   }, []);
@@ -81,10 +91,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logout = useCallback(() => {
     authApi.logout();
     setUser(null);
+    setOrgMemberships([]);
   }, []);
+
+  const isOrgPlatformAdmin = useMemo(
+    () =>
+      user?.global_role === 'SUPER_ADMIN' ||
+      orgMemberships.some((m) => m.role === 'ADMIN'),
+    [user, orgMemberships]
+  );
+
+  const primaryOrgAdminId = useMemo(() => {
+    const admin = orgMemberships.find((m) => m.role === 'ADMIN');
+    return admin?.organization_id ?? null;
+  }, [orgMemberships]);
 
   const value: AuthContextType = {
     user,
+    orgMemberships,
+    isOrgPlatformAdmin,
+    primaryOrgAdminId,
     isLoading,
     isAuthenticated: !!user,
     login,

@@ -4,6 +4,7 @@ import { notFound } from 'next/navigation';
 import { Inter } from 'next/font/google';
 import { routing } from '@/i18n/routing';
 import { AuthProvider } from '@/contexts/AuthContext';
+import { ActiveOrgProvider } from '@/contexts/ActiveOrgContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { Header } from '@/components/layout';
@@ -59,6 +60,7 @@ export default async function LocaleLayout({
         <NextIntlClientProvider messages={messages}>
           <ThemeProvider>
             <AuthProvider>
+              <ActiveOrgProvider>
               <ToastProvider>
                 <div className="flex flex-col min-h-screen">
                   <Header />
@@ -79,6 +81,7 @@ export default async function LocaleLayout({
                   </footer>
                 </div>
               </ToastProvider>
+              </ActiveOrgProvider>
             </AuthProvider>
           </ThemeProvider>
         </NextIntlClientProvider>

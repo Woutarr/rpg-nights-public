@@ -13,7 +13,7 @@ export default function RegisterPage() {
       <Card>
         <Card.Header>
           <Card.Title>{t('registerTitle')}</Card.Title>
-          <Card.Description>{t('registerSubtitle')}</Card.Description>
+          <Card.Description>{t('registerSubtitleGlobal')}</Card.Description>
         </Card.Header>
         <Card.Content>
           <RegisterForm />

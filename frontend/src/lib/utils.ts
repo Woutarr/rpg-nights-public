@@ -13,13 +13,16 @@ export function cn(...inputs: ClassValue[]): string {
  */
 export function formatDate(
   date: string | Date,
-  locale: string = 'fr'
+  locale: string = 'nl',
+  timeZone?: string
 ): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleDateString(locale === 'fr' ? 'fr-FR' : 'en-US', {
+  const tag = locale === 'nl' ? 'nl-NL' : 'en-US';
+  return d.toLocaleDateString(tag, {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 
@@ -28,12 +31,15 @@ export function formatDate(
  */
 export function formatTime(
   date: string | Date,
-  locale: string = 'fr'
+  locale: string = 'nl',
+  timeZone?: string
 ): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  return d.toLocaleTimeString(locale === 'fr' ? 'fr-FR' : 'en-US', {
+  const tag = locale === 'nl' ? 'nl-NL' : 'en-US';
+  return d.toLocaleTimeString(tag, {
     hour: '2-digit',
     minute: '2-digit',
+    ...(timeZone ? { timeZone } : {}),
   });
 }
 
@@ -42,7 +48,7 @@ export function formatTime(
  */
 export function formatRelativeTime(
   date: string | Date,
-  locale: string = 'fr'
+  locale: string = 'nl'
 ): string {
   const d = typeof date === 'string' ? new Date(date) : date;
   const now = new Date();
@@ -53,7 +59,7 @@ export function formatRelativeTime(
 
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
 
-  if (diffMins < 1) return locale === 'fr' ? "À l'instant" : 'Just now';
+  if (diffMins < 1) return locale === 'nl' ? 'Zojuist' : 'Just now';
   if (diffMins < 60) return rtf.format(-diffMins, 'minute');
   if (diffHours < 24) return rtf.format(-diffHours, 'hour');
   if (diffDays < 7) return rtf.format(-diffDays, 'day');

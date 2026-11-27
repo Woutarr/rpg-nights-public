@@ -1,3 +1,3 @@
-from app.domain.organization.entity import Organization, UserGroup, GroupPermission
+from app.domain.organization.entity import Organization, OrganizationMembership
 
-__all__ = ["Organization", "UserGroup", "GroupPermission"]
+__all__ = ["Organization", "OrganizationMembership"]

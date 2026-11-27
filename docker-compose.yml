@@ -42,6 +42,19 @@ services:
     networks:
       - sl-network
 
+  sl-whatsapp:
+    build: ./whatsapp
+    container_name: sl_whatsapp
+    depends_on:
+      sl-api:
+        condition: service_started
+    environment:
+      API_URL: http://sl-api:8000
+      WHATSAPP_INTERNAL_TOKEN: ${WHATSAPP_INTERNAL_TOKEN:-change-me-whatsapp-internal}
+      PORT: "3001"
+    networks:
+      - sl-network
+
   sl-api:
     build: ./backend
     container_name: sl_api
@@ -52,6 +65,9 @@ services:
       - ./backend:/app
     env_file:
       - .env
+    environment:
+      WHATSAPP_SIDECAR_URL: http://sl-whatsapp:3001
+      WHATSAPP_INTERNAL_TOKEN: ${WHATSAPP_INTERNAL_TOKEN:-change-me-whatsapp-internal}
     ports:
       - "8000:8000"
     networks:
@@ -73,7 +89,7 @@ services:
       - "3000:3000"
     networks:
       - sl-network
-    command: sh -c "rm -rf .next && npm run dev"
+    command: sh -c "npm ci && rm -rf .next && npm run dev"
 
 networks:
   sl-network:

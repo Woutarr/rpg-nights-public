@@ -1,18 +1,81 @@
 """
 FastAPI application entry point.
 """
+import asyncio
+from contextlib import asynccontextmanager
+
 from fastapi import FastAPI
 
-from app.api.v1.endpoint import admin, auth, event_request, exhibition, game, group, notification, organization, partner, zone, game_session, operations, user
+from app.api.v1.endpoint import (
+    admin,
+    auth,
+    game,
+    messaging,
+    messaging_attention,
+    messaging_admin,
+    organization,
+    user,
+    night,
+    whatsapp_internal,
+)
+from app.core.database import AsyncSessionLocal
+from app.services.gdpr import process_due_account_deletions
+
+
+async def _gdpr_deletion_worker() -> None:
+    while True:
+        await asyncio.sleep(3600)
+        try:
+            async with AsyncSessionLocal() as session:
+                await process_due_account_deletions(session)
+        except Exception:
+            pass
+
+
+async def _messaging_scheduler_worker() -> None:
+    from app.services.messaging.scheduler import run_due_digests, run_due_retries
+
+    while True:
+        await asyncio.sleep(60)
+        try:
+            async with AsyncSessionLocal() as session:
+                await run_due_digests(session)
+                await run_due_retries(session)
+        except Exception:
+            pass
+
+
+def _register_messaging_dispatchers() -> None:
+    from app.services.messaging.discord.dispatcher import DiscordDispatcher
+    from app.services.messaging.dispatch import register_dispatcher
+    from app.services.messaging.whatsapp.dispatcher import WhatsAppDispatcher
+
+    register_dispatcher(DiscordDispatcher())
+    register_dispatcher(WhatsAppDispatcher())
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    _register_messaging_dispatchers()
+    gdpr_task = asyncio.create_task(_gdpr_deletion_worker())
+    messaging_task = asyncio.create_task(_messaging_scheduler_worker())
+    yield
+    for task in (gdpr_task, messaging_task):
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
 
 app = FastAPI(
     title="Structura Ludis API",
     version="0.1.0",
-    description="Backend for RPG Convention Management",
+    description="Backend for club night and organisation management",
     redirect_slashes=False,
+    lifespan=lifespan,
 )
 
-# Include routers
 app.include_router(
     auth.router,
     prefix="/api/v1/auth",
@@ -24,30 +87,16 @@ app.include_router(
     tags=["Organizations"],
 )
 app.include_router(
-    group.router,
-    prefix="/api/v1/groups",
-    tags=["Groups"],
+    messaging.router,
+    prefix="/api/v1/organizations",
+    tags=["Messaging"],
 )
 app.include_router(
-    exhibition.router,
-    prefix="/api/v1/exhibitions",
-    tags=["Exhibitions"],
+    messaging_attention.router,
+    prefix="/api/v1",
+    tags=["Messaging"],
 )
-app.include_router(
-    zone.router,
-    prefix="/api/v1/zones",
-    tags=["Zones"],
-)
-app.include_router(
-    partner.router,
-    prefix="/api/v1/partner",
-    tags=["Partner"],
-)
-app.include_router(
-    game_session.router,
-    prefix="/api/v1/sessions",
-    tags=["Game Sessions"],
-)
+app.include_router(whatsapp_internal.router)
 app.include_router(
     game.router,
     prefix="/api/v1/games",
@@ -59,14 +108,9 @@ app.include_router(
     tags=["Admin"],
 )
 app.include_router(
-    event_request.router,
-    prefix="/api/v1/event-requests",
-    tags=["Event Requests"],
-)
-app.include_router(
-    operations.router,
-    prefix="/api/v1/ops",
-    tags=["Operations"],
+    messaging_admin.router,
+    prefix="/api/v1/admin/messaging",
+    tags=["Admin", "Messaging"],
 )
 app.include_router(
     user.router,
@@ -74,9 +118,9 @@ app.include_router(
     tags=["Users"],
 )
 app.include_router(
-    notification.router,
-    prefix="/api/v1",
-    tags=["Notifications"],
+    night.router,
+    prefix="/api/v1/nights",
+    tags=["Club Nights"],
 )
 
 

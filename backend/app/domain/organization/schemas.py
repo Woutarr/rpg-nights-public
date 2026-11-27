@@ -2,28 +2,33 @@
 Organization domain schemas (DTOs).
 """
 from datetime import datetime
-from typing import List, Optional
+from typing import Optional, Self
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, EmailStr, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator, model_validator
 
-from app.domain.shared.entity import UserGroupType, GroupRole
+from app.domain.organization.reserved_slugs import RESERVED_ORGANIZATION_SLUGS
+from app.domain.shared.entity import OrganizationMembershipRole
 
-
-# =============================================================================
-# Organization Schemas
-# =============================================================================
 
 class OrganizationBase(BaseModel):
     """Base schema with common fields."""
     name: str = Field(..., min_length=1, max_length=255)
     legal_registration_number: Optional[str] = Field(None, max_length=100)
     contact_email: Optional[EmailStr] = None
+    timezone: str = Field(default="Europe/Amsterdam", max_length=64)
 
 
 class OrganizationCreate(OrganizationBase):
     """Schema for creating a new organization."""
     slug: str = Field(..., min_length=1, max_length=100, pattern=r"^[a-z0-9-]+$")
+
+    @field_validator("slug")
+    @classmethod
+    def slug_not_reserved(cls, value: str) -> str:
+        if value in RESERVED_ORGANIZATION_SLUGS:
+            raise ValueError(f"Slug '{value}' is reserved and cannot be used")
+        return value
 
 
 class OrganizationUpdate(BaseModel):
@@ -31,78 +36,82 @@ class OrganizationUpdate(BaseModel):
     name: Optional[str] = Field(None, min_length=1, max_length=255)
     legal_registration_number: Optional[str] = Field(None, max_length=100)
     contact_email: Optional[EmailStr] = None
+    is_public: Optional[bool] = None
+    timezone: Optional[str] = Field(None, max_length=64)
+
+
+class OrganizationPublicUpdate(BaseModel):
+    """Org admin may only toggle public visibility."""
+    is_public: bool
+
+
+class OrganizationTimezoneUpdate(BaseModel):
+    """Org admin may set the organisation event timezone."""
+    timezone: str = Field(..., min_length=1, max_length=64)
 
 
 class OrganizationRead(OrganizationBase):
     """Schema for reading an organization."""
     id: UUID
     slug: str
+    is_public: bool = False
     created_at: datetime
     updated_at: Optional[datetime] = None
 
     model_config = ConfigDict(from_attributes=True)
 
 
-# =============================================================================
-# UserGroup Schemas
-# =============================================================================
-
-class UserGroupBase(BaseModel):
-    """Base schema for user groups."""
-    name: str = Field(..., min_length=1, max_length=255)
-    type: UserGroupType = Field(default=UserGroupType.ASSOCIATION)
-    is_public: bool = Field(default=False)
-
-
-class UserGroupCreate(UserGroupBase):
-    """Schema for creating a user group."""
-    organization_id: UUID
-
-
-class UserGroupUpdate(BaseModel):
-    """Schema for updating a user group."""
-    name: Optional[str] = Field(None, min_length=1, max_length=255)
-    type: Optional[UserGroupType] = None
-    is_public: Optional[bool] = None
-
-
-class UserGroupRead(UserGroupBase):
-    """Schema for reading a user group."""
+class OrganizationPublicRead(BaseModel):
+    """Public club-night organiser listing."""
     id: UUID
-    organization_id: UUID
-    created_at: datetime
-    updated_at: Optional[datetime] = None
+    name: str
+    slug: str
 
     model_config = ConfigDict(from_attributes=True)
 
 
-# =============================================================================
-# UserGroupMembership Schemas (#31)
-# =============================================================================
-
-class GroupMemberAdd(BaseModel):
-    """Schema for adding a member to a group."""
-    user_id: UUID
-    group_role: GroupRole = Field(default=GroupRole.MEMBER)
-
-
-class GroupMemberUpdate(BaseModel):
-    """Schema for updating a member's role in a group."""
-    group_role: GroupRole
-
-
-class GroupMemberRead(BaseModel):
-    """Schema for reading a group member."""
+class OrganizationBySlugRead(BaseModel):
+    """Organisation resolved from invite / org URL slug."""
     id: UUID
-    user_id: UUID
-    user_email: str = Field(description="User's email for display")
-    user_full_name: Optional[str] = Field(None, description="User's full name")
-    group_role: GroupRole
-    joined_at: datetime
+    name: str
+    slug: str
+    is_public: bool
+    timezone: str
 
     model_config = ConfigDict(from_attributes=True)
 
 
-class UserGroupWithMembers(UserGroupRead):
-    """Schema for reading a user group with its members."""
-    members: List[GroupMemberRead] = Field(default_factory=list)
+class JoinOrganizationResponse(BaseModel):
+    """Result of joining an organisation via invite link."""
+    organization_id: UUID
+    membership_id: UUID
+    role: OrganizationMembershipRole
+    already_member: bool = False
+
+
+class OrganizationMemberCreate(BaseModel):
+    """Add a user to an organisation by email or user id."""
+    email: Optional[EmailStr] = None
+    user_id: Optional[UUID] = None
+    role: OrganizationMembershipRole
+
+    @model_validator(mode="after")
+    def require_identifier(self) -> Self:
+        if not self.email and not self.user_id:
+            raise ValueError("email or user_id is required")
+        return self
+
+
+class OrganizationMemberRoleUpdate(BaseModel):
+    role: OrganizationMembershipRole
+
+
+class OrganizationMemberRead(BaseModel):
+    user_id: UUID
+    organization_id: UUID
+    email: str
+    full_name: Optional[str] = None
+    role: OrganizationMembershipRole
+    membership_id: UUID
+
+    model_config = ConfigDict(from_attributes=True)

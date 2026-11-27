@@ -8,23 +8,23 @@ from httpx import AsyncClient
 class TestListOrganizations:
     """Tests for GET /api/v1/organizations/"""
 
-    async def test_list_empty(self, client: AsyncClient):
+    async def test_list_empty(self, admin_client: AsyncClient):
         """Empty list returns 200 with empty array."""
-        response = await client.get("/api/v1/organizations/")
+        response = await admin_client.get("/api/v1/organizations/")
 
         assert response.status_code == 200
         assert response.json() == []
 
-    async def test_list_with_data(self, client: AsyncClient):
+    async def test_list_with_data(self, admin_client: AsyncClient):
         """List returns created organizations."""
         payload = {
             "name": "Test Org",
             "slug": "test-org",
             "contact_email": "test@example.com",
         }
-        await client.post("/api/v1/organizations/", json=payload)
+        await admin_client.post("/api/v1/organizations/", json=payload)
 
-        response = await client.get("/api/v1/organizations/")
+        response = await admin_client.get("/api/v1/organizations/")
 
         assert response.status_code == 200
         data = response.json()
@@ -35,7 +35,7 @@ class TestListOrganizations:
 class TestCreateOrganization:
     """Tests for POST /api/v1/organizations/"""
 
-    async def test_create_success(self, client: AsyncClient):
+    async def test_create_success(self, admin_client: AsyncClient):
         """Create returns 201 with created entity."""
         payload = {
             "name": "Convention JdR France",
@@ -44,7 +44,7 @@ class TestCreateOrganization:
             "legal_registration_number": "SIRET123456",
         }
 
-        response = await client.post("/api/v1/organizations/", json=payload)
+        response = await admin_client.post("/api/v1/organizations/", json=payload)
 
         assert response.status_code == 201
         data = response.json()
@@ -54,48 +54,48 @@ class TestCreateOrganization:
         assert "id" in data
         assert "created_at" in data
 
-    async def test_create_minimal(self, client: AsyncClient):
+    async def test_create_minimal(self, admin_client: AsyncClient):
         """Create with only required fields."""
         payload = {
             "name": "Minimal Org",
             "slug": "minimal-org",
         }
 
-        response = await client.post("/api/v1/organizations/", json=payload)
+        response = await admin_client.post("/api/v1/organizations/", json=payload)
 
         assert response.status_code == 201
         data = response.json()
         assert data["name"] == "Minimal Org"
         assert data["contact_email"] is None
 
-    async def test_create_duplicate_slug(self, client: AsyncClient):
+    async def test_create_duplicate_slug(self, admin_client: AsyncClient):
         """Duplicate slug returns 409 Conflict."""
         payload = {
             "name": "Org 1",
             "slug": "same-slug",
         }
 
-        response1 = await client.post("/api/v1/organizations/", json=payload)
+        response1 = await admin_client.post("/api/v1/organizations/", json=payload)
         assert response1.status_code == 201
 
         payload["name"] = "Org 2"
-        response2 = await client.post("/api/v1/organizations/", json=payload)
+        response2 = await admin_client.post("/api/v1/organizations/", json=payload)
 
         assert response2.status_code == 409
         assert "already exists" in response2.json()["detail"]
 
-    async def test_create_invalid_slug(self, client: AsyncClient):
+    async def test_create_invalid_slug(self, admin_client: AsyncClient):
         """Invalid slug format returns 422."""
         payload = {
             "name": "Bad Slug Org",
             "slug": "Invalid Slug!",  # Spaces and special chars not allowed
         }
 
-        response = await client.post("/api/v1/organizations/", json=payload)
+        response = await admin_client.post("/api/v1/organizations/", json=payload)
 
         assert response.status_code == 422
 
-    async def test_create_invalid_email(self, client: AsyncClient):
+    async def test_create_invalid_email(self, admin_client: AsyncClient):
         """Invalid email format returns 422."""
         payload = {
             "name": "Bad Email Org",
@@ -103,7 +103,7 @@ class TestCreateOrganization:
             "contact_email": "not-an-email",
         }
 
-        response = await client.post("/api/v1/organizations/", json=payload)
+        response = await admin_client.post("/api/v1/organizations/", json=payload)
 
         assert response.status_code == 422
 
@@ -111,25 +111,25 @@ class TestCreateOrganization:
 class TestGetOrganization:
     """Tests for GET /api/v1/organizations/{id}"""
 
-    async def test_get_success(self, client: AsyncClient):
+    async def test_get_success(self, admin_client: AsyncClient):
         """Get existing organization returns 200."""
         payload = {
             "name": "Get Test",
             "slug": "get-test",
         }
-        create_response = await client.post("/api/v1/organizations/", json=payload)
+        create_response = await admin_client.post("/api/v1/organizations/", json=payload)
         org_id = create_response.json()["id"]
 
-        response = await client.get(f"/api/v1/organizations/{org_id}")
+        response = await admin_client.get(f"/api/v1/organizations/{org_id}")
 
         assert response.status_code == 200
         assert response.json()["name"] == "Get Test"
 
-    async def test_get_not_found(self, client: AsyncClient):
+    async def test_get_not_found(self, admin_client: AsyncClient):
         """Get non-existent organization returns 404."""
         fake_id = "00000000-0000-0000-0000-000000000000"
 
-        response = await client.get(f"/api/v1/organizations/{fake_id}")
+        response = await admin_client.get(f"/api/v1/organizations/{fake_id}")
 
         assert response.status_code == 404
         assert response.json()["detail"] == "Organization not found"
@@ -138,20 +138,20 @@ class TestGetOrganization:
 class TestUpdateOrganization:
     """Tests for PUT /api/v1/organizations/{id}"""
 
-    async def test_update_success(self, client: AsyncClient):
+    async def test_update_success(self, admin_client: AsyncClient):
         """Update returns 200 with updated entity."""
         payload = {
             "name": "Before Update",
             "slug": "update-test",
         }
-        create_response = await client.post("/api/v1/organizations/", json=payload)
+        create_response = await admin_client.post("/api/v1/organizations/", json=payload)
         org_id = create_response.json()["id"]
 
         update_payload = {
             "name": "After Update",
             "contact_email": "new@example.com",
         }
-        response = await client.put(
+        response = await admin_client.put(
             f"/api/v1/organizations/{org_id}", json=update_payload
         )
 
@@ -162,11 +162,11 @@ class TestUpdateOrganization:
         assert data["slug"] == "update-test"  # Unchanged
         assert data["updated_at"] is not None
 
-    async def test_update_not_found(self, client: AsyncClient):
+    async def test_update_not_found(self, admin_client: AsyncClient):
         """Update non-existent organization returns 404."""
         fake_id = "00000000-0000-0000-0000-000000000000"
 
-        response = await client.put(
+        response = await admin_client.put(
             f"/api/v1/organizations/{fake_id}",
             json={"name": "Whatever"},
         )
@@ -177,26 +177,114 @@ class TestUpdateOrganization:
 class TestDeleteOrganization:
     """Tests for DELETE /api/v1/organizations/{id}"""
 
-    async def test_delete_success(self, client: AsyncClient):
+    async def test_delete_success(self, admin_client: AsyncClient):
         """Delete returns 204 No Content."""
         payload = {
             "name": "To Delete",
             "slug": "delete-test",
         }
-        create_response = await client.post("/api/v1/organizations/", json=payload)
+        create_response = await admin_client.post("/api/v1/organizations/", json=payload)
         org_id = create_response.json()["id"]
 
-        response = await client.delete(f"/api/v1/organizations/{org_id}")
+        response = await admin_client.delete(f"/api/v1/organizations/{org_id}")
 
         assert response.status_code == 204
 
-        get_response = await client.get(f"/api/v1/organizations/{org_id}")
+        get_response = await admin_client.get(f"/api/v1/organizations/{org_id}")
         assert get_response.status_code == 404
 
-    async def test_delete_not_found(self, client: AsyncClient):
+    async def test_delete_not_found(self, admin_client: AsyncClient):
         """Delete non-existent organization returns 404."""
         fake_id = "00000000-0000-0000-0000-000000000000"
 
-        response = await client.delete(f"/api/v1/organizations/{fake_id}")
+        response = await admin_client.delete(f"/api/v1/organizations/{fake_id}")
 
         assert response.status_code == 404
+
+
+class TestOrganizationBySlug:
+    """Tests for GET /api/v1/organizations/by-slug/{slug}"""
+
+    async def test_get_by_slug_public(self, admin_client: AsyncClient):
+        payload = {"name": "Slug Org", "slug": "slug-org"}
+        create = await admin_client.post("/api/v1/organizations/", json=payload)
+        assert create.status_code == 201
+
+        response = await admin_client.get("/api/v1/organizations/by-slug/slug-org")
+        assert response.status_code == 200
+        data = response.json()
+        assert data["slug"] == "slug-org"
+        assert data["name"] == "Slug Org"
+        assert "is_public" in data
+
+    async def test_get_by_slug_private(self, admin_client: AsyncClient):
+        payload = {"name": "Private Slug", "slug": "private-slug-org"}
+        create = await admin_client.post("/api/v1/organizations/", json=payload)
+        org_id = create.json()["id"]
+        await admin_client.patch(
+            f"/api/v1/organizations/{org_id}/public",
+            json={"is_public": False},
+        )
+
+        response = await admin_client.get(
+            "/api/v1/organizations/by-slug/private-slug-org"
+        )
+        assert response.status_code == 200
+        assert response.json()["is_public"] is False
+
+    async def test_get_by_slug_not_found(self, client: AsyncClient):
+        response = await client.get("/api/v1/organizations/by-slug/does-not-exist")
+        assert response.status_code == 404
+
+
+class TestJoinOrganizationBySlug:
+    """Tests for POST /api/v1/organizations/by-slug/{slug}/join"""
+
+    async def test_join_creates_membership(
+        self, client: AsyncClient, db_session, admin_client: AsyncClient
+    ):
+        from app.domain.user.entity import User
+        from app.core.security import get_password_hash
+        from app.domain.shared.entity import GlobalRole
+        from uuid import uuid4
+
+        payload = {"name": "Join Org", "slug": "join-org"}
+        await admin_client.post("/api/v1/organizations/", json=payload)
+
+        user = User(
+            id=uuid4(),
+            email="joiner@example.com",
+            hashed_password=get_password_hash("password123"),
+            global_role=GlobalRole.USER,
+            is_active=True,
+        )
+        db_session.add(user)
+        await db_session.commit()
+
+        from app.core.security import create_access_token
+
+        token = create_access_token(subject=str(user.id))
+        response = await client.post(
+            "/api/v1/organizations/by-slug/join-org/join",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["role"] == "MEMBER"
+        assert data["already_member"] is False
+
+        again = await client.post(
+            "/api/v1/organizations/by-slug/join-org/join",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert again.status_code == 200
+        assert again.json()["already_member"] is True
+
+
+class TestReservedOrganizationSlugs:
+    """Reserved slugs cannot be used when creating organisations."""
+
+    async def test_create_reserved_slug_rejected(self, admin_client: AsyncClient):
+        payload = {"name": "Bad", "slug": "admin"}
+        response = await admin_client.post("/api/v1/organizations/", json=payload)
+        assert response.status_code == 422
