@@ -11,6 +11,7 @@ import {
   messagingApi,
   WhatsAppGroupCandidate,
 } from '@/lib/api/endpoints/messaging';
+import { apiErrorMessage } from '@/lib/api/client';
 
 interface WhatsAppAdminTargetModalProps {
   organizationId: string;
@@ -63,7 +64,7 @@ export function WhatsAppAdminTargetModal({
       payload.community_jid = candidate?.linkedParent ?? undefined;
     }
     const res = await messagingAdminApi.updateTarget(organizationId, payload);
-    if (res.error) setError(res.error);
+    if (res.error) setError(apiErrorMessage(res.error));
     else {
       onSaved();
       onClose();

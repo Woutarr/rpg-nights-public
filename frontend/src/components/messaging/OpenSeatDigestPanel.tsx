@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Card } from '@/components/ui';
 import { messagingApi, DigestPreview } from '@/lib/api/endpoints/messaging';
+import { apiErrorMessage } from '@/lib/api/client';
 
 interface OpenSeatDigestPanelProps {
   organizationId: string;
@@ -25,7 +26,7 @@ export function OpenSeatDigestPanel({
     setError(null);
     const res = await messagingApi.getDigestPreview(organizationId);
     if (res.error) {
-      setError(res.error);
+      setError(apiErrorMessage(res.error));
       setPreview(null);
     } else {
       setPreview(res.data ?? null);

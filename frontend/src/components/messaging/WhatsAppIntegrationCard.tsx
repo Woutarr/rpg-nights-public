@@ -10,6 +10,7 @@ import {
   WhatsAppIntegration,
   WhatsAppLinkStatus,
 } from '@/lib/api/endpoints/messaging';
+import { apiErrorMessage } from '@/lib/api/client';
 
 interface WhatsAppIntegrationCardProps {
   organizationId: string;
@@ -43,7 +44,7 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
     setError(null);
     const res = await messagingApi.getWhatsAppIntegration(organizationId);
     if (res.error) {
-      setError(res.error);
+      setError(apiErrorMessage(res.error));
       setIntegration(null);
     } else if (res.data) {
       setIntegration(res.data);
@@ -102,7 +103,7 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
     setBusy(true);
     setError(null);
     const res = await messagingApi.acknowledgeWhatsAppDisclosure(organizationId);
-    if (res.error) setError(res.error);
+    if (res.error) setError(apiErrorMessage(res.error));
     else if (res.data) setIntegration(res.data);
     setBusy(false);
   };
@@ -117,7 +118,7 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
       phone: linkMethod === 'pairing' ? phone.trim() : undefined,
     });
     if (res.error) {
-      setError(res.error);
+      setError(apiErrorMessage(res.error));
     } else if (res.data) {
       setLinkStatus(res.data);
       pollLink();
@@ -135,7 +136,7 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
       group_name: candidate?.name,
       community_jid: candidate?.linkedParent ?? undefined,
     });
-    if (res.error) setError(res.error);
+    if (res.error) setError(apiErrorMessage(res.error));
     else if (res.data) {
       setIntegration(res.data);
       setCandidates([]);
@@ -147,7 +148,7 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
     setBusy(true);
     setError(null);
     const res = await messagingApi.updateWhatsAppIntegration(organizationId, { enabled });
-    if (res.error) setError(res.error);
+    if (res.error) setError(apiErrorMessage(res.error));
     else if (res.data) setIntegration(res.data);
     setBusy(false);
   };
@@ -157,7 +158,7 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
     setTestMessage(null);
     setError(null);
     const res = await messagingApi.testWhatsAppIntegration(organizationId);
-    if (res.error) setError(res.error);
+    if (res.error) setError(apiErrorMessage(res.error));
     else if (res.data) {
       setTestMessage(res.data.ok ? t('testSuccess') : res.data.error ?? t('testFailed'));
       if (res.data.ok) void load();
@@ -173,7 +174,7 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
     setBusy(true);
     setError(null);
     const res = await messagingApi.unlinkWhatsAppIntegration(organizationId);
-    if (res.error) setError(res.error);
+    if (res.error) setError(apiErrorMessage(res.error));
     else if (res.data) {
       setIntegration(res.data);
       setLinkStatus(null);

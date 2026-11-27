@@ -5,8 +5,8 @@ export const routing = defineRouting({
   // A list of all locales that are supported
   locales: ['nl', 'en'],
 
-  // Used when no locale matches
-  defaultLocale: 'nl',
+  // Used when no locale matches (e.g. / → /en)
+  defaultLocale: 'en',
 
   // Locale prefix strategy
   localePrefix: 'always',

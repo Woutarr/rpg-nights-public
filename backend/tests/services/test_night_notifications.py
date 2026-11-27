@@ -46,5 +46,5 @@ def test_render_night_booking_nl_locale():
         user_name="Jan",
     )
     assert "bevestigd" in subject.lower() or "Bevestigd" in subject
-    assert "D&D" in html
+    assert "D&amp;D" in html
     assert "Jan" in html

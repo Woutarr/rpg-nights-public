@@ -15,6 +15,10 @@ describe('pathOrg', () => {
     expect(pathWithOrgSlug('/nights', 'leiden')).toBe('/leiden/nights');
   });
 
+  it('does not prefix admin routes when selecting an org', () => {
+    expect(pathWithOrgSlug('/admin/messaging', 'leiden-rpg-nights')).toBe('/admin/messaging');
+  });
+
   it('strips slug when switching to all orgs', () => {
     expect(pathWithOrgSlug('/leiden/nights', null)).toBe('/nights');
   });

@@ -6,6 +6,9 @@ const RESERVED_FIRST_SEGMENTS = new Set([
   'privacy',
 ]);
 
+/** Platform routes that must never get an org slug prefixed (e.g. /admin/messaging). */
+const NO_ORG_SLUG_PREFIX = new Set(['admin', 'auth', 'my', 'privacy']);
+
 /**
  * First path segment when it is an organisation slug (not a reserved app route).
  */
@@ -43,6 +46,11 @@ export function pathWithOrgSlug(pathname: string, orgSlug: string | null): strin
 
   if (pathname === '/' || pathname === '') {
     return `/${orgSlug}`;
+  }
+
+  const firstSeg = segments[0];
+  if (firstSeg && NO_ORG_SLUG_PREFIX.has(firstSeg)) {
+    return pathname;
   }
 
   return `/${orgSlug}${pathname.startsWith('/') ? pathname : `/${pathname}`}`;

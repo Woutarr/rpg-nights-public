@@ -136,10 +136,9 @@ db-fixtures:
 	docker exec -i -e DATABASE_URL=$(DEV_DATABASE_URL) sl_api python -m scripts.seed_db
 	@echo ""
 	@echo "Done! Test accounts (password: password123):"
-	@echo "  Admin:     admin@structura-ludis.dev"
-	@echo "  Org admin: orgadmin@leidenrpg.nl"
-	@echo "  GM:        gm1@example.com"
-	@echo "  Player:    player1@example.com"
+	@echo "  Admin:        admin@structura-ludis.dev"
+	@echo "  Leiden admin: orgadmin@leidenrpg.nl  (gm1@example.com … gm7, player1@example.com … player21)"
+	@echo "  Hague admin:  orgadmin@haagsespelavond.nl  (gm1@haagsespelavond.nl, player1@haagsespelavond.nl)"
 
 db-reset:
 	@echo "WARNING: This will delete all database data!"

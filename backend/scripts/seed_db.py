@@ -7,14 +7,24 @@ Usage:
 
 Test accounts (password: password123):
     Super Admin:  admin@structura-ludis.dev
-    Org admin:    orgadmin@leidenrpg.nl
-    GM:           gm1@example.com
-    Player:       player1@example.com
+
+    Leiden RPG Nights (leiden-rpg-nights):
+        Org admin: orgadmin@leidenrpg.nl
+        GMs:       gm1@example.com … gm7@example.com
+        Players:   player1@example.com … player21@example.com
+
+    Haagse Spelavond (haagse-spelavond):
+        Org admin: orgadmin@haagsespelavond.nl
+        GMs:       gm1@haagsespelavond.nl … gm6@haagsespelavond.nl
+        Players:   player1@haagsespelavond.nl … player14@haagsespelavond.nl
+
+Upcoming nights include empty tables, partly filled tables, and tables that
+were full until a player cancelled today (last_full_at is set to seed time).
 """
 import asyncio
 import sys
-from datetime import datetime, timedelta, timezone
-from uuid import uuid4
+from datetime import date, datetime, timezone
+from uuid import UUID, uuid4
 
 from sqlalchemy import delete, select
 
@@ -36,13 +46,12 @@ from app.domain.models import (
 from app.domain.shared.entity import (
     GlobalRole,
     GameComplexity,
-    NightSeriesFrequency,
-    NightOccurrenceStatus,
     OrganizationMembershipRole,
 )
-from scripts.seed_club_nights import seed_club_nights
+from scripts.seed_club_nights import seed_game_systems, seed_hague_nights, seed_leiden_nights
 
 PWD = get_password_hash("password123")
+ADULT_BIRTH_DATE = date(1994, 3, 12)
 
 
 async def clear_data(session):
@@ -73,6 +82,28 @@ async def _admin_user(session):
     return result.scalar_one_or_none()
 
 
+def _user(email: str, full_name: str, *, super_admin: bool = False) -> User:
+    return User(
+        id=uuid4(),
+        email=email,
+        hashed_password=PWD,
+        full_name=full_name,
+        global_role=GlobalRole.SUPER_ADMIN if super_admin else GlobalRole.USER,
+        email_verified=True,
+        birth_date=None if super_admin else ADULT_BIRTH_DATE,
+        privacy_accepted_at=datetime.now(timezone.utc),
+    )
+
+
+def _membership(user_id: UUID, organization_id: UUID, role: OrganizationMembershipRole):
+    return OrganizationMembership(
+        id=uuid4(),
+        user_id=user_id,
+        organization_id=organization_id,
+        role=role.value,
+    )
+
+
 async def seed(force: bool = False):
     async with AsyncSessionLocal() as session:
         if await _admin_user(session) and not force:
@@ -82,74 +113,74 @@ async def seed(force: bool = False):
         if force:
             await clear_data(session)
 
-        admin = User(
-            id=uuid4(),
-            email="admin@structura-ludis.dev",
-            hashed_password=PWD,
-            full_name="Super Admin",
-            global_role=GlobalRole.SUPER_ADMIN,
-            email_verified=True,
-            privacy_accepted_at=datetime.now(timezone.utc),
-        )
-        org = Organization(
+        admin = _user("admin@structura-ludis.dev", "Super Admin", super_admin=True)
+        leiden = Organization(
             id=uuid4(),
             name="Leiden RPG Nights",
             slug="leiden-rpg-nights",
             contact_email="info@leidenrpg.nl",
             is_public=True,
         )
-        org_admin = User(
+        hague = Organization(
             id=uuid4(),
-            email="orgadmin@leidenrpg.nl",
-            hashed_password=PWD,
-            full_name="Leiden Org Admin",
-            global_role=GlobalRole.USER,
-            email_verified=True,
-            privacy_accepted_at=datetime.now(timezone.utc),
-        )
-        gm = User(
-            id=uuid4(),
-            email="gm1@example.com",
-            hashed_password=PWD,
-            full_name="Game Master",
-            global_role=GlobalRole.USER,
-            email_verified=True,
-            privacy_accepted_at=datetime.now(timezone.utc),
-        )
-        player = User(
-            id=uuid4(),
-            email="player1@example.com",
-            hashed_password=PWD,
-            full_name="Player One",
-            global_role=GlobalRole.USER,
-            email_verified=True,
-            birth_date=datetime(1995, 1, 1).date(),
-            privacy_accepted_at=datetime.now(timezone.utc),
+            name="Haagse Spelavond",
+            slug="haagse-spelavond",
+            contact_email="info@haagsespelavond.nl",
+            is_public=True,
         )
 
-        session.add_all([admin, org, org_admin, gm, player])
+        leiden_admin = _user("orgadmin@leidenrpg.nl", "Leiden Org Admin")
+        leiden_gms = [
+            _user(f"gm{i}@example.com", f"Leiden GM {i}") for i in range(1, 8)
+        ]
+        leiden_players = [
+            _user(f"player{i}@example.com", f"Leiden Player {i}") for i in range(1, 22)
+        ]
+
+        hague_admin = _user("orgadmin@haagsespelavond.nl", "Haagse Org Admin")
+        hague_gms = [
+            _user(f"gm{i}@haagsespelavond.nl", f"Haagse GM {i}") for i in range(1, 7)
+        ]
+        hague_players = [
+            _user(f"player{i}@haagsespelavond.nl", f"Haagse Player {i}")
+            for i in range(1, 15)
+        ]
+
+        session.add_all(
+            [
+                admin,
+                leiden,
+                hague,
+                leiden_admin,
+                hague_admin,
+                *leiden_gms,
+                *leiden_players,
+                *hague_gms,
+                *hague_players,
+            ]
+        )
         await session.flush()
 
         session.add_all(
             [
-                OrganizationMembership(
-                    id=uuid4(),
-                    user_id=org_admin.id,
-                    organization_id=org.id,
-                    role=OrganizationMembershipRole.ADMIN.value,
-                ),
-                OrganizationMembership(
-                    id=uuid4(),
-                    user_id=gm.id,
-                    organization_id=org.id,
-                    role=OrganizationMembershipRole.GM.value,
-                ),
-                OrganizationMembership(
-                    id=uuid4(),
-                    user_id=player.id,
-                    organization_id=org.id,
-                    role=OrganizationMembershipRole.MEMBER.value,
-                ),
+                _membership(leiden_admin.id, leiden.id, OrganizationMembershipRole.ADMIN),
+                _membership(hague_admin.id, hague.id, OrganizationMembershipRole.ADMIN),
+                *[
+                    _membership(gm.id, leiden.id, OrganizationMembershipRole.GM)
+                    for gm in leiden_gms
+                ],
+                *[
+                    _membership(player.id, leiden.id, OrganizationMembershipRole.MEMBER)
+                    for player in leiden_players
+                ],
+                *[
+                    _membership(gm.id, hague.id, OrganizationMembershipRole.GM)
+                    for gm in hague_gms
+                ],
+                *[
+                    _membership(player.id, hague.id, OrganizationMembershipRole.MEMBER)
+                    for player in hague_players
+                ],
             ]
         )
 
@@ -172,10 +203,28 @@ async def seed(force: bool = False):
             )
         )
 
-        await seed_club_nights(session, org.id)
+        systems = await seed_game_systems(session)
+        await seed_leiden_nights(
+            session,
+            leiden.id,
+            gm_ids=[gm.id for gm in leiden_gms],
+            player_ids=[player.id for player in leiden_players],
+            systems=systems,
+        )
+        await seed_hague_nights(
+            session,
+            hague.id,
+            gm_ids=[gm.id for gm in hague_gms],
+            player_ids=[player.id for player in hague_players],
+            systems=systems,
+        )
         await session.commit()
 
         print("Database seeded (club nights). Password for all accounts: password123")
+        print("Leiden RPG Nights: orgadmin@leidenrpg.nl")
+        print("Haagse Spelavond:  orgadmin@haagsespelavond.nl")
+        print(f"Game systems: {len(systems)}")
+        print("Tables: empty, partly filled, and full-until-a-cancellation-today.")
 
 
 if __name__ == "__main__":

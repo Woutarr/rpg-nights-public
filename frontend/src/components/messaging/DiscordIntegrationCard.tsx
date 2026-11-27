@@ -7,6 +7,7 @@ import {
   DiscordIntegration,
   messagingApi,
 } from '@/lib/api/endpoints/messaging';
+import { apiErrorMessage } from '@/lib/api/client';
 
 const WEBHOOK_RE =
   /^https:\/\/(?:discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
@@ -33,7 +34,7 @@ export function DiscordIntegrationCard({ organizationId }: DiscordIntegrationCar
     setError(null);
     const res = await messagingApi.getDiscordIntegration(organizationId);
     if (res.error) {
-      setError(res.error);
+      setError(apiErrorMessage(res.error));
       setIntegration(null);
     } else if (res.data) {
       setIntegration(res.data);
@@ -63,7 +64,7 @@ export function DiscordIntegrationCard({ organizationId }: DiscordIntegrationCar
     }
     const res = await messagingApi.updateDiscordIntegration(organizationId, payload);
     if (res.error) {
-      setError(res.error);
+      setError(apiErrorMessage(res.error));
     } else if (res.data) {
       setIntegration(res.data);
       setEnabled(res.data.enabled);
@@ -78,7 +79,7 @@ export function DiscordIntegrationCard({ organizationId }: DiscordIntegrationCar
     setError(null);
     const res = await messagingApi.deleteDiscordWebhook(organizationId);
     if (res.error) {
-      setError(res.error);
+      setError(apiErrorMessage(res.error));
     } else if (res.data) {
       setIntegration(res.data);
       setEnabled(false);
@@ -93,7 +94,7 @@ export function DiscordIntegrationCard({ organizationId }: DiscordIntegrationCar
     setError(null);
     const res = await messagingApi.testDiscordIntegration(organizationId);
     if (res.error) {
-      setError(res.error);
+      setError(apiErrorMessage(res.error));
     } else if (res.data) {
       setTestMessage(res.data.ok ? t('testSuccess') : res.data.error ?? t('testFailed'));
       if (res.data.ok) {
