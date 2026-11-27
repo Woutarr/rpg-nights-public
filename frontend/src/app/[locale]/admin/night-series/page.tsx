@@ -5,6 +5,8 @@ import { useTranslations } from 'next-intl';
 import { Button, Input, Card, Select, Modal, Checkbox } from '@/components/ui';
 import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { nightsApi, NightSeries, NightSeriesFrequency, OrganizationSummary } from '@/lib/api';
 import { organizationsApi, Organization } from '@/lib/api/endpoints/organizations';
 import { useToast } from '@/contexts/ToastContext';
@@ -32,6 +34,7 @@ function defaultOccursOn(): string {
 
 export default function AdminNightSeriesPage() {
   const t = useTranslations('Nights');
+  const tNav = useTranslations('SuperAdmin');
   const tCommon = useTranslations('Common');
   const tAdmin = useTranslations('SuperAdmin.organizations');
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
@@ -117,6 +120,15 @@ export default function AdminNightSeriesPage() {
 
   return (
     <div className="space-y-4">
+      <AdminPageHeader
+        title={tNav('nightSeries')}
+        actions={
+          <Button onClick={() => setShowCreateModal(true)} disabled={!organizationId}>
+            {t('createSeries')}
+          </Button>
+        }
+      />
+
       {myOrg && (
         <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -139,23 +151,7 @@ export default function AdminNightSeriesPage() {
         </Card>
       )}
 
-      {showOrgPicker && (
-        <Card className="p-4">
-          <Select
-            label={t('organization')}
-            value={organizationId}
-            onChange={(e) => setOrganizationId(e.target.value)}
-            options={orgOptions}
-            placeholder="—"
-          />
-        </Card>
-      )}
-
-      <div className="flex justify-end">
-        <Button onClick={() => setShowCreateModal(true)} disabled={!organizationId}>
-          {t('createSeries')}
-        </Button>
-      </div>
+      {showOrgPicker && !organizationId ? <OrgScopeEmptyState /> : null}
 
       <ul className="space-y-2">
         {visibleSeries.map((s) => (

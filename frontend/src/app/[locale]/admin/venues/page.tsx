@@ -4,6 +4,8 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Input, Card, Select, Modal } from '@/components/ui';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { useToast } from '@/contexts/ToastContext';
 import { nightsApi, OrganizationSummary, Venue, Room, RoomTable } from '@/lib/api';
 
@@ -131,23 +133,9 @@ export default function AdminVenuesPage() {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{t('venuePath')}</h2>
+      <AdminPageHeader title={t('venuePath')} />
 
-      {showOrgPicker && (
-        <Card className="p-4 space-y-3">
-          <Select
-            label={t('organization')}
-            value={organizationId}
-            onChange={(e) => {
-              setOrganizationId(e.target.value);
-              setVenueId('');
-              setRoomId('');
-            }}
-            options={orgOptions}
-            placeholder="—"
-          />
-        </Card>
-      )}
+      {showOrgPicker && !organizationId ? <OrgScopeEmptyState /> : null}
 
       {organizationId && (
         <Card className="p-4 space-y-3">

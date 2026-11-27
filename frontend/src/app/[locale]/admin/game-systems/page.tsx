@@ -1,10 +1,13 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useTranslations } from 'next-intl';
 import { Button, Card, Select } from '@/components/ui';
 import { nightsApi, GameSystem } from '@/lib/api';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 
 export default function AdminGameSystemsPage() {
+  const t = useTranslations('SuperAdmin');
   const [systems, setSystems] = useState<GameSystem[]>([]);
   const [sourceId, setSourceId] = useState('');
   const [targetId, setTargetId] = useState('');
@@ -28,6 +31,7 @@ export default function AdminGameSystemsPage() {
 
   return (
     <div className="space-y-4">
+      <AdminPageHeader title={t('gameSystems')} />
       <Card className="p-4 space-y-3">
         <h3 className="font-medium text-slate-900 dark:text-white">Merge systems</h3>
         <Select

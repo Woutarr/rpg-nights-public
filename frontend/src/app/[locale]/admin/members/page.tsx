@@ -4,30 +4,23 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Card, Input, Select } from '@/components/ui';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import {
   organizationsApi,
-  Organization,
   OrganizationMember,
   OrganizationMemberRole,
 } from '@/lib/api/endpoints/organizations';
 
 export default function AdminMembersPage() {
   const t = useTranslations('SuperAdmin.members');
-  const tn = useTranslations('Nights');
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
-  const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<OrganizationMemberRole>('GM');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
-
-  useEffect(() => {
-    organizationsApi.listAdmin().then((r) => {
-      if (r.data) setOrganizations(r.data);
-    });
-  }, []);
 
   useEffect(() => {
     if (lockedOrgId) setOrganizationId(lockedOrgId);
@@ -44,7 +37,6 @@ export default function AdminMembersPage() {
     refreshMembers();
   }, [organizationId]);
 
-  const orgOptions = organizations.map((o) => ({ value: o.id, label: o.name }));
   const roleOptions: { value: OrganizationMemberRole; label: string }[] = [
     { value: 'GM', label: t('roleGm') },
     { value: 'MEMBER', label: t('roleMember') },
@@ -82,19 +74,9 @@ export default function AdminMembersPage() {
 
   return (
     <div className="space-y-6">
-      <h2 className="text-lg font-semibold text-slate-900 dark:text-white">{t('title')}</h2>
+      <AdminPageHeader title={t('title')} />
 
-      {showOrgPicker && (
-        <Card className="p-4 space-y-3">
-          <Select
-            label={tn('organization')}
-            value={organizationId}
-            onChange={(e) => setOrganizationId(e.target.value)}
-            options={orgOptions}
-            placeholder="—"
-          />
-        </Card>
-      )}
+      {showOrgPicker && !organizationId ? <OrgScopeEmptyState /> : null}
 
       {organizationId && (
         <>

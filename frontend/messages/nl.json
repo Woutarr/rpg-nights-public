@@ -313,6 +313,21 @@
     },
     "gameSystems": "Spelsystemen",
     "messagingNav": "Berichten",
+    "messagingChannelsNav": "Kanalen",
+    "messagingMessagesNav": "Berichten",
+    "messagingOverviewNav": "Berichtenoverzicht",
+    "navGroupOrg": "Organisatie",
+    "navGroupMessaging": "Berichten",
+    "navGroupPlatform": "Platform",
+    "activeOrgLabel": "Bereik",
+    "singleOrgHint": "Eén organisatie",
+    "menu": "Menu",
+    "closeMenu": "Sluiten",
+    "orgScope": {
+      "selectOrgDescription": "Kies een organisatie om deze instellingen te beheren.",
+      "selectOrgPlaceholder": "Selecteer organisatie…",
+      "selectOrgLabel": "Organisatie"
+    },
     "organizationsNav": "Organisaties",
     "organizations": {
       "title": "Organisaties",
@@ -329,8 +344,14 @@
       "timezone": "Tijdzone voor spelavonden"
     },
     "stats": {
-      "totalUsers": "Total Users",
-      "superAdmins": "Superbeheerders"
+      "totalUsers": "Totaal gebruikers",
+      "superAdmins": "Superbeheerders",
+      "members": "Leden",
+      "upcomingNights": "Komende avonden",
+      "openSeats": "Vrije plaatsen",
+      "publishedTables": "Gepubliceerde tafels",
+      "platformSection": "Platform",
+      "orgSection": "Jouw organisatie"
     },
     "userManagement": {
       "title": "User Management",
@@ -439,7 +460,8 @@
     "saving": "Opslaan…",
     "saved": "Instellingen opgeslagen",
     "selectOrgHint": "Selecteer een organisatie in de header om berichten te beheren.",
-    "pageDescription": "Bekijk de digest van vandaag en kopieer WhatsApp-klare tekst voor handmatig plaatsen.",
+    "channelsPageDescription": "Koppel Discord en WhatsApp voor geautomatiseerde berichten.",
+    "pageDescription": "Stel geplande berichten in en bekijk een voorbeeld van wat er verstuurd wordt.",
     "discord": {
       "title": "Discord",
       "description": "Plaats de dagelijkse open-plekken-digest in je Discord-kanaal via een webhook.",

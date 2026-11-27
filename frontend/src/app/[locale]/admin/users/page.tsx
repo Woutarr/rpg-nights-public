@@ -236,12 +236,7 @@ export default function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
-      <h2
-        className="text-xl font-semibold"
-        style={{ color: 'var(--color-text-primary)' }}
-      >
-        {t('title')}
-      </h2>
+      <AdminPageHeader title={t('title')} />
 
       <div className="flex flex-col sm:flex-row gap-4">
         <div className="flex-1">

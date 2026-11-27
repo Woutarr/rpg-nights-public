@@ -12,6 +12,7 @@ import {
 import { organizationsApi } from '@/lib/api/endpoints/organizations';
 import { Card, Input, Select, Button, Badge, Checkbox } from '@/components/ui';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { formatDate, formatTime } from '@/lib/utils';
 
 const STATUS_OPTIONS = [
@@ -126,9 +127,7 @@ export default function AdminSessionsPage() {
 
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold" style={{ color: 'var(--color-text-primary)' }}>
-        {t('title')}
-      </h2>
+      <AdminPageHeader title={t('title')} />
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Input

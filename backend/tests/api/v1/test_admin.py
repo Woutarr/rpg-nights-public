@@ -56,6 +56,19 @@ class TestPlatformStats:
         assert "total" in data["users"]
 
 
+class TestOrganizationStats:
+    async def test_org_stats_as_super_admin(
+        self, admin_client: AsyncClient, test_organization: dict
+    ):
+        org_id = test_organization["id"]
+        response = await admin_client.get(f"/api/v1/admin/organizations/{org_id}/stats")
+        assert response.status_code == 200
+        data = response.json()
+        assert "member_count" in data
+        assert "upcoming_nights" in data
+        assert "open_seats" in data
+
+
 class TestGetUser:
     """Tests for GET /api/v1/admin/users/{id}"""
 

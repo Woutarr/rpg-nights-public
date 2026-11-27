@@ -10,6 +10,7 @@ import { Button, Card, Input, Badge, Modal, Select } from '@/components/ui';
 import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { useToast } from '@/contexts/ToastContext';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 
 export default function AdminOrganizationsPage() {
   const t = useTranslations('SuperAdmin.organizations');
@@ -82,10 +83,10 @@ export default function AdminOrganizationsPage() {
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold text-slate-900 dark:text-white">{t('title')}</h2>
-        <Button onClick={() => setShowCreateModal(true)}>{t('create')}</Button>
-      </div>
+      <AdminPageHeader
+        title={t('title')}
+        actions={<Button onClick={() => setShowCreateModal(true)}>{t('create')}</Button>}
+      />
 
       <Card className="p-4">
         {loading ? (
