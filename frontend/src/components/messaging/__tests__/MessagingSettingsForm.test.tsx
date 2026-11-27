@@ -8,8 +8,8 @@ jest.mock('next-intl', () => ({
 
 jest.mock('@/lib/api/endpoints/messaging', () => ({
   messagingApi: {
-    getSettings: jest.fn(),
-    updateSettings: jest.fn(),
+    getMessage: jest.fn(),
+    updateMessage: jest.fn(),
   },
 }));
 
@@ -19,12 +19,15 @@ describe('MessagingSettingsForm', () => {
   });
 
   it('renders language checkboxes after load', async () => {
-    (messagingApi.getSettings as jest.Mock).mockResolvedValue({
+    (messagingApi.getMessage as jest.Mock).mockResolvedValue({
       data: {
-        message_lang_en: true,
-        message_lang_nl: false,
+        message_type: 'OPEN_SEAT_DIGEST',
+        label_key: 'openSeatDigest',
+        description_key: 'openSeatDigestDescription',
+        enabled: true,
         local_send_time: '15:00:00',
-        schedule_enabled: true,
+        channels: ['DISCORD'],
+        languages: ['en'],
         timezone: 'Europe/Amsterdam',
       },
     });

@@ -52,6 +52,8 @@ class MessagingRepository:
             message_type=message_type.value,
             local_send_time=time(15, 0),
             enabled=True,
+            channels=[MessageChannel.DISCORD.value, MessageChannel.WHATSAPP.value],
+            languages=["en"],
         )
         self.db.add(schedule)
         await self.db.flush()
@@ -93,6 +95,12 @@ class MessagingRepository:
                 OrgChannelIntegration.enabled.is_(True),
                 OrgChannelIntegration.secret_encrypted.isnot(None),
             )
+        )
+        return list(result.scalars().all())
+
+    async def list_all_enabled_schedules(self) -> List[OrgMessageSchedule]:
+        result = await self.db.execute(
+            select(OrgMessageSchedule).where(OrgMessageSchedule.enabled.is_(True))
         )
         return list(result.scalars().all())
 

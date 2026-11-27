@@ -7,8 +7,6 @@ erDiagram
         string contact_email
         boolean is_public
         string timezone
-        boolean message_lang_en
-        boolean message_lang_nl
         datetime created_at
         datetime updated_at
     }
@@ -19,6 +17,8 @@ erDiagram
         string message_type
         time local_send_time
         boolean enabled
+        jsonb channels
+        jsonb languages
         uuid updated_by_user_id FK "nullable"
         datetime created_at
         datetime updated_at
@@ -90,9 +90,9 @@ erDiagram
         string locale
         date birth_date
         boolean is_active
-        datetime invited_at "nullable"
         datetime privacy_accepted_at
         boolean email_verified
+        datetime invited_at "nullable"
         datetime created_at
         datetime updated_at
     }

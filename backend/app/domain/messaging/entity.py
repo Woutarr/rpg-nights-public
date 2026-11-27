@@ -25,6 +25,8 @@ class OrgMessageSchedule(Base, UUIDMixin, TimestampMixin):
     message_type: Mapped[str] = mapped_column(String(32))
     local_send_time: Mapped[time] = mapped_column(Time, default=time(15, 0))
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    channels: Mapped[list] = mapped_column(JSONB, default=list)
+    languages: Mapped[list] = mapped_column(JSONB, default=list)
     updated_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
