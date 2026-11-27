@@ -68,6 +68,10 @@ class User(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
 
+    invited_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
     last_login: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

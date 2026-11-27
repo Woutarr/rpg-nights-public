@@ -123,6 +123,12 @@ export interface ResetPasswordResponse {
 /**
  * Admin types (SuperAdmin portal).
  */
+export interface AdminUserOrganizationSummary {
+  organization_id: string;
+  organization_name: string;
+  role: 'ADMIN' | 'GM' | 'MEMBER';
+}
+
 export interface AdminUser {
   id: string;
   email: string;
@@ -132,6 +138,8 @@ export interface AdminUser {
   organization_id?: string | null;
   is_active: boolean;
   email_verified: boolean;
+  invited_at?: string | null;
+  organizations?: AdminUserOrganizationSummary[];
   created_at: string;
   last_login: string | null;
 }

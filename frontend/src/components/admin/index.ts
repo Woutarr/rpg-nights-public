@@ -2,3 +2,4 @@ export { UserOrganizationMembershipEditor } from './UserOrganizationMembershipEd
 export { AdminPageHeader } from './AdminPageHeader';
 export { AdminSidebar } from './AdminSidebar';
 export { OrgScopeEmptyState } from './OrgScopeEmptyState';
+export { AddUserModal } from './AddUserModal';

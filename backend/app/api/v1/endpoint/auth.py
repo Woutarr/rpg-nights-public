@@ -230,6 +230,7 @@ async def resend_verification(
 
 # Token expiration: 1 hour
 PASSWORD_RESET_TOKEN_EXPIRATION_HOURS = 1
+INVITE_TOKEN_EXPIRATION_DAYS = 7
 
 
 class ForgotPasswordRequest(BaseModel):
@@ -343,11 +344,14 @@ async def reset_password(
             detail="Invalid or expired reset token",
         )
 
-    # Check token expiration
+    # Check token expiration (invites last longer until first login)
     if user.password_reset_sent_at:
-        expiration = user.password_reset_sent_at + timedelta(
-            hours=PASSWORD_RESET_TOKEN_EXPIRATION_HOURS
-        )
+        if user.invited_at and user.last_login is None:
+            expiration = user.password_reset_sent_at + timedelta(days=INVITE_TOKEN_EXPIRATION_DAYS)
+        else:
+            expiration = user.password_reset_sent_at + timedelta(
+                hours=PASSWORD_RESET_TOKEN_EXPIRATION_HOURS
+            )
         if datetime.now(timezone.utc) > expiration:
             # Clear expired token
             user.password_reset_token = None
@@ -362,6 +366,9 @@ async def reset_password(
     user.hashed_password = get_password_hash(data.new_password)
     user.password_reset_token = None
     user.password_reset_sent_at = None
+    if user.invited_at:
+        user.email_verified = True
+        user.invited_at = None
 
     # Send notification email about password change
     if settings.EMAIL_ENABLED:
