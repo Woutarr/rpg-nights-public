@@ -26,6 +26,7 @@ export interface SelectableOrg {
   id: string;
   name: string;
   slug: string;
+  icon_url?: string | null;
 }
 
 export interface ActiveOrgContextType {
@@ -53,11 +54,12 @@ function membershipToSelectable(m: {
     id: m.organization_id,
     name: m.organization_name,
     slug: m.organization_slug,
+    icon_url: m.icon_url ?? null,
   };
 }
 
-function orgToSelectable(o: Pick<Organization, 'id' | 'name' | 'slug'>): SelectableOrg {
-  return { id: o.id, name: o.name, slug: o.slug };
+function orgToSelectable(o: Pick<Organization, 'id' | 'name' | 'slug' | 'icon_url'>): SelectableOrg {
+  return { id: o.id, name: o.name, slug: o.slug, icon_url: o.icon_url ?? null };
 }
 
 export function ActiveOrgProvider({ children }: { children: ReactNode }) {

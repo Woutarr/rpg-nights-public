@@ -108,22 +108,47 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
     setBusy(false);
   };
 
+  const startLink = useCallback(
+    async (method: 'qr' | 'pairing', pairingPhone?: string) => {
+      if (method === 'pairing' && !pairingPhone?.trim()) {
+        setError(t('phoneRequired'));
+        return;
+      }
+      setBusy(true);
+      setError(null);
+      setLinkStatus(null);
+      const res = await messagingApi.startWhatsAppLink(organizationId, {
+        method,
+        phone: method === 'pairing' ? pairingPhone!.trim() : undefined,
+      });
+      if (res.error) {
+        setError(apiErrorMessage(res.error));
+      } else if (res.data) {
+        setLinkStatus(res.data);
+        if (res.data.error) {
+          setError(res.data.error);
+        }
+        if (res.data.state === 'linking' || res.data.qr || res.data.pairing_code) {
+          pollLink();
+        }
+      }
+      setBusy(false);
+    },
+    [organizationId, pollLink, t]
+  );
+
+  const onQrTab = () => {
+    setLinkMethod('qr');
+    void startLink('qr');
+  };
+
   const onStartLink = async (event: FormEvent) => {
     event.preventDefault();
-    setBusy(true);
-    setError(null);
-    setLinkStatus(null);
-    const res = await messagingApi.startWhatsAppLink(organizationId, {
-      method: linkMethod,
-      phone: linkMethod === 'pairing' ? phone.trim() : undefined,
-    });
-    if (res.error) {
-      setError(apiErrorMessage(res.error));
-    } else if (res.data) {
-      setLinkStatus(res.data);
-      pollLink();
+    if (linkMethod === 'qr') {
+      void startLink('qr');
+    } else {
+      void startLink('pairing', phone);
     }
-    setBusy(false);
   };
 
   const onSelectGroup = async () => {
@@ -202,6 +227,9 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
       </div>
       <p className="text-sm text-slate-600 dark:text-slate-300">{t('description')}</p>
       {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {linkStatus?.error && !error ? (
+        <p className="text-sm text-red-600">{linkStatus.error}</p>
+      ) : null}
 
       {!disclosureDone ? (
         <div className="space-y-3 border rounded-md p-3">
@@ -225,17 +253,35 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
       {disclosureDone && !linked && !linkingRestricted ? (
         <form onSubmit={onStartLink} className="space-y-3">
           <div className="flex gap-2">
-            <Button type="button" variant={linkMethod === 'qr' ? 'primary' : 'secondary'} onClick={() => setLinkMethod('qr')}>
+            <Button
+              type="button"
+              variant={linkMethod === 'qr' ? 'primary' : 'secondary'}
+              disabled={busy}
+              isLoading={busy && linkMethod === 'qr'}
+              onClick={onQrTab}
+            >
               {t('tabQr')}
             </Button>
-            <Button type="button" variant={linkMethod === 'pairing' ? 'primary' : 'secondary'} onClick={() => setLinkMethod('pairing')}>
+            <Button
+              type="button"
+              variant={linkMethod === 'pairing' ? 'primary' : 'secondary'}
+              disabled={busy}
+              onClick={() => setLinkMethod('pairing')}
+            >
               {t('tabPairing')}
             </Button>
           </div>
           {linkMethod === 'pairing' ? (
             <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t('phonePlaceholder')} />
           ) : null}
-          <Button type="submit" disabled={busy}>{t('startLink')}</Button>
+          {linkMethod === 'pairing' ? (
+            <Button type="submit" disabled={busy} isLoading={busy}>
+              {t('startLink')}
+            </Button>
+          ) : null}
+          {linkStatus?.state === 'linking' && !linkStatus.qr && !linkStatus.pairing_code ? (
+            <p className="text-sm text-slate-600 dark:text-slate-300">{t('linkWaiting')}</p>
+          ) : null}
           {linkStatus?.qr ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={linkStatus.qr} alt={t('qrAlt')} className="max-w-xs border rounded" />

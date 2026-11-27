@@ -4,15 +4,18 @@ Club night API: venues, series, game systems, table proposals, bookings.
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, Query
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user, get_current_user_optional
-from app.api.deps.permissions import assert_same_organization
+from app.api.deps.permissions import assert_same_organization, require_super_admin
 from app.api.v1.endpoint.admin import require_admin
 from app.core.database import get_db
+from app.domain.night.entity import GameSystem
 from app.domain.night.schemas import (
     GameSystemCreate,
+    GameSystemExternalImageUpdate,
     GameSystemMergeRequest,
     GameSystemRead,
     MyNightBookingRead,
@@ -37,6 +40,11 @@ from app.domain.night.schemas import (
 )
 from app.domain.organization.schemas import OrganizationPublicRead
 from app.domain.user.entity import User
+from app.services.game_system_image_service import GameSystemImageService
+from app.services.game_system_serialization import (
+    game_system_to_read,
+    resolve_game_system_image_url,
+)
 from app.services.night.notifications import schedule_night_email_tasks
 from app.services.night_service import NightService
 
@@ -58,9 +66,12 @@ async def _to_night_table_read(
     table,
     *,
     system_name: Optional[str] = None,
+    game_system: Optional[GameSystem] = None,
     occ=None,
     current_user: Optional[User] = None,
 ) -> NightTableRead:
+    if game_system is not None:
+        system_name = game_system.name
     confirmed, waitlist = await service.booking_counts(table.id)
     organization_id = None
     organization_timezone = None
@@ -85,6 +96,7 @@ async def _to_night_table_read(
         room_table_id=table.room_table_id,
         game_system_id=table.game_system_id,
         game_system_name=system_name,
+        game_system_image_url=resolve_game_system_image_url(game_system),
         created_by_user_id=table.created_by_user_id,
         title=table.title,
         description=table.description,
@@ -297,15 +309,14 @@ async def list_occurrence_tables(
     tables = await service.list_tables_for_occurrence(occurrence_id)
     out: list[NightTableRead] = []
     for t in tables:
-        system_name = None
+        system = None
         if t.game_system_id:
             system = await service._get_game_system(t.game_system_id)
-            system_name = system.name
         out.append(
             await _to_night_table_read(
                 service,
                 t,
-                system_name=system_name,
+                game_system=system,
                 occ=occ,
                 current_user=current_user,
             )
@@ -329,7 +340,7 @@ async def get_night_table(
     return await _to_night_table_read(
         service,
         table,
-        system_name=system.name if system else None,
+        game_system=system,
         occ=occ,
         current_user=current_user,
     )
@@ -365,7 +376,8 @@ async def search_game_systems(
     limit: int = Query(20, ge=1, le=50),
     service: NightService = Depends(get_night_service),
 ):
-    return await service.search_game_systems(q, limit)
+    rows = await service.search_game_systems(q, limit)
+    return [game_system_to_read(row) for row in rows]
 
 
 @router.post("/game-systems", response_model=GameSystemRead, status_code=201)
@@ -374,24 +386,90 @@ async def create_game_system(
     current_user: User = Depends(get_current_active_user),
     service: NightService = Depends(get_night_service),
 ):
-    return await service.get_or_create_game_system(data)
+    system = await service.get_or_create_game_system(data)
+    return game_system_to_read(system)
 
 
 @router.get("/game-systems/all", response_model=List[GameSystemRead])
 async def list_all_game_systems(
-    _: User = Depends(require_admin),
+    _: User = Depends(require_super_admin),
     service: NightService = Depends(get_night_service),
 ):
-    return await service.list_game_systems_admin()
+    rows = await service.list_game_systems_admin()
+    return [game_system_to_read(row) for row in rows]
 
 
 @router.post("/game-systems/merge", response_model=GameSystemRead)
 async def merge_game_systems(
     data: GameSystemMergeRequest,
-    _: User = Depends(require_admin),
+    _: User = Depends(require_super_admin),
     service: NightService = Depends(get_night_service),
 ):
-    return await service.merge_game_systems(data)
+    system = await service.merge_game_systems(data)
+    return game_system_to_read(system)
+
+
+@router.post("/game-systems/{game_system_id}/image", response_model=GameSystemRead)
+async def upload_game_system_image(
+    game_system_id: UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(GameSystem).where(GameSystem.id == game_system_id))
+    game_system = result.scalar_one_or_none()
+    if not game_system:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game system not found")
+    body = await file.read()
+    svc = GameSystemImageService(db)
+    game_system = await svc.set_image(
+        game_system,
+        current_user.id,
+        body,
+        file.filename or "cover",
+        file.content_type,
+    )
+    await db.commit()
+    await db.refresh(game_system)
+    return game_system_to_read(game_system)
+
+
+@router.delete("/game-systems/{game_system_id}/image", response_model=GameSystemRead)
+async def delete_game_system_image(
+    game_system_id: UUID,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(GameSystem).where(GameSystem.id == game_system_id))
+    game_system = result.scalar_one_or_none()
+    if not game_system:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game system not found")
+    svc = GameSystemImageService(db)
+    game_system = await svc.delete_image(game_system)
+    await db.commit()
+    await db.refresh(game_system)
+    return game_system_to_read(game_system)
+
+
+@router.patch(
+    "/game-systems/{game_system_id}/image-url",
+    response_model=GameSystemRead,
+)
+async def set_game_system_image_url(
+    game_system_id: UUID,
+    data: GameSystemExternalImageUpdate,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(GameSystem).where(GameSystem.id == game_system_id))
+    game_system = result.scalar_one_or_none()
+    if not game_system:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Game system not found")
+    svc = GameSystemImageService(db)
+    game_system = await svc.set_external_url(game_system, data.image_url)
+    await db.commit()
+    await db.refresh(game_system)
+    return game_system_to_read(game_system)
 
 
 # --- GM proposals ------------------------------------------------------------------
@@ -408,10 +486,9 @@ async def create_night_table(
     service: NightService = Depends(get_night_service),
 ):
     table = await service.create_table(data, current_user)
-    system_name = None
+    system = None
     if table.game_system_id:
         system = await service._get_game_system(table.game_system_id)
-        system_name = system.name
     occ = (
         await service._get_occurrence(table.occurrence_id)
         if table.occurrence_id
@@ -420,7 +497,7 @@ async def create_night_table(
     return await _to_night_table_read(
         service,
         table,
-        system_name=system_name,
+        game_system=system,
         occ=occ,
         current_user=current_user,
     )
@@ -438,10 +515,9 @@ async def update_night_table(
     service: NightService = Depends(get_night_service),
 ):
     table = await service.update_table(night_table_id, current_user, data)
-    system_name = None
+    system = None
     if table.game_system_id:
         system = await service._get_game_system(table.game_system_id)
-        system_name = system.name
     occ = (
         await service._get_occurrence(table.occurrence_id)
         if table.occurrence_id
@@ -450,7 +526,7 @@ async def update_night_table(
     return await _to_night_table_read(
         service,
         table,
-        system_name=system_name,
+        game_system=system,
         occ=occ,
         current_user=current_user,
     )
@@ -467,15 +543,14 @@ async def publish_night_table(
     service: NightService = Depends(get_night_service),
 ):
     table = await service.publish_table(night_table_id, current_user)
-    system_name = None
+    system = None
     if table.game_system_id:
         system = await service._get_game_system(table.game_system_id)
-        system_name = system.name
     occ = await service._get_occurrence(table.occurrence_id)
     return await _to_night_table_read(
         service,
         table,
-        system_name=system_name,
+        game_system=system,
         occ=occ,
         current_user=current_user,
     )
@@ -494,10 +569,9 @@ async def cancel_night_table(
 ):
     table = await service.cancel_table(night_table_id, current_user)
     _dispatch_night_emails(background_tasks, service)
-    system_name = None
+    system = None
     if table.game_system_id:
         system = await service._get_game_system(table.game_system_id)
-        system_name = system.name
     occ = (
         await service._get_occurrence(table.occurrence_id)
         if table.occurrence_id
@@ -506,7 +580,7 @@ async def cancel_night_table(
     return await _to_night_table_read(
         service,
         table,
-        system_name=system_name,
+        game_system=system,
         occ=occ,
         current_user=current_user,
     )
@@ -574,10 +648,9 @@ async def close_night_table(
     service: NightService = Depends(get_night_service),
 ):
     table = await service.close_table(night_table_id, current_user, data)
-    system_name = None
+    system = None
     if table.game_system_id:
         system = await service._get_game_system(table.game_system_id)
-        system_name = system.name
     occ = (
         await service._get_occurrence(table.occurrence_id)
         if table.occurrence_id
@@ -586,7 +659,7 @@ async def close_night_table(
     return await _to_night_table_read(
         service,
         table,
-        system_name=system_name,
+        game_system=system,
         occ=occ,
         current_user=current_user,
     )

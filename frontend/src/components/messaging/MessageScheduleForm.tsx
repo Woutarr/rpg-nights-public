@@ -3,11 +3,13 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
-import { Button, Card, Checkbox, Input } from '@/components/ui';
+import { Button, Card, Checkbox, Input, Select } from '@/components/ui';
 import {
+  DiscordWebhook,
   messagingApi,
   MessageSchedule,
   MessageScheduleUpdate,
+  WhatsAppGroupCandidate,
 } from '@/lib/api/endpoints/messaging';
 import { apiErrorMessage } from '@/lib/api/client';
 
@@ -21,11 +23,15 @@ const CHANNEL_OPTIONS = ['DISCORD', 'WHATSAPP'] as const;
 export function MessageScheduleForm({ organizationId, messageType }: MessageScheduleFormProps) {
   const t = useTranslations('Messaging');
   const [schedule, setSchedule] = useState<MessageSchedule | null>(null);
+  const [webhooks, setWebhooks] = useState<DiscordWebhook[]>([]);
+  const [waGroups, setWaGroups] = useState<WhatsAppGroupCandidate[]>([]);
   const [langEn, setLangEn] = useState(true);
   const [langNl, setLangNl] = useState(false);
   const [sendTime, setSendTime] = useState('15:00');
   const [scheduleEnabled, setScheduleEnabled] = useState(true);
   const [channels, setChannels] = useState<string[]>(['DISCORD', 'WHATSAPP']);
+  const [discordWebhookId, setDiscordWebhookId] = useState('');
+  const [whatsappGroupJid, setWhatsappGroupJid] = useState('');
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -34,11 +40,32 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
   useEffect(() => {
     async function load() {
       setLoading(true);
-      const res = await messagingApi.getMessage(organizationId, messageType);
-      if (res.error) {
-        setError(apiErrorMessage(res.error));
-      } else if (res.data) {
-        applySchedule(res.data);
+      const [msgRes, hooksRes, groupsRes] = await Promise.all([
+        messagingApi.getMessage(organizationId, messageType),
+        messagingApi.listDiscordWebhooks(organizationId),
+        messagingApi.listWhatsAppGroups(organizationId),
+      ]);
+      if (msgRes.error) {
+        setError(apiErrorMessage(msgRes.error));
+      } else if (msgRes.data) {
+        applySchedule(msgRes.data);
+      }
+      if (hooksRes.data) {
+        setWebhooks(hooksRes.data);
+      }
+      if (groupsRes.data) {
+        const list = [...groupsRes.data.candidates];
+        if (groupsRes.data.auto_selected) {
+          list.unshift(groupsRes.data.auto_selected);
+        }
+        const seen = new Set<string>();
+        setWaGroups(
+          list.filter((g) => {
+            if (seen.has(g.jid)) return false;
+            seen.add(g.jid);
+            return true;
+          })
+        );
       }
       setLoading(false);
     }
@@ -52,6 +79,8 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
     setSendTime(data.local_send_time.slice(0, 5));
     setScheduleEnabled(data.enabled);
     setChannels(data.channels.length ? data.channels : ['DISCORD', 'WHATSAPP']);
+    setDiscordWebhookId(data.discord_webhook_id ?? '');
+    setWhatsappGroupJid(data.whatsapp_group_jid ?? '');
   };
 
   const toggleChannel = (channel: string) => {
@@ -73,6 +102,12 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
       local_send_time: `${sendTime}:00`,
       channels,
       languages,
+      discord_webhook_id: channels.includes('DISCORD')
+        ? discordWebhookId || null
+        : null,
+      whatsapp_group_jid: channels.includes('WHATSAPP')
+        ? whatsappGroupJid || null
+        : null,
     };
     const res = await messagingApi.updateMessage(organizationId, messageType, payload);
     if (res.error) {
@@ -87,6 +122,9 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
   if (loading) {
     return <p className="text-sm text-slate-600 dark:text-slate-300">{t('loading')}</p>;
   }
+
+  const webhookOptions = webhooks.map((w) => ({ value: w.id, label: w.label }));
+  const groupOptions = waGroups.map((g) => ({ value: g.jid, label: g.name || g.jid }));
 
   return (
     <Card className="p-4">
@@ -111,6 +149,26 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
             </Link>
           </p>
         </div>
+
+        {channels.includes('DISCORD') ? (
+          <Select
+            label={t('discordWebhookTarget')}
+            value={discordWebhookId}
+            onChange={(e) => setDiscordWebhookId(e.target.value)}
+            options={webhookOptions}
+            placeholder={t('chooseDiscordWebhook')}
+          />
+        ) : null}
+
+        {channels.includes('WHATSAPP') ? (
+          <Select
+            label={t('whatsappGroupTarget')}
+            value={whatsappGroupJid}
+            onChange={(e) => setWhatsappGroupJid(e.target.value)}
+            options={groupOptions}
+            placeholder={t('chooseWhatsappGroup')}
+          />
+        ) : null}
 
         <div className="flex flex-col gap-2">
           <Checkbox checked={langEn} onChange={(e) => setLangEn(e.target.checked)} label={t('languageEn')} />

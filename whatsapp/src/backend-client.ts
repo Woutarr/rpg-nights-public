@@ -1,4 +1,13 @@
+import { BufferJSON } from "@whiskeysockets/baileys";
 import { config } from "./config.js";
+
+function reviveBaileys<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value), BufferJSON.reviver) as T;
+}
+
+function stringifyBaileys(value: unknown): string {
+  return JSON.stringify(value, BufferJSON.replacer);
+}
 
 const headers = () => ({
   "Content-Type": "application/json",
@@ -24,7 +33,7 @@ export async function getCreds(orgId: string): Promise<Record<string, unknown> |
     throw new Error(`getCreds failed: ${res.status}`);
   }
   const body = (await res.json()) as { creds: Record<string, unknown> | null };
-  return body.creds;
+  return body.creds ? reviveBaileys(body.creds) : null;
 }
 
 export async function setCreds(
@@ -34,7 +43,7 @@ export async function setCreds(
   const res = await fetch(`${config.apiUrl}/internal/whatsapp/${orgId}/creds`, {
     method: "PUT",
     headers: headers(),
-    body: JSON.stringify({ creds }),
+    body: stringifyBaileys({ creds }),
   });
   if (!res.ok) {
     throw new Error(`setCreds failed: ${res.status}`);
@@ -56,7 +65,10 @@ export async function listKeys(
   const body = (await res.json()) as {
     keys: Array<{ category: string; key_id: string; value: Record<string, unknown> }>;
   };
-  return body.keys || [];
+  return (body.keys || []).map((row) => ({
+    ...row,
+    value: reviveBaileys(row.value),
+  }));
 }
 
 export async function setKey(
@@ -68,7 +80,7 @@ export async function setKey(
   const res = await fetch(`${config.apiUrl}/internal/whatsapp/${orgId}/keys`, {
     method: "PUT",
     headers: headers(),
-    body: JSON.stringify({ category, key_id: keyId, value }),
+    body: stringifyBaileys({ category, key_id: keyId, value }),
   });
   if (!res.ok) {
     throw new Error(`setKey failed: ${res.status}`);

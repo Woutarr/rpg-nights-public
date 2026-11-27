@@ -37,6 +37,10 @@ class Organization(Base, TimestampMixin):
     timezone: Mapped[str] = mapped_column(
         String(64), default="Europe/Amsterdam", server_default="Europe/Amsterdam"
     )
+    icon_media_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
 
     organization_memberships: Mapped[List["OrganizationMembership"]] = relationship(
         back_populates="organization", cascade="all, delete-orphan"

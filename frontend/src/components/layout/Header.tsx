@@ -10,6 +10,7 @@ import { Button } from '@/components/ui';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
 import { OrgSwitcher } from './OrgSwitcher';
+import { OrgHeaderIcon } from './OrgHeaderIcon';
 
 export function Header() {
   const t = useTranslations('Common');
@@ -25,8 +26,10 @@ export function Header() {
   const loginHref = orgFromPath ? `/${orgFromPath.slug}/auth/login` : '/auth/login';
   const registerHref = orgFromPath ? `/${orgFromPath.slug}/auth/register` : '/auth/register';
 
-  const staticOrgLabel =
-    displayOrgLabel ?? (orgFromPath && !showOrgSwitcher ? orgFromPath.name : null);
+  const brandIconUrl = orgFromPath?.icon_url ?? activeOrg?.icon_url ?? null;
+  const brandName =
+    orgFromPath?.name ?? activeOrg?.name ?? displayOrgLabel ?? 'Structura Ludis';
+  const hasOrgBrand = Boolean(orgFromPath ?? activeOrg);
 
   return (
     <header
@@ -39,20 +42,24 @@ export function Header() {
       <div className="container mx-auto px-4">
         <div className="flex items-center justify-between h-16">
           <div className="flex items-center gap-2 min-w-0">
-            <Link href={homeHref} className="flex items-center space-x-2 shrink-0">
-              <span className="text-xl font-bold text-ludis-primary">
-                Structura Ludis
+            <Link
+              href={homeHref}
+              className="flex items-center gap-2 min-w-0 max-w-[min(100%,16rem)] shrink-0"
+            >
+              {brandIconUrl ? (
+                <OrgHeaderIcon src={brandIconUrl} alt="" />
+              ) : null}
+              <span
+                className={
+                  hasOrgBrand
+                    ? 'text-base sm:text-lg font-semibold truncate text-ludis-primary'
+                    : 'text-xl font-bold text-ludis-primary truncate'
+                }
+              >
+                {brandName}
               </span>
             </Link>
             <OrgSwitcher />
-            {staticOrgLabel && (
-              <span
-                className="text-sm font-medium hidden sm:inline truncate"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                · {staticOrgLabel}
-              </span>
-            )}
           </div>
 
           {/* Desktop Navigation */}

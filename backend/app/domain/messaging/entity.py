@@ -5,7 +5,8 @@ import uuid
 from datetime import date, datetime, time
 from typing import TYPE_CHECKING, Any, Optional
 
-from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Time, Text
+import sqlalchemy as sa
+from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String, Text, Time
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -27,6 +28,12 @@ class OrgMessageSchedule(Base, UUIDMixin, TimestampMixin):
     enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     channels: Mapped[list] = mapped_column(JSONB, default=list)
     languages: Mapped[list] = mapped_column(JSONB, default=list)
+    discord_webhook_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("org_discord_webhooks.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    whatsapp_group_jid: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    whatsapp_group_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
     updated_by_user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"),
         nullable=True,
@@ -34,6 +41,24 @@ class OrgMessageSchedule(Base, UUIDMixin, TimestampMixin):
 
     organization: Mapped["Organization"] = relationship()
     updated_by_user: Mapped[Optional["User"]] = relationship()
+    discord_webhook: Mapped[Optional["OrgDiscordWebhook"]] = relationship(
+        foreign_keys=[discord_webhook_id]
+    )
+
+
+class OrgDiscordWebhook(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "org_discord_webhooks"
+    __table_args__ = (
+        sa.UniqueConstraint("organization_id", "label", name="uq_org_discord_webhook_label"),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE")
+    )
+    label: Mapped[str] = mapped_column(String(64))
+    secret_encrypted: Mapped[str] = mapped_column(Text)
+
+    organization: Mapped["Organization"] = relationship()
 
 
 class OrgMessageRun(Base, UUIDMixin, TimestampMixin):

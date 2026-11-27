@@ -7,6 +7,7 @@ erDiagram
         string contact_email
         boolean is_public
         string timezone
+        uuid icon_media_id "nullable, no FK (avoids media/user/org cycle)"
         datetime created_at
         datetime updated_at
     }
@@ -19,7 +20,19 @@ erDiagram
         boolean enabled
         jsonb channels
         jsonb languages
+        uuid discord_webhook_id FK "nullable"
+        string whatsapp_group_jid "nullable"
+        string whatsapp_group_name "nullable"
         uuid updated_by_user_id FK "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
+    OrgDiscordWebhook {
+        uuid id PK
+        uuid organization_id FK
+        string label
+        text secret_encrypted
         datetime created_at
         datetime updated_at
     }
@@ -147,6 +160,8 @@ erDiagram
         uuid id PK
         string name
         string normalized_name UK
+        uuid image_media_id
+        string image_external_url
         datetime created_at
         datetime updated_at
     }
@@ -237,6 +252,8 @@ erDiagram
     Organization ||--o{ OrganizationMembership : has
     Organization ||--o{ Venue : has
     Organization ||--o{ NightSeries : runs
+    Organization ||--o{ OrgDiscordWebhook : discord_webhooks
+    OrgDiscordWebhook ||--o{ OrgMessageSchedule : routes_to
     Organization ||--o{ OrgMessageSchedule : schedules
     Organization ||--o{ OrgMessageRun : message_runs
     Organization ||--o{ OrgChannelIntegration : channel_integrations

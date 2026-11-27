@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import { notFound } from 'next/navigation';
 import { OrgProvider, type OrgSummary } from '@/contexts/OrgContext';
 
@@ -11,6 +12,22 @@ async function fetchOrganizationBySlug(slug: string): Promise<OrgSummary | null>
     return null;
   }
   return res.json();
+}
+
+export async function generateMetadata({
+  params,
+}: {
+  params: { locale: string; orgSlug: string };
+}): Promise<Metadata> {
+  const org = await fetchOrganizationBySlug(params.orgSlug);
+  if (!org?.icon_url) {
+    return {};
+  }
+  return {
+    icons: {
+      icon: org.icon_url,
+    },
+  };
 }
 
 export default async function OrgSlugLayout({

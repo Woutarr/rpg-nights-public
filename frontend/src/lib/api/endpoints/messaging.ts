@@ -8,6 +8,9 @@ export interface MessageSchedule {
   local_send_time: string;
   channels: string[];
   languages: string[];
+  discord_webhook_id?: string | null;
+  whatsapp_group_jid?: string | null;
+  whatsapp_group_name?: string | null;
   timezone: string;
   updated_by_user_id?: string | null;
   last_run_outcome?: string | null;
@@ -19,6 +22,8 @@ export interface MessageScheduleUpdate {
   local_send_time?: string;
   channels?: string[];
   languages?: string[];
+  discord_webhook_id?: string | null;
+  whatsapp_group_jid?: string | null;
 }
 
 export interface DigestPreview {
@@ -43,10 +48,17 @@ export interface MessageRun {
   created_at: string;
 }
 
+export interface DiscordWebhook {
+  id: string;
+  label: string;
+  masked_url?: string | null;
+}
+
 export interface DiscordIntegration {
   enabled: boolean;
   status: string;
   has_webhook: boolean;
+  webhook_count?: number;
   masked_webhook?: string | null;
   last_success_at?: string | null;
   last_error?: string | null;
@@ -57,8 +69,12 @@ export interface DiscordIntegration {
 }
 
 export interface DiscordIntegrationUpdate {
-  webhook_url?: string;
   enabled?: boolean;
+}
+
+export interface DiscordWebhookCreate {
+  label: string;
+  webhook_url: string;
 }
 
 export interface DiscordTestResult {
@@ -114,15 +130,26 @@ export const messagingApi = {
       data
     ),
 
-  deleteDiscordWebhook: (organizationId: string) =>
-    api.delete<DiscordIntegration>(
-      `/api/v1/organizations/${organizationId}/messaging/integrations/discord/webhook`
+  listDiscordWebhooks: (organizationId: string) =>
+    api.get<DiscordWebhook[]>(
+      `/api/v1/organizations/${organizationId}/messaging/discord/webhooks`
     ),
 
-  testDiscordIntegration: (organizationId: string) =>
+  createDiscordWebhook: (organizationId: string, data: DiscordWebhookCreate) =>
+    api.post<DiscordWebhook>(
+      `/api/v1/organizations/${organizationId}/messaging/discord/webhooks`,
+      data
+    ),
+
+  deleteDiscordWebhook: (organizationId: string, webhookId: string) =>
+    api.delete<void>(
+      `/api/v1/organizations/${organizationId}/messaging/discord/webhooks/${webhookId}`
+    ),
+
+  testDiscordIntegration: (organizationId: string, webhookId?: string) =>
     api.post<DiscordTestResult>(
       `/api/v1/organizations/${organizationId}/messaging/integrations/discord/test`,
-      {}
+      webhookId ? { webhook_id: webhookId } : {}
     ),
 
   listAttention: () =>

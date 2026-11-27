@@ -10,6 +10,7 @@ from app.api.v1.endpoint import (
     admin,
     auth,
     game,
+    media,
     messaging,
     messaging_attention,
     messaging_admin,
@@ -85,6 +86,11 @@ app.include_router(
     organization.router,
     prefix="/api/v1/organizations",
     tags=["Organizations"],
+)
+app.include_router(
+    media.router,
+    prefix="/api/v1/media",
+    tags=["Media"],
 )
 app.include_router(
     messaging.router,

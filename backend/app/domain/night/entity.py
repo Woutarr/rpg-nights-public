@@ -81,6 +81,11 @@ class GameSystem(Base, UUIDMixin, TimestampMixin):
 
     name: Mapped[str] = mapped_column(String(255))
     normalized_name: Mapped[str] = mapped_column(String(255), unique=True, index=True)
+    image_media_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
+    image_external_url: Mapped[Optional[str]] = mapped_column(String(2048), nullable=True)
 
     aliases: Mapped[list["GameSystemAlias"]] = relationship(
         back_populates="game_system", cascade="all, delete-orphan"

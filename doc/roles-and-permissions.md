@@ -51,10 +51,10 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 
 `frontend/src/app/[locale]/admin/layout.tsx` uses a grouped sidebar:
 
-- **Organisation:** night sessions, night series, venues, game systems, members (scoped via org switcher in the sidebar).
+- **Organisation:** night sessions, night series, venues, members, organisation settings (header icon upload; scoped via org switcher in the sidebar).
 - **Messaging → Channels:** Discord and WhatsApp integrations (`/admin/messaging/channels`).
 - **Messaging → Messages:** per-message schedules and previews (`/admin/messaging/messages`).
-- **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email), organisations, messaging overview.
+- **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email), organisations, **game systems catalog** (merge, image URL or upload), messaging overview.
 
 **Messaging:** Org **ADMIN** links channels and configures each message type (languages, send time, target channels). **SUPER_ADMIN** can request WhatsApp setup, revoke sessions, override opt-out, and edit group/send time via `GET/POST /api/v1/admin/messaging/*`; org admins complete QR linking on the phone.
 

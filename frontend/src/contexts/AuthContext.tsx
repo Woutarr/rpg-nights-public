@@ -68,6 +68,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
+  useEffect(() => {
+    const onInvalidSession = () => {
+      setAccessToken(null);
+      setUser(null);
+      setOrgMemberships([]);
+    };
+    window.addEventListener('sl:auth-invalid', onInvalidSession);
+    return () => window.removeEventListener('sl:auth-invalid', onInvalidSession);
+  }, []);
+
   const login = useCallback(
     async (data: LoginRequest) => {
       const response = await authApi.login(data);

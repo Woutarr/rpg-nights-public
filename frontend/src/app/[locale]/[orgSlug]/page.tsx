@@ -50,7 +50,7 @@ export default function OrgLandingPage() {
         <p className="text-slate-600 dark:text-slate-300">{t('landingDescription')}</p>
       </div>
 
-      <motionHeroActions
+      <MotionHeroActions
         isAuthenticated={isAuthenticated}
         isLoading={isLoading}
         joinStatus={joinStatus}
@@ -93,7 +93,7 @@ export default function OrgLandingPage() {
   );
 }
 
-function motionHeroActions({
+function MotionHeroActions({
   isAuthenticated,
   isLoading,
   joinStatus,

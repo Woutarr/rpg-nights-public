@@ -13,7 +13,10 @@ from app.domain.messaging.schemas import (
     DigestPreviewRead,
     DiscordIntegrationRead,
     DiscordIntegrationUpdate,
+    DiscordTestRequest,
     DiscordTestResult,
+    DiscordWebhookCreate,
+    DiscordWebhookRead,
     MessageRunRead,
     MessageScheduleRead,
     MessageScheduleUpdate,
@@ -27,6 +30,7 @@ from app.domain.messaging.schemas import (
 )
 from app.domain.user.entity import User
 from app.services.messaging.discord_integration_service import DiscordIntegrationService
+from app.services.messaging.discord_webhook_service import DiscordWebhookService
 from app.services.messaging.messaging_service import MessagingService
 from app.services.messaging.whatsapp_integration_service import WhatsAppIntegrationService
 
@@ -166,18 +170,49 @@ async def update_discord_integration(
     )
 
 
-@router.delete(
-    "/{organization_id}/messaging/integrations/discord/webhook",
-    response_model=DiscordIntegrationRead,
+@router.get(
+    "/{organization_id}/messaging/discord/webhooks",
+    response_model=List[DiscordWebhookRead],
 )
-async def delete_discord_webhook(
+async def list_discord_webhooks(
     organization_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     await assert_same_organization(current_user, organization_id, db)
-    return await DiscordIntegrationService(db).clear_webhook(
-        organization_id, current_user
+    return await DiscordWebhookService(db).list_webhooks(organization_id)
+
+
+@router.post(
+    "/{organization_id}/messaging/discord/webhooks",
+    response_model=DiscordWebhookRead,
+    status_code=201,
+)
+async def create_discord_webhook(
+    organization_id: UUID,
+    payload: DiscordWebhookCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await DiscordWebhookService(db).add_webhook(
+        organization_id, payload, current_user
+    )
+
+
+@router.delete(
+    "/{organization_id}/messaging/discord/webhooks/{webhook_id}",
+    status_code=204,
+)
+async def delete_discord_webhook_entry(
+    organization_id: UUID,
+    webhook_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    await DiscordWebhookService(db).delete_webhook(
+        organization_id, webhook_id, current_user
     )
 
 
@@ -187,12 +222,16 @@ async def delete_discord_webhook(
 )
 async def test_discord_integration(
     organization_id: UUID,
+    payload: DiscordTestRequest | None = None,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     await assert_same_organization(current_user, organization_id, db)
     messaging = MessagingService(db)
-    return await DiscordIntegrationService(db).send_test(organization_id, messaging)
+    webhook_id = payload.webhook_id if payload else None
+    return await DiscordIntegrationService(db).send_test(
+        organization_id, messaging, webhook_id=webhook_id
+    )
 
 
 @router.get(

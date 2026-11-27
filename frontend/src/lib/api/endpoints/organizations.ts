@@ -8,6 +8,7 @@ export interface Organization {
   contact_email?: string | null;
   is_public: boolean;
   timezone: string;
+  icon_url?: string | null;
   created_at: string;
   updated_at?: string | null;
 }
@@ -28,7 +29,7 @@ export interface OrganizationUpdate {
   timezone?: string;
 }
 
-export interface OrganizationBySlug extends Pick<Organization, 'id' | 'name' | 'slug' | 'timezone'> {
+export interface OrganizationBySlug extends Pick<Organization, 'id' | 'name' | 'slug' | 'timezone' | 'icon_url'> {
   is_public: boolean;
 }
 
@@ -53,6 +54,8 @@ export const organizationsApi = {
     api.get<Pick<Organization, 'id' | 'name' | 'slug'>>('/api/v1/organizations/public'),
 
   listAdmin: () => api.get<Organization[]>('/api/v1/organizations/'),
+
+  get: (id: string) => api.get<Organization>(`/api/v1/organizations/${id}`),
 
   create: (data: OrganizationCreate) =>
     api.post<Organization>('/api/v1/organizations/', data),
@@ -90,6 +93,15 @@ export const organizationsApi = {
 
   removeMember: (organizationId: string, userId: string) =>
     api.delete<void>(`/api/v1/organizations/${organizationId}/members/${userId}`),
+
+  uploadIcon: (organizationId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.upload<Organization>(`/api/v1/organizations/${organizationId}/icon`, form);
+  },
+
+  deleteIcon: (organizationId: string) =>
+    api.delete<Organization>(`/api/v1/organizations/${organizationId}/icon`),
 };
 
 export type OrganizationMemberRole = 'ADMIN' | 'GM' | 'MEMBER';

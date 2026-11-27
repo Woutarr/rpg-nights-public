@@ -8,6 +8,7 @@ from app.domain.messaging.enums import IntegrationStatus, MessageChannel
 from app.infrastructure.whatsapp_client import WhatsAppSidecarClient
 from app.services.messaging.digest_renderer import render_open_seat_digest
 from app.services.messaging.digest_types import OpenSeatDigest
+from app.services.messaging.dispatch_target import DispatchTarget
 
 WHATSAPP_CHAR_LIMIT = 4096
 
@@ -30,21 +31,26 @@ class WhatsAppDispatcher:
             char_limit=WHATSAPP_CHAR_LIMIT,
         )
 
-    def can_send(self, integration: OrgChannelIntegration) -> bool:
+    def can_send(
+        self,
+        integration: OrgChannelIntegration,
+        *,
+        target: DispatchTarget | None = None,
+    ) -> bool:
         if not integration.secret_encrypted:
             return False
         if integration.status != IntegrationStatus.CONNECTED.value:
             return False
-        cfg = integration.config or {}
-        return bool(cfg.get("group_jid"))
+        return bool(target and target.whatsapp_group_jid)
 
     async def send_part(
         self,
         integration: OrgChannelIntegration,
         text: str,
+        *,
+        target: DispatchTarget | None = None,
     ) -> None:
-        cfg = integration.config or {}
-        jid = cfg.get("group_jid")
+        jid = target.whatsapp_group_jid if target else None
         if not jid:
             raise ValueError("WhatsApp group not configured")
         await self._client.send_message(

@@ -4,7 +4,7 @@ Organization API endpoints.
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -29,7 +29,12 @@ from app.domain.organization.schemas import (
 from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.domain.user.entity import User
 from app.services.organization import OrganizationService
+from app.services.organization_icon_service import OrganizationIconService
 from app.services.organization_membership import OrganizationMembershipService
+from app.services.organization_serialization import (
+    organization_to_by_slug_read,
+    organization_to_read,
+)
 
 router = APIRouter()
 
@@ -64,7 +69,7 @@ async def get_organization_by_slug(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Organization not found",
         )
-    return organization
+    return organization_to_by_slug_read(organization)
 
 
 @router.post(
@@ -113,7 +118,7 @@ async def list_organizations(
         query = query.where(Organization.id.in_(org_ids))
     query = query.offset(skip).limit(limit)
     result = await db.execute(query)
-    return result.scalars().all()
+    return [organization_to_read(o) for o in result.scalars().all()]
 
 
 @router.post("/", response_model=OrganizationRead, status_code=status.HTTP_201_CREATED)
@@ -137,7 +142,7 @@ async def create_organization(
     await db.flush()
     await db.refresh(organization)
 
-    return organization
+    return organization_to_read(organization)
 
 
 @router.get("/{organization_id}", response_model=OrganizationRead)
@@ -159,22 +164,22 @@ async def get_organization(
         )
 
     if organization.is_public:
-        return organization
+        return organization_to_read(organization)
 
     if current_user is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
     if current_user.global_role == GlobalRole.SUPER_ADMIN:
-        return organization
+        return organization_to_read(organization)
 
     from app.services.organization_membership import OrganizationMembershipService
 
     mem_svc = OrganizationMembershipService(db)
     if await mem_svc.get_membership(current_user.id, organization_id):
-        return organization
+        return organization_to_read(organization)
 
     if await mem_svc.can_manage_org(current_user, organization_id):
-        return organization
+        return organization_to_read(organization)
 
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Organization not found")
 
@@ -205,7 +210,7 @@ async def update_organization(
     await db.flush()
     await db.refresh(organization)
 
-    return organization
+    return organization_to_read(organization)
 
 
 @router.patch("/{organization_id}/public", response_model=OrganizationRead)
@@ -231,7 +236,7 @@ async def update_organization_public_flag(
     organization.is_public = body.is_public
     await db.flush()
     await db.refresh(organization)
-    return organization
+    return organization_to_read(organization)
 
 
 @router.patch("/{organization_id}/timezone", response_model=OrganizationRead)
@@ -257,7 +262,61 @@ async def update_organization_timezone(
     organization.timezone = body.timezone
     await db.flush()
     await db.refresh(organization)
-    return organization
+    return organization_to_read(organization)
+
+
+@router.post("/{organization_id}/icon", response_model=OrganizationRead)
+async def upload_organization_icon(
+    organization_id: UUID,
+    file: UploadFile = File(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    result = await db.execute(
+        select(Organization).where(Organization.id == organization_id)
+    )
+    organization = result.scalar_one_or_none()
+    if not organization:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+    await assert_same_organization(current_user, organization_id, db)
+    body = await file.read()
+    svc = OrganizationIconService(db)
+    organization = await svc.set_icon(
+        organization,
+        current_user.id,
+        body,
+        file.filename or "icon",
+        file.content_type,
+    )
+    await db.commit()
+    await db.refresh(organization)
+    return organization_to_read(organization)
+
+
+@router.delete("/{organization_id}/icon", response_model=OrganizationRead)
+async def delete_organization_icon(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    result = await db.execute(
+        select(Organization).where(Organization.id == organization_id)
+    )
+    organization = result.scalar_one_or_none()
+    if not organization:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+    await assert_same_organization(current_user, organization_id, db)
+    svc = OrganizationIconService(db)
+    organization = await svc.delete_icon(organization)
+    await db.commit()
+    await db.refresh(organization)
+    return organization_to_read(organization)
 
 
 @router.delete("/{organization_id}", status_code=status.HTTP_204_NO_CONTENT)

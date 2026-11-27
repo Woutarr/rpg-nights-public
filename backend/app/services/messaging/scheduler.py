@@ -10,7 +10,11 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.messaging.entity import OrgChannelIntegration, OrgMessageRun
+from app.domain.messaging.entity import (
+    OrgChannelIntegration,
+    OrgMessageRun,
+    OrgMessageSchedule,
+)
 from app.domain.messaging.enums import (
     IntegrationStatus,
     MessageChannel,
@@ -19,6 +23,7 @@ from app.domain.messaging.enums import (
 )
 from app.infrastructure.messaging_repository import MessagingRepository
 from app.services.messaging.dispatch import get_dispatcher
+from app.services.messaging.dispatch_target import DispatchTarget
 from app.services.messaging.message_types import get_message_definition
 
 logger = logging.getLogger(__name__)
@@ -36,6 +41,8 @@ async def _send_run_parts(
     dispatcher,
     repo: MessagingRepository,
     now_utc: datetime,
+    *,
+    target: DispatchTarget | None = None,
 ) -> None:
     parts: list[str] = run.parts or []
     start_index = run.parts_sent or 0
@@ -45,7 +52,7 @@ async def _send_run_parts(
             if index > start_index and delay > 0:
                 jitter = random.uniform(0, min(delay * 0.25, 1.0))
                 await asyncio.sleep(delay + jitter)
-            await dispatcher.send_part(integration, parts[index])
+            await dispatcher.send_part(integration, parts[index], target=target)
             run.parts_sent = index + 1
             await repo.db.flush()
         run.outcome = RunOutcome.SENT.value
@@ -74,11 +81,33 @@ async def _send_run_parts(
         raise
 
 
+async def _resolve_dispatch_target(
+    repo: MessagingRepository,
+    channel: MessageChannel,
+    schedule: OrgMessageSchedule,
+) -> DispatchTarget | None:
+    if channel == MessageChannel.DISCORD:
+        if not schedule.discord_webhook_id:
+            return None
+        webhook = await repo.get_discord_webhook(
+            schedule.organization_id, schedule.discord_webhook_id
+        )
+        if not webhook:
+            return None
+        return DispatchTarget(discord_secret_encrypted=webhook.secret_encrypted)
+    if channel == MessageChannel.WHATSAPP:
+        if not schedule.whatsapp_group_jid:
+            return None
+        return DispatchTarget(whatsapp_group_jid=schedule.whatsapp_group_jid)
+    return None
+
+
 async def _dispatch_channels_for_org(
     *,
     repo: MessagingRepository,
     organization_id: UUID,
     message_type: MessageType,
+    schedule: OrgMessageSchedule,
     digest,
     languages: list[str],
     allowed_channels: set[str],
@@ -126,9 +155,10 @@ async def _dispatch_channels_for_org(
             )
             continue
 
+        target = await _resolve_dispatch_target(repo, channel, schedule)
         can_send = True
         if hasattr(dispatcher, "can_send"):
-            can_send = dispatcher.can_send(integration)
+            can_send = dispatcher.can_send(integration, target=target)
         if not can_send:
             await repo.create_run(
                 organization_id=organization_id,
@@ -139,7 +169,7 @@ async def _dispatch_channels_for_org(
                 window_end=window_end,
                 table_ids=table_ids,
                 outcome=RunOutcome.SKIPPED_CHANNEL.value,
-                error="session needs attention",
+                error="destination not configured",
             )
             continue
 
@@ -156,7 +186,9 @@ async def _dispatch_channels_for_org(
             parts=parts,
         )
         try:
-            await _send_run_parts(run, integration, dispatcher, repo, now_utc)
+            await _send_run_parts(
+                run, integration, dispatcher, repo, now_utc, target=target
+            )
         except Exception:
             logger.exception(
                 "Channel dispatch failed for org %s channel %s",
@@ -228,6 +260,7 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
                     repo=repo,
                     organization_id=schedule.organization_id,
                     message_type=message_type,
+                    schedule=schedule,
                     digest=digest,
                     languages=languages,
                     allowed_channels=allowed_channels,
@@ -263,13 +296,36 @@ async def run_due_retries(db: AsyncSession, now_utc: datetime | None = None) -> 
             if not dispatcher:
                 continue
             integration = await repo.get_integration(run.organization_id, channel)
-            if not integration or not integration.enabled or not integration.secret_encrypted:
+            if not integration or not integration.enabled:
                 run.outcome = RunOutcome.FAILED.value
-                run.error = "integration disabled or missing webhook"
+                run.error = "integration disabled"
+                await db.commit()
+                continue
+            if channel == MessageChannel.WHATSAPP and not integration.secret_encrypted:
+                run.outcome = RunOutcome.FAILED.value
+                run.error = "WhatsApp not linked"
                 await db.commit()
                 continue
             try:
-                await _send_run_parts(run, integration, dispatcher, repo, now_utc)
+                message_type = MessageType(run.message_type)
+            except ValueError:
+                continue
+            org_schedule = await repo.get_schedule(run.organization_id, message_type)
+            if not org_schedule:
+                run.outcome = RunOutcome.FAILED.value
+                run.error = "schedule missing"
+                await db.commit()
+                continue
+            target = await _resolve_dispatch_target(repo, channel, org_schedule)
+            if not target:
+                run.outcome = RunOutcome.FAILED.value
+                run.error = "destination not configured"
+                await db.commit()
+                continue
+            try:
+                await _send_run_parts(
+                    run, integration, dispatcher, repo, now_utc, target=target
+                )
             except Exception:
                 pass
             await db.commit()

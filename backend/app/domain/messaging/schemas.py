@@ -16,6 +16,9 @@ class MessageScheduleRead(BaseModel):
     local_send_time: time
     channels: List[str]
     languages: List[str]
+    discord_webhook_id: Optional[UUID] = None
+    whatsapp_group_jid: Optional[str] = None
+    whatsapp_group_name: Optional[str] = None
     timezone: str
     updated_by_user_id: Optional[UUID] = None
     last_run_outcome: Optional[str] = None
@@ -27,6 +30,8 @@ class MessageScheduleUpdate(BaseModel):
     local_send_time: Optional[time] = None
     channels: Optional[List[str]] = None
     languages: Optional[List[str]] = None
+    discord_webhook_id: Optional[UUID] = None
+    whatsapp_group_jid: Optional[str] = None
 
     @model_validator(mode="after")
     def at_least_one_field(self) -> "MessageScheduleUpdate":
@@ -44,10 +49,22 @@ class DigestPreviewRead(BaseModel):
     window_end: Optional[datetime] = None
 
 
+class DiscordWebhookRead(BaseModel):
+    id: UUID
+    label: str
+    masked_url: Optional[str] = None
+
+
+class DiscordWebhookCreate(BaseModel):
+    label: str = Field(..., min_length=1, max_length=64)
+    webhook_url: str = Field(..., min_length=1, max_length=2048)
+
+
 class DiscordIntegrationRead(BaseModel):
     enabled: bool
     status: str
     has_webhook: bool
+    webhook_count: int = 0
     masked_webhook: Optional[str] = None
     last_success_at: Optional[datetime] = None
     last_error: Optional[str] = None
@@ -58,7 +75,6 @@ class DiscordIntegrationRead(BaseModel):
 
 
 class DiscordIntegrationUpdate(BaseModel):
-    webhook_url: Optional[str] = None
     enabled: Optional[bool] = None
 
     @model_validator(mode="after")
@@ -66,6 +82,10 @@ class DiscordIntegrationUpdate(BaseModel):
         if not self.model_dump(exclude_unset=True):
             raise ValueError("At least one field must be provided")
         return self
+
+
+class DiscordTestRequest(BaseModel):
+    webhook_id: Optional[UUID] = None
 
 
 class DiscordTestResult(BaseModel):

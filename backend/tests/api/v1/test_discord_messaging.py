@@ -7,7 +7,24 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.media.entity import AuditLog
+
 WEBHOOK = "https://discord.com/api/webhooks/123456789012345678/abcdefghijklmnop"
+
+
+async def _add_webhook(client: AsyncClient, org_id: str, *, enabled: bool = False) -> str:
+    response = await client.post(
+        f"/api/v1/organizations/{org_id}/messaging/discord/webhooks",
+        json={"label": "Announcements", "webhook_url": WEBHOOK},
+    )
+    assert response.status_code == 201
+    webhook_id = response.json()["id"]
+    if enabled:
+        r2 = await client.put(
+            f"/api/v1/organizations/{org_id}/messaging/integrations/discord",
+            json={"enabled": True},
+        )
+        assert r2.status_code == 200
+    return webhook_id
 
 
 @pytest.mark.asyncio
@@ -49,9 +66,9 @@ async def test_discord_invalid_webhook(
     org_admin_client: AsyncClient,
     test_organization: dict,
 ):
-    response = await org_admin_client.put(
-        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/discord",
-        json={"webhook_url": "https://example.com/hook"},
+    response = await org_admin_client.post(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/discord/webhooks",
+        json={"label": "Bad", "webhook_url": "https://example.com/hook"},
     )
     assert response.status_code == 400
 
@@ -73,29 +90,28 @@ async def test_discord_save_masks_in_response(
     org_admin_client: AsyncClient,
     test_organization: dict,
 ):
-    response = await org_admin_client.put(
-        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/discord",
-        json={"webhook_url": WEBHOOK},
+    response = await org_admin_client.post(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/discord/webhooks",
+        json={"label": "Main", "webhook_url": WEBHOOK},
     )
-    assert response.status_code == 200
+    assert response.status_code == 201
     body = response.json()
     assert WEBHOOK not in str(body)
-    assert body["has_webhook"] is True
-    assert "••••" in (body.get("masked_webhook") or "")
+    assert "••••" in (body.get("masked_url") or "")
 
 
 @pytest.mark.asyncio
-async def test_discord_audit_on_update(
+async def test_discord_audit_on_webhook_create(
     org_admin_client: AsyncClient,
     test_organization: dict,
     db_session: AsyncSession,
 ):
-    await org_admin_client.put(
-        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/discord",
-        json={"webhook_url": WEBHOOK, "enabled": True},
+    await org_admin_client.post(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/discord/webhooks",
+        json={"label": "Main", "webhook_url": WEBHOOK},
     )
     result = await db_session.execute(
-        select(AuditLog).where(AuditLog.entity_type == "org_channel_integration")
+        select(AuditLog).where(AuditLog.entity_type == "org_discord_webhook")
     )
     rows = result.scalars().all()
     assert len(rows) >= 1
@@ -119,13 +135,10 @@ async def test_discord_get_super_admin_other_org(
 async def test_discord_test_send_ok(
     org_admin_client: AsyncClient,
     test_organization: dict,
-    db_session: AsyncSession,
     monkeypatch: pytest.MonkeyPatch,
 ):
-    await org_admin_client.put(
-        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/discord",
-        json={"webhook_url": WEBHOOK, "enabled": True},
-    )
+    org_id = test_organization["id"]
+    webhook_id = await _add_webhook(org_admin_client, org_id, enabled=True)
 
     class _OkClient:
         async def send_content(self, webhook_url: str, content: str) -> None:
@@ -138,7 +151,26 @@ async def test_discord_test_send_ok(
     )
 
     response = await org_admin_client.post(
-        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/discord/test",
+        f"/api/v1/organizations/{org_id}/messaging/integrations/discord/test",
+        json={"webhook_id": webhook_id},
     )
     assert response.status_code == 200
     assert response.json()["ok"] is True
+
+
+@pytest.mark.asyncio
+async def test_schedule_stores_discord_webhook(
+    org_admin_client: AsyncClient,
+    test_organization: dict,
+):
+    org_id = test_organization["id"]
+    webhook_id = await _add_webhook(org_admin_client, org_id)
+    response = await org_admin_client.patch(
+        f"/api/v1/organizations/{org_id}/messaging/messages/OPEN_SEAT_DIGEST",
+        json={
+            "channels": ["DISCORD"],
+            "discord_webhook_id": webhook_id,
+        },
+    )
+    assert response.status_code == 200
+    assert response.json()["discord_webhook_id"] == webhook_id

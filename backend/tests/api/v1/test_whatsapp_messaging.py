@@ -241,3 +241,61 @@ async def test_whatsapp_org_admin_opt_in_clears_override(
         and (a.new_data or {}).get("enabled_by_org_admin") is True
         for a in audits
     )
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_ui_status_mid_link_not_opted_out(
+    org_admin_client: AsyncClient,
+    test_organization: dict,
+    db_session: AsyncSession,
+):
+    from app.core.crypto import encrypt_secret
+    from uuid import UUID
+
+    repo = MessagingRepository(db_session)
+    integration = await repo.ensure_integration(
+        UUID(test_organization["id"]),
+        MessageChannel.WHATSAPP,
+    )
+    integration.secret_encrypted = encrypt_secret('{"registered":false}')
+    integration.enabled = False
+    integration.status = IntegrationStatus.NOT_CONNECTED.value
+    integration.config = {"disclosure_ack_at": "2020-01-01T00:00:00+00:00"}
+    await db_session.commit()
+
+    res = await org_admin_client.get(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/whatsapp"
+    )
+    assert res.status_code == 200
+    assert res.json()["ui_status"] == "NOT_CONFIGURED"
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_opt_out_still_shows_opted_out_ui(
+    org_admin_client: AsyncClient,
+    test_organization: dict,
+    db_session: AsyncSession,
+):
+    from app.core.crypto import encrypt_secret
+    from uuid import UUID
+
+    repo = MessagingRepository(db_session)
+    integration = await repo.ensure_integration(
+        UUID(test_organization["id"]),
+        MessageChannel.WHATSAPP,
+    )
+    integration.secret_encrypted = encrypt_secret('{"registered":true}')
+    integration.enabled = False
+    integration.status = IntegrationStatus.CONNECTED.value
+    integration.config = {
+        "group_jid": "g@g.us",
+        "disclosure_ack_at": "x",
+        "phone_number": "31600000000",
+    }
+    await db_session.commit()
+
+    res = await org_admin_client.get(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/integrations/whatsapp"
+    )
+    assert res.status_code == 200
+    assert res.json()["ui_status"] == "OPTED_OUT"

@@ -5,7 +5,7 @@ from datetime import date, datetime, time
 from typing import Literal, Optional
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.domain.shared.entity import NightSeriesFrequency
 
@@ -125,6 +125,26 @@ class GameSystemRead(BaseModel):
 
     id: UUID
     name: str
+    image_url: Optional[str] = None
+    image_external_url: Optional[str] = None
+
+
+class GameSystemExternalImageUpdate(BaseModel):
+    image_url: Optional[str] = Field(None, max_length=2048)
+
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url(cls, value: Optional[str]) -> Optional[str]:
+        if value is None:
+            return None
+        trimmed = value.strip()
+        if not trimmed:
+            return None
+        if trimmed.startswith("/") and not trimmed.startswith("//"):
+            return trimmed
+        if trimmed.startswith("https://") or trimmed.startswith("http://"):
+            return trimmed
+        raise ValueError("Image URL must be http(s) or an app-relative path starting with /")
 
 
 class GameSystemCreate(BaseModel):
@@ -249,6 +269,7 @@ class NightTableRead(BaseModel):
     room_table_id: Optional[UUID] = None
     game_system_id: Optional[UUID] = None
     game_system_name: Optional[str] = None
+    game_system_image_url: Optional[str] = None
     created_by_user_id: UUID
     title: str
     description: Optional[str] = None

@@ -10,7 +10,7 @@ from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.media.entity import AuditLog
-from app.domain.messaging.enums import IntegrationStatus, MessageChannel
+from app.domain.messaging.enums import IntegrationStatus, MessageChannel, MessageType
 from app.domain.messaging.schemas import (
     WhatsAppGroupCandidate,
     WhatsAppGroupList,
@@ -41,10 +41,17 @@ def _derive_ui_status(integration) -> str:
         return "SETUP_REQUESTED"
     if not integration.secret_encrypted:
         return "NOT_CONFIGURED"
+    was_linked = (
+        integration.status == IntegrationStatus.CONNECTED.value
+        or bool(cfg.get("phone_number"))
+        or bool(cfg.get("opted_out_by_override"))
+    )
     if integration.enabled and integration.status == IntegrationStatus.CONNECTED.value:
         return "LINKED"
-    if integration.secret_encrypted and not integration.enabled:
+    if was_linked and not integration.enabled:
         return "OPTED_OUT"
+    if was_linked:
+        return "LINKED"
     return "NOT_CONFIGURED"
 
 
@@ -305,12 +312,6 @@ class WhatsAppIntegrationService:
                     status_code=400,
                     detail="Link WhatsApp before enabling",
                 )
-            cfg = integration.config or {}
-            if data["enabled"] and not cfg.get("group_jid"):
-                raise HTTPException(
-                    status_code=400,
-                    detail="Select an announcement group before enabling",
-                )
             cfg = dict(integration.config or {})
             old_override = cfg.get("opted_out_by_override")
             integration.enabled = data["enabled"]
@@ -342,16 +343,26 @@ class WhatsAppIntegrationService:
         integration = await self.repo.get_integration(
             organization_id, MessageChannel.WHATSAPP
         )
-        cfg = (integration.config or {}) if integration else {}
-        if not integration or not cfg.get("group_jid"):
-            raise HTTPException(status_code=400, detail="WhatsApp group not configured")
+        if not integration or not integration.secret_encrypted:
+            raise HTTPException(status_code=400, detail="WhatsApp not linked")
 
         now_utc = datetime.now(tz=ZoneInfo("UTC"))
         local_date = now_utc.astimezone(ZoneInfo(org.timezone)).date().isoformat()
+        message_type = MessageType.OPEN_SEAT_DIGEST
         digest, _org = await messaging_service.build_preview_digest(
-            organization_id, now_utc=now_utc
+            organization_id, message_type, now_utc=now_utc
         )
-        languages = messaging_service._languages(org)
+        schedule = await messaging_service.repo.ensure_schedule(
+            organization_id, message_type
+        )
+        cfg = integration.config or {}
+        jid = schedule.whatsapp_group_jid or cfg.get("group_jid")
+        if not jid:
+            raise HTTPException(
+                status_code=400,
+                detail="Choose a WhatsApp group on the message schedule",
+            )
+        languages = list(schedule.languages or [])
         dispatcher = WhatsAppDispatcher(client=self._sidecar)
         if digest.is_empty or not languages:
             body = f"WhatsApp is connected for {org.name}"
@@ -366,7 +377,7 @@ class WhatsAppIntegrationService:
         try:
             await self._sidecar.send_message(
                 str(organization_id),
-                jid=cfg["group_jid"],
+                jid=jid,
                 text=text,
             )
             integration.status = IntegrationStatus.CONNECTED.value

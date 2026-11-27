@@ -72,6 +72,7 @@ async def get_my_organization_memberships(
 ):
     from app.domain.user.schemas import UserOrganizationMembershipRead
     from app.domain.shared.entity import OrganizationMembershipRole
+    from app.services.media_urls import icon_url_for_media_id
     from app.services.organization_membership import OrganizationMembershipService
 
     svc = OrganizationMembershipService(db)
@@ -82,6 +83,7 @@ async def get_my_organization_memberships(
             organization_name=org.name,
             organization_slug=org.slug,
             role=OrganizationMembershipRole(m.role),
+            icon_url=icon_url_for_media_id(org.icon_media_id),
         )
         for m, org in rows
     ]

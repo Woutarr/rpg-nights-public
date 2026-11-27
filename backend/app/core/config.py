@@ -69,6 +69,9 @@ class Settings(BaseSettings):
     WHATSAPP_SIDECAR_URL: str = "http://sl-whatsapp:3001"
     WHATSAPP_INTERNAL_TOKEN: str = "change-me-whatsapp-internal"
 
+    MEDIA_ROOT: str = "/app/media"
+    MEDIA_MAX_ICON_BYTES: int = 512_000
+
 
 # Singleton instance
 settings = Settings()

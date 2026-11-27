@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.messaging.entity import (
     OrgChannelIntegration,
+    OrgDiscordWebhook,
     OrgMessageRun,
     OrgMessageSchedule,
     WhatsappAuthKey,
@@ -93,10 +94,56 @@ class MessagingRepository:
             select(OrgChannelIntegration).where(
                 OrgChannelIntegration.organization_id == organization_id,
                 OrgChannelIntegration.enabled.is_(True),
-                OrgChannelIntegration.secret_encrypted.isnot(None),
             )
         )
+        rows = list(result.scalars().all())
+        filtered: list[OrgChannelIntegration] = []
+        for row in rows:
+            if row.channel == MessageChannel.WHATSAPP.value:
+                if row.secret_encrypted:
+                    filtered.append(row)
+            elif row.channel == MessageChannel.DISCORD.value:
+                filtered.append(row)
+        return filtered
+
+    async def list_discord_webhooks(
+        self, organization_id: UUID
+    ) -> List[OrgDiscordWebhook]:
+        result = await self.db.execute(
+            select(OrgDiscordWebhook)
+            .where(OrgDiscordWebhook.organization_id == organization_id)
+            .order_by(OrgDiscordWebhook.label)
+        )
         return list(result.scalars().all())
+
+    async def count_discord_webhooks(self, organization_id: UUID) -> int:
+        result = await self.db.execute(
+            select(OrgDiscordWebhook).where(
+                OrgDiscordWebhook.organization_id == organization_id
+            )
+        )
+        return len(list(result.scalars().all()))
+
+    async def get_discord_webhook(
+        self, organization_id: UUID, webhook_id: UUID
+    ) -> Optional[OrgDiscordWebhook]:
+        result = await self.db.execute(
+            select(OrgDiscordWebhook).where(
+                OrgDiscordWebhook.organization_id == organization_id,
+                OrgDiscordWebhook.id == webhook_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def clear_schedules_discord_webhook(self, webhook_id: UUID) -> None:
+        result = await self.db.execute(
+            select(OrgMessageSchedule).where(
+                OrgMessageSchedule.discord_webhook_id == webhook_id
+            )
+        )
+        for schedule in result.scalars().all():
+            schedule.discord_webhook_id = None
+        await self.db.flush()
 
     async def list_all_enabled_schedules(self) -> List[OrgMessageSchedule]:
         result = await self.db.execute(
@@ -229,10 +276,13 @@ class MessagingRepository:
         return list(result.scalars().all())
 
     async def list_whatsapp_linked_organization_ids(self) -> List[UUID]:
+        from app.domain.messaging.enums import IntegrationStatus
+
         result = await self.db.execute(
             select(OrgChannelIntegration.organization_id).where(
                 OrgChannelIntegration.channel == MessageChannel.WHATSAPP.value,
                 OrgChannelIntegration.secret_encrypted.isnot(None),
+                OrgChannelIntegration.status == IntegrationStatus.CONNECTED.value,
             )
         )
         return list(result.scalars().all())

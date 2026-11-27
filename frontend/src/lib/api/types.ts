@@ -24,6 +24,7 @@ export interface UserOrgMembership {
   organization_name: string;
   organization_slug: string;
   role: 'ADMIN' | 'GM' | 'MEMBER';
+  icon_url?: string | null;
 }
 
 export interface User {

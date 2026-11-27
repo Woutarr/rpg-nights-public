@@ -74,6 +74,65 @@ describe('WhatsAppIntegrationCard', () => {
     expect(await screen.findByText('phoneAccessRequired')).toBeInTheDocument();
   });
 
+  it('starts QR link when QR tab is clicked', async () => {
+    (messagingApi.getWhatsAppIntegration as jest.Mock).mockResolvedValue({
+      data: {
+        enabled: false,
+        status: 'NOT_CONNECTED',
+        ui_status: 'NOT_CONFIGURED',
+        disclosure_acknowledged: true,
+      },
+    });
+    (messagingApi.startWhatsAppLink as jest.Mock).mockResolvedValue({
+      data: { state: 'linking', qr: 'data:image/png;base64,abc' },
+    });
+    render(<WhatsAppIntegrationCard organizationId="org-1" />);
+    const qrTab = await screen.findByText('tabQr');
+    fireEvent.click(qrTab);
+    expect(messagingApi.startWhatsAppLink).toHaveBeenCalledWith('org-1', { method: 'qr' });
+  });
+
+  it('renders link status error from sidecar', async () => {
+    (messagingApi.getWhatsAppIntegration as jest.Mock).mockResolvedValue({
+      data: {
+        enabled: false,
+        status: 'NOT_CONNECTED',
+        ui_status: 'NOT_CONFIGURED',
+        disclosure_acknowledged: true,
+      },
+    });
+    (messagingApi.startWhatsAppLink as jest.Mock).mockResolvedValue({
+      data: { state: 'linking', error: 'pairing failed' },
+    });
+    render(<WhatsAppIntegrationCard organizationId="org-1" />);
+    fireEvent.click(await screen.findByText('tabQr'));
+    expect(await screen.findByText('pairing failed')).toBeInTheDocument();
+  });
+
+  it('submits pairing with phone on form submit', async () => {
+    (messagingApi.getWhatsAppIntegration as jest.Mock).mockResolvedValue({
+      data: {
+        enabled: false,
+        status: 'NOT_CONNECTED',
+        ui_status: 'NOT_CONFIGURED',
+        disclosure_acknowledged: true,
+      },
+    });
+    (messagingApi.startWhatsAppLink as jest.Mock).mockResolvedValue({
+      data: { state: 'linking', pairing_code: 'ABCD-EFGH' },
+    });
+    render(<WhatsAppIntegrationCard organizationId="org-1" />);
+    fireEvent.click(await screen.findByText('tabPairing'));
+    fireEvent.change(screen.getByPlaceholderText('phonePlaceholder'), {
+      target: { value: '31612345678' },
+    });
+    fireEvent.click(screen.getByText('startLink'));
+    expect(messagingApi.startWhatsAppLink).toHaveBeenCalledWith('org-1', {
+      method: 'pairing',
+      phone: '31612345678',
+    });
+  });
+
   it('marks non-admin groups in the dropdown', async () => {
     (messagingApi.getWhatsAppIntegration as jest.Mock).mockResolvedValue({
       data: {

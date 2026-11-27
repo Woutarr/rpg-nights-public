@@ -40,6 +40,26 @@ describe('NightTableCard', () => {
     expect(screen.getByText(/Hall · Basement · T1/)).toBeInTheDocument();
   });
 
+  it('shows game system image when URL is set', () => {
+    render(
+      <NightTableCard
+        table={{
+          ...baseTable,
+          game_system_image_url: '/api/v1/media/abc/content',
+        }}
+      />
+    );
+    const img = document.querySelector('img');
+    expect(img).toHaveAttribute('src', '/api/v1/media/abc/content');
+    expect(img).toHaveClass('h-12', 'w-12');
+  });
+
+  it('does not render system image without URL', () => {
+    const { container } = render(<NightTableCard table={baseTable} />);
+    expect(container.querySelector('img')).not.toBeInTheDocument();
+    expect(screen.getByText('D&D')).toBeInTheDocument();
+  });
+
   it('shows roster only when authenticated', () => {
     const withRoster = {
       ...baseTable,

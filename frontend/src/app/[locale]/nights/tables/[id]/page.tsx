@@ -136,7 +136,19 @@ export default function NightTableDetailPage() {
         </div>
 
         {table.game_system_name && (
-          <p className="text-slate-600 dark:text-slate-300">🎲 {table.game_system_name}</p>
+          <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
+            {table.game_system_image_url ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={table.game_system_image_url}
+                alt=""
+                className="h-12 w-12 shrink-0 object-contain"
+              />
+            ) : (
+              <span aria-hidden>🎲</span>
+            )}
+            <span>{table.game_system_name}</span>
+          </div>
         )}
 
         {table.venue_path && (

@@ -68,6 +68,11 @@ const ERROR_TRANSLATIONS: Record<string, Record<string, string>> = {
     en: 'Your account has been deactivated. Contact the administrator.',
     fr: 'Votre compte a été désactivé. Contactez l\'administrateur.',
   },
+  'user not found': {
+    en: 'Your session is no longer valid (often after a database reset). Please sign in again.',
+    nl: 'Je sessie is niet meer geldig (vaak na een database-reset). Log opnieuw in.',
+    fr: 'Votre session n\'est plus valide (souvent après une réinitialisation de la base). Reconnectez-vous.',
+  },
   // Time slot validations
   'start_time must be before end_time': {
     en: 'Start time must be before end time',
@@ -144,8 +149,9 @@ async function fetchApi<T>(
   const url = `${API_BASE_URL}${endpoint}`;
 
   const locale = getCurrentLocale();
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: HeadersInit = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     'Accept-Language': locale,
     ...options.headers,
   };
@@ -215,6 +221,16 @@ async function fetchApi<T>(
       // Translate known error messages to user-friendly versions
       message = translateErrorMessage(message, locale);
 
+      if (
+        response.status === 401 &&
+        typeof window !== 'undefined' &&
+        (String(data?.detail ?? '').toLowerCase().includes('user not found') ||
+          String(data?.detail ?? '').toLowerCase().includes('invalid or expired token'))
+      ) {
+        setAccessToken(null);
+        window.dispatchEvent(new CustomEvent('sl:auth-invalid'));
+      }
+
       return {
         data: null,
         error: {
@@ -269,4 +285,7 @@ export const api = {
 
   delete: <T>(endpoint: string, options?: RequestInit) =>
     fetchApi<T>(endpoint, { ...options, method: 'DELETE' }),
+
+  upload: <T>(endpoint: string, formData: FormData, options?: RequestInit) =>
+    fetchApi<T>(endpoint, { ...options, method: 'POST', body: formData }),
 };

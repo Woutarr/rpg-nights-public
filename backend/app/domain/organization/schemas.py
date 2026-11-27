@@ -55,6 +55,7 @@ class OrganizationRead(OrganizationBase):
     id: UUID
     slug: str
     is_public: bool = False
+    icon_url: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 
@@ -77,6 +78,7 @@ class OrganizationBySlugRead(BaseModel):
     slug: str
     is_public: bool
     timezone: str
+    icon_url: Optional[str] = None
 
     model_config = ConfigDict(from_attributes=True)
 

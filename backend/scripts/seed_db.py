@@ -56,6 +56,7 @@ ADULT_BIRTH_DATE = date(1994, 3, 12)
 
 async def clear_data(session):
     print("Clearing existing data...")
+    from app.domain.media.entity import Media
     from app.domain.night.entity import NightBooking, NightTable
 
     for model in (
@@ -63,6 +64,7 @@ async def clear_data(session):
         NightTable,
         NightOccurrence,
         NightSeries,
+        Media,
         GameSystem,
         RoomTable,
         Room,
@@ -224,7 +226,10 @@ async def seed(force: bool = False):
         print("Leiden RPG Nights: orgadmin@leidenrpg.nl")
         print("Haagse Spelavond:  orgadmin@haagsespelavond.nl")
         print(f"Game systems: {len(systems)}")
-        print("Tables: empty, partly filled, and full-until-a-cancellation-today.")
+        print(
+            "Tables: published occupancy cases, draft/cancelled, and last-week "
+            "session-completed/completed/archived."
+        )
 
 
 if __name__ == "__main__":

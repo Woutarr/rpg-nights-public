@@ -55,6 +55,8 @@ export interface NightSeries {
 export interface GameSystem {
   id: string;
   name: string;
+  image_url?: string | null;
+  image_external_url?: string | null;
 }
 
 export interface NightTableParticipant {
@@ -68,6 +70,7 @@ export interface NightTable {
   room_table_id?: string | null;
   game_system_id?: string | null;
   game_system_name?: string;
+  game_system_image_url?: string | null;
   created_by_user_id: string;
   title: string;
   description?: string;
@@ -204,6 +207,17 @@ export const nightsApi = {
   createGameSystem: (name: string) =>
     api.post<GameSystem>('/api/v1/nights/game-systems', { name }),
   listAllGameSystems: () => api.get<GameSystem[]>('/api/v1/nights/game-systems/all'),
+  uploadGameSystemImage: (gameSystemId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.upload<GameSystem>(`/api/v1/nights/game-systems/${gameSystemId}/image`, form);
+  },
+  deleteGameSystemImage: (gameSystemId: string) =>
+    api.delete<GameSystem>(`/api/v1/nights/game-systems/${gameSystemId}/image`),
+  setGameSystemImageUrl: (gameSystemId: string, imageUrl: string | null) =>
+    api.patch<GameSystem>(`/api/v1/nights/game-systems/${gameSystemId}/image-url`, {
+      image_url: imageUrl,
+    }),
   mergeGameSystems: (sourceId: string, targetId: string) =>
     api.post<GameSystem>('/api/v1/nights/game-systems/merge', {
       source_id: sourceId,

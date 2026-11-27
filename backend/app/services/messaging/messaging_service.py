@@ -65,6 +65,9 @@ class MessagingService:
             local_send_time=schedule.local_send_time,
             channels=list(schedule.channels or []),
             languages=list(schedule.languages or []),
+            discord_webhook_id=schedule.discord_webhook_id,
+            whatsapp_group_jid=schedule.whatsapp_group_jid,
+            whatsapp_group_name=schedule.whatsapp_group_name,
             timezone=org.timezone,
             updated_by_user_id=schedule.updated_by_user_id,
             last_run_outcome=latest.outcome if latest else None,
@@ -121,6 +124,46 @@ class MessagingService:
             schedule.languages = data["languages"]
         if "channels" in data:
             schedule.channels = data["channels"]
+        if "discord_webhook_id" in data:
+            webhook_id = data["discord_webhook_id"]
+            if webhook_id is None:
+                schedule.discord_webhook_id = None
+            else:
+                webhook = await self.repo.get_discord_webhook(organization_id, webhook_id)
+                if not webhook:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Discord webhook not found",
+                    )
+                schedule.discord_webhook_id = webhook_id
+        if "whatsapp_group_jid" in data:
+            jid = data["whatsapp_group_jid"]
+            if jid is None or jid == "":
+                schedule.whatsapp_group_jid = None
+                schedule.whatsapp_group_name = None
+            else:
+                from app.services.messaging.whatsapp_integration_service import (
+                    WhatsAppIntegrationService,
+                )
+
+                wa_svc = WhatsAppIntegrationService(self.db)
+                groups = await wa_svc.list_groups(organization_id)
+                allowed = {g.jid for g in groups.candidates}
+                if groups.auto_selected:
+                    allowed.add(groups.auto_selected.jid)
+                if jid not in allowed:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="WhatsApp group not in linked account",
+                    )
+                name = next(
+                    (g.name for g in groups.candidates if g.jid == jid),
+                    None,
+                )
+                if not name and groups.auto_selected and groups.auto_selected.jid == jid:
+                    name = groups.auto_selected.name
+                schedule.whatsapp_group_jid = jid
+                schedule.whatsapp_group_name = name
         schedule.updated_by_user_id = user.id
         await self.db.commit()
         return await self._to_schedule_read(organization_id, message_type)

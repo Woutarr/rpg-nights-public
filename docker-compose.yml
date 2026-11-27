@@ -63,9 +63,11 @@ services:
         condition: service_healthy
     volumes:
       - ./backend:/app
+      - sl_media_data:/app/media
     env_file:
       - .env
     environment:
+      MEDIA_ROOT: /app/media
       WHATSAPP_SIDECAR_URL: http://sl-whatsapp:3001
       WHATSAPP_INTERNAL_TOKEN: ${WHATSAPP_INTERNAL_TOKEN:-change-me-whatsapp-internal}
     ports:
@@ -97,3 +99,4 @@ networks:
 
 volumes:
   sl_postgres_data:
+  sl_media_data:

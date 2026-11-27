@@ -505,6 +505,8 @@
       "tabPairing": "Pairing code",
       "phonePlaceholder": "Phone with country code",
       "startLink": "Start linking",
+      "linkWaiting": "En attente du QR ou du code d'appairage…",
+      "phoneRequired": "Saisissez un numéro avec l'indicatif pays.",
       "qrAlt": "Scan with WhatsApp",
       "chooseGroup": "Choose announcement group",
       "notAdminSuffix": "(not admin)",

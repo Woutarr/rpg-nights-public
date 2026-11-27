@@ -26,6 +26,19 @@ from app.services.night.game_system_normalize import normalize_game_system_name
 from app.services.night.recurrence import occurrence_bounds_for_date
 
 _RPG_SYSTEMS_FILE = Path(__file__).resolve().parents[1] / "fixtures" / "rpg_systems.txt"
+_SEED_IMAGE_URLS: dict[str, str] = {
+    "dungeons and dragons 5e": "/game-systems/dungeons-and-dragons-5e.png",
+    "pathfinder 2e": "/game-systems/pathfinder-2e.png",
+    "call of cthulhu": "/game-systems/call-of-cthulhu.png",
+    "blades in the dark": "/game-systems/blades-in-the-dark.png",
+}
+
+_IMAGE_KEYS = tuple(_SEED_IMAGE_URLS.keys())
+    "dungeons and dragons 5e",
+    "pathfinder 2e",
+    "call of cthulhu",
+    "blades in the dark",
+)
 
 
 @dataclass
@@ -42,6 +55,10 @@ class TableFixture:
     cancelled_today_user_ids: list[UUID] = field(default_factory=list)
     waiting_user_ids: list[UUID] = field(default_factory=list)
     paid_user_ids: list[UUID] = field(default_factory=list)
+    status: str = NightTableStatus.PUBLISHED.value
+    cancelled_at: datetime | None = None
+    occurrence_weeks_offset: int = 0
+    close_credit_awarded: bool = False
 
 
 def load_rpg_system_names() -> list[tuple[str, str]]:
@@ -62,12 +79,7 @@ def load_rpg_system_names() -> list[tuple[str, str]]:
             )
         seen[normalized] = name
         specs.append((name, normalized))
-    required = (
-        "dungeons and dragons 5e",
-        "call of cthulhu",
-        "pathfinder 2e",
-        "blades in the dark",
-    )
+    required = _IMAGE_KEYS
     missing = [key for key in required if key not in seen]
     if missing:
         raise ValueError(f"RPG system catalog is missing {', '.join(missing)}")
@@ -77,7 +89,13 @@ def load_rpg_system_names() -> list[tuple[str, str]]:
 async def seed_game_systems(session) -> dict[str, UUID]:
     by_key: dict[str, UUID] = {}
     for name, normalized in load_rpg_system_names():
-        system = GameSystem(id=uuid4(), name=name, normalized_name=normalized)
+        external_url = _SEED_IMAGE_URLS.get(normalized)
+        system = GameSystem(
+            id=uuid4(),
+            name=name,
+            normalized_name=normalized,
+            image_external_url=external_url,
+        )
         session.add(system)
         by_key[normalized] = system.id
     await session.flush()
@@ -87,6 +105,96 @@ async def seed_game_systems(session) -> dict[str, UUID]:
 def _next_weekday(today, weekday: int):
     days_ahead = (weekday - today.weekday()) % 7 or 7
     return today + timedelta(days=days_ahead)
+
+
+async def _plant_table(
+    session,
+    occurrence: NightOccurrence,
+    room_table: RoomTable,
+    spec: TableFixture,
+    *,
+    now: datetime,
+) -> None:
+    published = spec.status == NightTableStatus.PUBLISHED.value
+    confirmed = len(spec.confirmed_user_ids)
+    if published:
+        if confirmed > spec.max_players:
+            raise ValueError(f"{spec.title} has more confirmed players than seats")
+        if spec.cancelled_today_user_ids and confirmed >= spec.max_players:
+            raise ValueError(f"{spec.title} is still full after today's cancellation")
+        if spec.waiting_user_ids and confirmed < spec.max_players:
+            raise ValueError(f"{spec.title} has a waitlist while seats are still open")
+    involved = (
+        set(spec.confirmed_user_ids)
+        | set(spec.cancelled_today_user_ids)
+        | set(spec.waiting_user_ids)
+    )
+    if len(involved) != (
+        len(spec.confirmed_user_ids)
+        + len(spec.cancelled_today_user_ids)
+        + len(spec.waiting_user_ids)
+    ):
+        raise ValueError(f"{spec.title} lists the same user more than once")
+    unknown_paid = set(spec.paid_user_ids) - set(spec.confirmed_user_ids)
+    if unknown_paid:
+        raise ValueError(f"{spec.title} marks a non-confirmed player as paid")
+
+    was_full_today = bool(spec.cancelled_today_user_ids) or confirmed >= spec.max_players
+    cancelled_at = spec.cancelled_at
+    if spec.status == NightTableStatus.CANCELLED.value and cancelled_at is None:
+        cancelled_at = now
+
+    night_table = NightTable(
+        id=uuid4(),
+        occurrence_id=occurrence.id,
+        room_table_id=room_table.id,
+        game_system_id=spec.game_system_id,
+        created_by_user_id=spec.gm_user_id,
+        title=spec.title,
+        description=spec.description,
+        language=spec.language,
+        min_age=spec.min_age,
+        min_players=spec.min_players,
+        max_players=spec.max_players,
+        max_waitlist=2,
+        status=spec.status,
+        cancelled_at=cancelled_at,
+        room_table_reserved_at=now if published else None,
+        last_full_at=now if (published and was_full_today) else None,
+        close_credit_awarded=spec.close_credit_awarded,
+    )
+    session.add(night_table)
+    await session.flush()
+
+    paid = set(spec.paid_user_ids)
+    for user_id in spec.confirmed_user_ids:
+        session.add(
+            NightBooking(
+                id=uuid4(),
+                night_table_id=night_table.id,
+                user_id=user_id,
+                status=NightBookingStatus.CONFIRMED.value,
+                paid=user_id in paid,
+            )
+        )
+    for user_id in spec.waiting_user_ids:
+        session.add(
+            NightBooking(
+                id=uuid4(),
+                night_table_id=night_table.id,
+                user_id=user_id,
+                status=NightBookingStatus.WAITING_LIST.value,
+            )
+        )
+    for user_id in spec.cancelled_today_user_ids:
+        session.add(
+            NightBooking(
+                id=uuid4(),
+                night_table_id=night_table.id,
+                user_id=user_id,
+                status=NightBookingStatus.CANCELLED.value,
+            )
+        )
 
 
 async def _seed_org_nights(
@@ -132,96 +240,33 @@ async def _seed_org_nights(
     tz_name = org.timezone if org else "Europe/Amsterdam"
     tz = ZoneInfo(tz_name)
     today = datetime.now(tz=tz).date()
-    starts_at, ends_at = occurrence_bounds_for_date(
-        tz_name,
-        _next_weekday(today, weekday),
-        series.local_start_time,
-        series.local_end_time,
-    )
-    occurrence = NightOccurrence(
-        id=uuid4(),
-        series_id=series.id,
-        starts_at=starts_at,
-        ends_at=ends_at,
-        status=NightOccurrenceStatus.SCHEDULED.value,
-    )
-    session.add(occurrence)
+    base_night = _next_weekday(today, weekday)
+
+    offsets = {spec.occurrence_weeks_offset for _, spec in seated}
+    occurrences: dict[int, NightOccurrence] = {}
+    for offset in sorted(offsets):
+        night_date = base_night + timedelta(weeks=offset)
+        starts_at, ends_at = occurrence_bounds_for_date(
+            tz_name,
+            night_date,
+            series.local_start_time,
+            series.local_end_time,
+        )
+        occurrence = NightOccurrence(
+            id=uuid4(),
+            series_id=series.id,
+            starts_at=starts_at,
+            ends_at=ends_at,
+            status=NightOccurrenceStatus.SCHEDULED.value,
+        )
+        session.add(occurrence)
+        occurrences[offset] = occurrence
     await session.flush()
 
     now = datetime.now(timezone.utc)
     for room_table, spec in seated:
-        confirmed = len(spec.confirmed_user_ids)
-        if confirmed > spec.max_players:
-            raise ValueError(f"{spec.title} has more confirmed players than seats")
-        if spec.cancelled_today_user_ids and confirmed >= spec.max_players:
-            raise ValueError(f"{spec.title} is still full after today's cancellation")
-        if spec.waiting_user_ids and confirmed < spec.max_players:
-            raise ValueError(f"{spec.title} has a waitlist while seats are still open")
-        involved = (
-            set(spec.confirmed_user_ids)
-            | set(spec.cancelled_today_user_ids)
-            | set(spec.waiting_user_ids)
-        )
-        if len(involved) != (
-            len(spec.confirmed_user_ids)
-            + len(spec.cancelled_today_user_ids)
-            + len(spec.waiting_user_ids)
-        ):
-            raise ValueError(f"{spec.title} lists the same user more than once")
-        unknown_paid = set(spec.paid_user_ids) - set(spec.confirmed_user_ids)
-        if unknown_paid:
-            raise ValueError(f"{spec.title} marks a non-confirmed player as paid")
-
-        was_full_today = bool(spec.cancelled_today_user_ids) or confirmed >= spec.max_players
-        night_table = NightTable(
-            id=uuid4(),
-            occurrence_id=occurrence.id,
-            room_table_id=room_table.id,
-            game_system_id=spec.game_system_id,
-            created_by_user_id=spec.gm_user_id,
-            title=spec.title,
-            description=spec.description,
-            language=spec.language,
-            min_age=spec.min_age,
-            min_players=spec.min_players,
-            max_players=spec.max_players,
-            max_waitlist=2,
-            status=NightTableStatus.PUBLISHED.value,
-            room_table_reserved_at=now,
-            last_full_at=now if was_full_today else None,
-        )
-        session.add(night_table)
-        await session.flush()
-
-        paid = set(spec.paid_user_ids)
-        for user_id in spec.confirmed_user_ids:
-            session.add(
-                NightBooking(
-                    id=uuid4(),
-                    night_table_id=night_table.id,
-                    user_id=user_id,
-                    status=NightBookingStatus.CONFIRMED.value,
-                    paid=user_id in paid,
-                )
-            )
-        for user_id in spec.waiting_user_ids:
-            session.add(
-                NightBooking(
-                    id=uuid4(),
-                    night_table_id=night_table.id,
-                    user_id=user_id,
-                    status=NightBookingStatus.WAITING_LIST.value,
-                )
-            )
-        for user_id in spec.cancelled_today_user_ids:
-            session.add(
-                NightBooking(
-                    id=uuid4(),
-                    night_table_id=night_table.id,
-                    user_id=user_id,
-                    status=NightBookingStatus.CANCELLED.value,
-                )
-            )
+        occurrence = occurrences[spec.occurrence_weeks_offset]
+        await _plant_table(session, occurrence, room_table, spec, now=now)
 
 
 async def seed_leiden_nights(
@@ -232,7 +277,7 @@ async def seed_leiden_nights(
     player_ids: list[UUID],
     systems: dict[str, UUID],
 ) -> None:
-    """Next Wednesday at Grotius: empty, partial, still full, and opened by a cancellation today."""
+    """Next Wednesday at Grotius: occupancy samples, draft/cancelled, and last week statuses."""
     dnd = systems["dungeons and dragons 5e"]
     coc = systems["call of cthulhu"]
     pf2 = systems["pathfinder 2e"]
@@ -296,6 +341,25 @@ async def seed_leiden_nights(
                         waiting_user_ids=player_ids[10:12],
                         paid_user_ids=player_ids[5:8],
                     ),
+                    TableFixture(
+                        title="Untitled Horror One-Shot",
+                        description="Draft proposal, not yet published.",
+                        gm_user_id=gm_ids[5],
+                        game_system_id=coc,
+                        max_players=4,
+                        min_age=18,
+                        language="en",
+                        status=NightTableStatus.DRAFT.value,
+                    ),
+                    TableFixture(
+                        title="Cancelled Pub Crawl",
+                        description="GM called off this table.",
+                        gm_user_id=gm_ids[6],
+                        game_system_id=pf2,
+                        max_players=4,
+                        language="nl",
+                        status=NightTableStatus.CANCELLED.value,
+                    ),
                 ],
             ),
             (
@@ -323,6 +387,48 @@ async def seed_leiden_nights(
                         confirmed_user_ids=player_ids[17:20],
                         cancelled_today_user_ids=player_ids[20:21],
                         paid_user_ids=player_ids[17:19],
+                    ),
+                ],
+            ),
+            (
+                "Last week",
+                [
+                    TableFixture(
+                        title="Finished Delve",
+                        description="Session closed; some payments still outstanding.",
+                        gm_user_id=gm_ids[0],
+                        game_system_id=dnd,
+                        max_players=5,
+                        language="en",
+                        occurrence_weeks_offset=-1,
+                        status=NightTableStatus.SESSION_COMPLETED.value,
+                        close_credit_awarded=True,
+                        confirmed_user_ids=player_ids[0:4],
+                        paid_user_ids=player_ids[0:2],
+                    ),
+                    TableFixture(
+                        title="Settled Heist",
+                        description="Everyone paid after the session.",
+                        gm_user_id=gm_ids[1],
+                        game_system_id=blades,
+                        max_players=6,
+                        language="en",
+                        occurrence_weeks_offset=-1,
+                        status=NightTableStatus.COMPLETED.value,
+                        close_credit_awarded=True,
+                        confirmed_user_ids=player_ids[2:6],
+                        paid_user_ids=player_ids[2:6],
+                    ),
+                    TableFixture(
+                        title="Archived One-Shot",
+                        description="Old table kept for records.",
+                        gm_user_id=gm_ids[2],
+                        game_system_id=pf2,
+                        max_players=4,
+                        language="nl",
+                        occurrence_weeks_offset=-1,
+                        status=NightTableStatus.ARCHIVED.value,
+                        close_credit_awarded=True,
                     ),
                 ],
             ),

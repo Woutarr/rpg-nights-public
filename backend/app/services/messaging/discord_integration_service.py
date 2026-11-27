@@ -2,16 +2,15 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Optional
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.crypto import decrypt_secret, encrypt_secret
+from app.core.crypto import decrypt_secret
 from app.domain.media.entity import AuditLog
-from app.domain.messaging.enums import IntegrationStatus, MessageChannel
+from app.domain.messaging.enums import IntegrationStatus, MessageChannel, MessageType
 from app.domain.messaging.schemas import (
     DiscordIntegrationRead,
     DiscordIntegrationUpdate,
@@ -20,9 +19,8 @@ from app.domain.messaging.schemas import (
 from app.domain.user.entity import User
 from app.infrastructure.discord_client import DiscordWebhookClient
 from app.infrastructure.messaging_repository import MessagingRepository
-from app.services.messaging.digest_renderer import render_open_seat_digest
 from app.services.messaging.discord.dispatcher import DiscordDispatcher
-from app.services.messaging.discord.webhook import mask_webhook_url, validate_webhook_url
+from app.services.messaging.discord.webhook import mask_webhook_url
 
 
 class DiscordIntegrationService:
@@ -39,22 +37,26 @@ class DiscordIntegrationService:
             organization_id, MessageChannel.DISCORD
         )
         await self.db.commit()
-        return await self._to_read(integration)
+        return await self._to_read(organization_id, integration)
 
-    async def _to_read(self, integration) -> DiscordIntegrationRead:
-        masked = None
-        has_webhook = bool(integration.secret_encrypted)
-        if has_webhook:
+    async def _to_read(
+        self, organization_id: UUID, integration
+    ) -> DiscordIntegrationRead:
+        count = await self.repo.count_discord_webhooks(organization_id)
+        webhooks = await self.repo.list_discord_webhooks(organization_id)
+        first_masked = None
+        if webhooks:
             try:
-                plain = decrypt_secret(integration.secret_encrypted)
-                masked = mask_webhook_url(plain)
+                plain = decrypt_secret(webhooks[0].secret_encrypted)
+                first_masked = mask_webhook_url(plain)
             except ValueError:
-                masked = None
+                first_masked = None
         configured_by_name = None
         if integration.configured_by_user:
             configured_by_name = integration.configured_by_user.full_name
         elif integration.configured_by_user_id and integration.configured_by_user is None:
             from sqlalchemy import select
+
             from app.domain.user.entity import User as UserModel
 
             result = await self.db.execute(
@@ -66,8 +68,9 @@ class DiscordIntegrationService:
         return DiscordIntegrationRead(
             enabled=integration.enabled,
             status=integration.status,
-            has_webhook=has_webhook,
-            masked_webhook=masked,
+            has_webhook=count > 0,
+            webhook_count=count,
+            masked_webhook=first_masked,
             last_success_at=integration.last_success_at,
             last_error=integration.last_error,
             last_error_at=integration.last_error_at,
@@ -105,29 +108,16 @@ class DiscordIntegrationService:
         )
         old_audit = {
             "enabled": integration.enabled,
-            "has_webhook": bool(integration.secret_encrypted),
             "status": integration.status,
         }
         data = payload.model_dump(exclude_unset=True)
-        if "webhook_url" in data:
-            url = (data["webhook_url"] or "").strip()
-            if url and not validate_webhook_url(url):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Invalid Discord webhook URL",
-                )
-            if url:
-                integration.secret_encrypted = encrypt_secret(url)
-                integration.configured_by_user_id = user.id
-                integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
-                if integration.status == IntegrationStatus.NOT_CONNECTED.value:
-                    pass
         if "enabled" in data:
             wants_enabled = bool(data["enabled"])
-            if wants_enabled and not integration.secret_encrypted:
+            count = await self.repo.count_discord_webhooks(organization_id)
+            if wants_enabled and count == 0:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="Cannot enable Discord without a webhook URL",
+                    detail="Add at least one Discord webhook before enabling",
                 )
             integration.enabled = wants_enabled
             if not wants_enabled:
@@ -135,43 +125,21 @@ class DiscordIntegrationService:
 
         new_audit = {
             "enabled": integration.enabled,
-            "has_webhook": bool(integration.secret_encrypted),
             "status": integration.status,
         }
+        integration.configured_by_user_id = user.id
+        integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
         await self._write_audit(user, integration.id, old_audit, new_audit)
         await self.db.commit()
         await self.db.refresh(integration)
-        return await self._to_read(integration)
-
-    async def clear_webhook(
-        self, organization_id: UUID, user: User
-    ) -> DiscordIntegrationRead:
-        integration = await self.repo.ensure_integration(
-            organization_id, MessageChannel.DISCORD
-        )
-        old_audit = {
-            "enabled": integration.enabled,
-            "has_webhook": bool(integration.secret_encrypted),
-        }
-        integration.secret_encrypted = None
-        integration.enabled = False
-        integration.status = IntegrationStatus.NOT_CONNECTED.value
-        integration.configured_by_user_id = user.id
-        integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
-        await self._write_audit(
-            user,
-            integration.id,
-            old_audit,
-            {"enabled": False, "has_webhook": False},
-        )
-        await self.db.commit()
-        await self.db.refresh(integration)
-        return await self._to_read(integration)
+        return await self._to_read(organization_id, integration)
 
     async def send_test(
         self,
         organization_id: UUID,
         messaging_service,
+        *,
+        webhook_id: UUID | None = None,
     ) -> DiscordTestResult:
         org = await self.repo.get_organization(organization_id)
         if not org:
@@ -179,20 +147,36 @@ class DiscordIntegrationService:
         integration = await self.repo.get_integration(
             organization_id, MessageChannel.DISCORD
         )
-        if not integration or not integration.secret_encrypted:
+        if not integration or not integration.enabled:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Discord webhook not configured",
+                detail="Discord integration is not enabled",
             )
+        if webhook_id is None:
+            webhooks = await self.repo.list_discord_webhooks(organization_id)
+            if not webhooks:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Discord webhook not configured",
+                )
+            webhook_row = webhooks[0]
+        else:
+            webhook_row = await self.repo.get_discord_webhook(organization_id, webhook_id)
+            if not webhook_row:
+                raise HTTPException(status_code=404, detail="Webhook not found")
 
         now_utc = datetime.now(tz=ZoneInfo("UTC"))
         local_date = now_utc.astimezone(ZoneInfo(org.timezone)).date().isoformat()
         prefix = f"[Test] {local_date}\n\n"
 
+        message_type = MessageType.OPEN_SEAT_DIGEST
         digest, _org = await messaging_service.build_preview_digest(
-            organization_id, now_utc=now_utc
+            organization_id, message_type, now_utc=now_utc
         )
-        languages = messaging_service._languages(org)
+        schedule = await messaging_service.repo.ensure_schedule(
+            organization_id, message_type
+        )
+        languages = list(schedule.languages or [])
         dispatcher = DiscordDispatcher(client=self._client)
 
         if digest.is_empty or not languages:
@@ -206,7 +190,7 @@ class DiscordIntegrationService:
                 content = content[:1997] + "..."
 
         try:
-            webhook_url = decrypt_secret(integration.secret_encrypted)
+            webhook_url = decrypt_secret(webhook_row.secret_encrypted)
             await self._client.send_content(webhook_url, content)
             integration.status = IntegrationStatus.CONNECTED.value
             integration.last_success_at = now_utc

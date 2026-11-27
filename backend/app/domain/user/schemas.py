@@ -60,6 +60,7 @@ class UserOrganizationMembershipRead(BaseModel):
     organization_name: str
     organization_slug: str
     role: OrganizationMembershipRole
+    icon_url: Optional[str] = None
 
 
 class UserOrganizationMembershipsUpdate(BaseModel):

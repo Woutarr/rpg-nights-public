@@ -63,8 +63,8 @@ export function AdminSidebar() {
         { href: '/admin/sessions', label: t('sessionsNav') },
         { href: '/admin/night-series', label: t('nightSeries') },
         { href: '/admin/venues', label: t('venues') },
-        { href: '/admin/game-systems', label: t('gameSystems') },
         { href: '/admin/members', label: t('membersNav') },
+        { href: '/admin/organization', label: t('orgSettingsNav') },
       ],
     };
 
@@ -84,6 +84,7 @@ export function AdminSidebar() {
           items: [
             { href: '/admin/users', label: t('users') },
             { href: '/admin/organizations', label: t('organizationsNav') },
+            { href: '/admin/game-systems', label: t('gameSystems') },
             { href: '/admin/messaging-overview', label: t('messagingOverviewNav') },
           ],
         }

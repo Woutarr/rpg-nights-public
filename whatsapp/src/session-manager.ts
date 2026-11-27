@@ -27,10 +27,13 @@ type ManagedSession = {
   public: SessionPublic;
   reconnectAttempts: number;
   reconnectTimer?: ReturnType<typeof setTimeout>;
+  pendingPairingPhone?: string;
+  pairingRequested?: boolean;
 };
 
 const sessions = new Map<string, ManagedSession>();
 const RECONNECT_DELAYS_MS = [60_000, 300_000, 900_000];
+const LINK_WAIT_MS = 20_000;
 
 function getOrCreate(orgId: string): ManagedSession {
   let session = sessions.get(orgId);
@@ -46,6 +49,43 @@ function getOrCreate(orgId: string): ManagedSession {
   return session;
 }
 
+function preserveLinkingPublic(session: ManagedSession): SessionPublic {
+  return {
+    state: "linking",
+    qr: session.public.qr,
+    pairing_code: session.public.pairing_code,
+    error: session.public.error,
+  };
+}
+
+function waitForLinkPayload(session: ManagedSession, timeoutMs: number): Promise<void> {
+  return new Promise((resolve) => {
+    const started = Date.now();
+    const tick = () => {
+      const p = session.public;
+      if (p.state === "linked") {
+        resolve();
+        return;
+      }
+      if (p.qr || p.pairing_code || p.error) {
+        resolve();
+        return;
+      }
+      if (Date.now() - started >= timeoutMs) {
+        session.public = {
+          ...p,
+          state: "linking",
+          error: p.error ?? "Timed out waiting for WhatsApp",
+        };
+        resolve();
+        return;
+      }
+      setTimeout(tick, 200);
+    };
+    tick();
+  });
+}
+
 async function openSocket(
   orgId: string,
   session: ManagedSession,
@@ -55,6 +95,7 @@ async function openSocket(
     session.sock.end(undefined);
     session.sock = null;
   }
+  const pairingPhone = options?.pairingPhone ?? session.pendingPairingPhone;
   const { version } = await fetchLatestBaileysVersion();
   const { state, saveCreds } = await useRemoteAuthState(orgId);
   const sock = makeWASocket({
@@ -67,14 +108,41 @@ async function openSocket(
     syncFullHistory: false,
   });
   session.sock = sock;
-  session.public.state = "linking";
+  if (session.public.state !== "linked") {
+    session.public = preserveLinkingPublic(session);
+    session.public.state = "linking";
+  }
 
   sock.ev.on("creds.update", saveCreds);
 
   sock.ev.on("connection.update", async (update) => {
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
-      session.public.qr = await QRCode.toDataURL(qr);
+      session.public = {
+        ...preserveLinkingPublic(session),
+        state: "linking",
+        qr: await QRCode.toDataURL(qr),
+      };
+      if (
+        pairingPhone &&
+        !state.creds.registered &&
+        !session.pairingRequested
+      ) {
+        session.pairingRequested = true;
+        const normalized = pairingPhone.replace(/\D/g, "");
+        try {
+          const code = await sock.requestPairingCode(normalized);
+          session.public = {
+            ...session.public,
+            pairing_code: code,
+          };
+        } catch (err) {
+          session.public = {
+            ...session.public,
+            error: err instanceof Error ? err.message : "pairing failed",
+          };
+        }
+      }
     }
     if (connection === "open") {
       session.public = {
@@ -82,31 +150,41 @@ async function openSocket(
         phone: state.creds.me?.id?.split(":")[0],
       };
       session.reconnectAttempts = 0;
+      session.pendingPairingPhone = undefined;
+      session.pairingRequested = false;
       await postEvent(orgId, "connected").catch(() => undefined);
     }
     if (connection === "close") {
       const code = (lastDisconnect?.error as Boom | undefined)?.output?.statusCode;
       const loggedOut = code === DisconnectReason.loggedOut;
+      const restartRequired = code === DisconnectReason.restartRequired;
       session.sock = null;
       if (loggedOut) {
         session.public = { state: "disconnected" };
+        session.pendingPairingPhone = undefined;
+        session.pairingRequested = false;
         await postEvent(orgId, "logged_out").catch(() => undefined);
+        return;
+      }
+      const wasLinking = session.public.state === "linking" || Boolean(pairingPhone);
+      if (wasLinking) {
+        session.public = preserveLinkingPublic(session);
+        session.public.state = "linking";
+        if (restartRequired) {
+          openSocket(orgId, session, { pairingPhone }).catch((err) => {
+            session.public = {
+              ...preserveLinkingPublic(session),
+              state: "linking",
+              error: err instanceof Error ? err.message : "reconnect failed",
+            };
+          });
+        }
         return;
       }
       session.public = { state: "disconnected" };
       scheduleReconnect(orgId, session);
     }
   });
-
-  if (options?.pairingPhone && !state.creds.registered) {
-    const normalized = options.pairingPhone.replace(/\D/g, "");
-    try {
-      const code = await sock.requestPairingCode(normalized);
-      session.public.pairing_code = code;
-    } catch (err) {
-      session.public.error = err instanceof Error ? err.message : "pairing failed";
-    }
-  }
 }
 
 function scheduleReconnect(orgId: string, session: ManagedSession): void {
@@ -137,14 +215,29 @@ export async function startLink(
   phone?: string,
 ): Promise<SessionPublic> {
   const session = getOrCreate(orgId);
+  if (session.reconnectTimer) {
+    clearTimeout(session.reconnectTimer);
+    session.reconnectTimer = undefined;
+  }
+  session.reconnectAttempts = 0;
+  session.pairingRequested = false;
+  session.pendingPairingPhone = method === "pairing" ? phone : undefined;
   session.public = { state: "linking" };
   if (method === "pairing" && !phone) {
     session.public.error = "phone required for pairing";
     return { ...session.public };
   }
-  await openSocket(orgId, session, {
-    pairingPhone: method === "pairing" ? phone : undefined,
-  });
+  try {
+    await openSocket(orgId, session, {
+      pairingPhone: method === "pairing" ? phone : undefined,
+    });
+    await waitForLinkPayload(session, LINK_WAIT_MS);
+  } catch (err) {
+    session.public = {
+      state: "linking",
+      error: err instanceof Error ? err.message : "link failed",
+    };
+  }
   return { ...session.public };
 }
 

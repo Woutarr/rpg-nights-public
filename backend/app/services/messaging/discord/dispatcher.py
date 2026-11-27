@@ -9,6 +9,7 @@ from app.domain.messaging.enums import MessageChannel
 from app.infrastructure.discord_client import DiscordWebhookClient
 from app.services.messaging.digest_renderer import render_open_seat_digest
 from app.services.messaging.digest_types import OpenSeatDigest
+from app.services.messaging.dispatch_target import DispatchTarget
 
 DISCORD_CHAR_LIMIT = 2000
 
@@ -31,14 +32,24 @@ class DiscordDispatcher:
         self,
         integration: OrgChannelIntegration,
         text: str,
+        *,
+        target: DispatchTarget | None = None,
     ) -> None:
-        if not integration.secret_encrypted:
+        secret = target.discord_secret_encrypted if target else None
+        if not secret:
             raise ValueError("Discord webhook not configured")
-        webhook_url = decrypt_secret(integration.secret_encrypted)
+        webhook_url = decrypt_secret(secret)
         await self._client.send_content(webhook_url, text)
 
-    def can_send(self, integration: OrgChannelIntegration) -> bool:
-        return bool(integration.secret_encrypted)
+    def can_send(
+        self,
+        integration: OrgChannelIntegration,
+        *,
+        target: DispatchTarget | None = None,
+    ) -> bool:
+        if not integration.enabled:
+            return False
+        return bool(target and target.discord_secret_encrypted)
 
     @property
     def part_delay_seconds(self) -> float:
