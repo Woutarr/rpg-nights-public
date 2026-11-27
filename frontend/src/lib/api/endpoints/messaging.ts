@@ -1,19 +1,24 @@
 import { api } from '../client';
 
-export interface MessagingSettings {
-  message_lang_en: boolean;
-  message_lang_nl: boolean;
+export interface MessageSchedule {
+  message_type: string;
+  label_key: string;
+  description_key: string;
+  enabled: boolean;
   local_send_time: string;
-  schedule_enabled: boolean;
+  channels: string[];
+  languages: string[];
   timezone: string;
   updated_by_user_id?: string | null;
+  last_run_outcome?: string | null;
+  last_run_date?: string | null;
 }
 
-export interface MessagingSettingsUpdate {
-  message_lang_en?: boolean;
-  message_lang_nl?: boolean;
+export interface MessageScheduleUpdate {
+  enabled?: boolean;
   local_send_time?: string;
-  schedule_enabled?: boolean;
+  channels?: string[];
+  languages?: string[];
 }
 
 export interface DigestPreview {
@@ -62,20 +67,35 @@ export interface DiscordTestResult {
 }
 
 export const messagingApi = {
-  getSettings: (organizationId: string) =>
-    api.get<MessagingSettings>(
-      `/api/v1/organizations/${organizationId}/messaging/settings`
+  listMessages: (organizationId: string) =>
+    api.get<MessageSchedule[]>(
+      `/api/v1/organizations/${organizationId}/messaging/messages`
     ),
 
-  updateSettings: (organizationId: string, data: MessagingSettingsUpdate) =>
-    api.put<MessagingSettings>(
-      `/api/v1/organizations/${organizationId}/messaging/settings`,
+  getMessage: (organizationId: string, messageType: string) =>
+    api.get<MessageSchedule>(
+      `/api/v1/organizations/${organizationId}/messaging/messages/${messageType}`
+    ),
+
+  updateMessage: (organizationId: string, messageType: string, data: MessageScheduleUpdate) =>
+    api.patch<MessageSchedule>(
+      `/api/v1/organizations/${organizationId}/messaging/messages/${messageType}`,
       data
+    ),
+
+  getMessagePreview: (organizationId: string, messageType: string) =>
+    api.get<DigestPreview>(
+      `/api/v1/organizations/${organizationId}/messaging/messages/${messageType}/preview`
     ),
 
   getDigestPreview: (organizationId: string) =>
     api.get<DigestPreview>(
       `/api/v1/organizations/${organizationId}/messaging/open-seat-digest/preview`
+    ),
+
+  listMessageRuns: (organizationId: string, messageType: string, limit = 50) =>
+    api.get<MessageRun[]>(
+      `/api/v1/organizations/${organizationId}/messaging/messages/${messageType}/runs?limit=${limit}`
     ),
 
   listRuns: (organizationId: string, limit = 50) =>

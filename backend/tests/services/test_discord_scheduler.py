@@ -81,9 +81,18 @@ async def sched_org(db_session: AsyncSession) -> Organization:
         name="Sched Org",
         slug="sched-org",
         is_public=True,
-        message_lang_en=True,
     )
     db_session.add(org)
+    await db_session.flush()
+    schedule = OrgMessageSchedule(
+        organization_id=org.id,
+        message_type=MessageType.OPEN_SEAT_DIGEST.value,
+        enabled=True,
+        languages=["en"],
+        channels=[MessageChannel.DISCORD.value, MessageChannel.WHATSAPP.value],
+        local_send_time=time(0, 0),
+    )
+    db_session.add(schedule)
     await db_session.flush()
     return org
 
@@ -239,8 +248,10 @@ async def test_dispatch_skipped_when_previous_retrying(
     await _dispatch_channels_for_org(
         repo=repo,
         organization_id=sched_org.id,
+        message_type=MessageType.OPEN_SEAT_DIGEST,
         digest=digest,
         languages=["en"],
+        allowed_channels={MessageChannel.DISCORD.value},
         table_ids=["t1"],
         run_local_date=date.today(),
         window_start=digest.window_start,
@@ -266,8 +277,8 @@ async def test_dispatch_per_org_isolation(db_session: AsyncSession):
     dispatcher = FakeDispatcher()
     register_dispatcher(dispatcher)
 
-    org_a = Organization(id=uuid4(), name="A", slug="org-a", is_public=True, message_lang_en=True)
-    org_b = Organization(id=uuid4(), name="B", slug="org-b", is_public=True, message_lang_en=True)
+    org_a = Organization(id=uuid4(), name="A", slug="org-a", is_public=True)
+    org_b = Organization(id=uuid4(), name="B", slug="org-b", is_public=True)
     db_session.add_all([org_a, org_b])
     await db_session.flush()
 
@@ -288,8 +299,10 @@ async def test_dispatch_per_org_isolation(db_session: AsyncSession):
     await _dispatch_channels_for_org(
         repo=repo,
         organization_id=org_a.id,
+        message_type=MessageType.OPEN_SEAT_DIGEST,
         digest=digest_a,
         languages=["en"],
+        allowed_channels={MessageChannel.DISCORD.value},
         table_ids=["t"],
         run_local_date=date.today(),
         window_start=digest_a.window_start,
@@ -302,8 +315,10 @@ async def test_dispatch_per_org_isolation(db_session: AsyncSession):
     await _dispatch_channels_for_org(
         repo=repo,
         organization_id=org_b.id,
+        message_type=MessageType.OPEN_SEAT_DIGEST,
         digest=_empty_digest(org_b.id),
         languages=["en"],
+        allowed_channels={MessageChannel.DISCORD.value},
         table_ids=["t2"],
         run_local_date=date.today(),
         window_start=now - timedelta(hours=1),
@@ -331,7 +346,9 @@ async def test_preview_uses_internal_run_table_ids(db_session: AsyncSession, sch
     await db_session.commit()
 
     service = MessagingService(db_session)
-    digest, _ = await service.build_preview_digest(sched_org.id, now_utc=now)
+    digest, _ = await service.build_preview_digest(
+        sched_org.id, MessageType.OPEN_SEAT_DIGEST, now_utc=now
+    )
     assert digest.window_start == run.window_start
     assert digest.window_end == run.window_end
 
@@ -396,7 +413,6 @@ async def test_scheduler_due_run_sends_discord(db_session: AsyncSession):
         name="Discord Org",
         slug="discord-org",
         is_public=True,
-        message_lang_en=True,
     )
     db_session.add(org)
     await db_session.flush()
@@ -407,6 +423,8 @@ async def test_scheduler_due_run_sends_discord(db_session: AsyncSession):
             message_type=MessageType.OPEN_SEAT_DIGEST.value,
             local_send_time=time(0, 0),
             enabled=True,
+            languages=["en"],
+            channels=[MessageChannel.DISCORD.value],
         )
     )
     db_session.add(

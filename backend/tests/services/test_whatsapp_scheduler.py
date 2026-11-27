@@ -22,7 +22,7 @@ async def test_whatsapp_skipped_when_needs_attention(db_session: AsyncSession):
     clear_dispatchers()
     register_dispatcher(WhatsAppDispatcher())
 
-    org = Organization(id=uuid4(), name="WA", slug="wa-org", is_public=True, message_lang_en=True)
+    org = Organization(id=uuid4(), name="WA", slug="wa-org", is_public=True)
     db_session.add(org)
     await db_session.flush()
 
@@ -50,8 +50,10 @@ async def test_whatsapp_skipped_when_needs_attention(db_session: AsyncSession):
     await _dispatch_channels_for_org(
         repo=repo,
         organization_id=org.id,
+        message_type=MessageType.OPEN_SEAT_DIGEST,
         digest=digest,
         languages=["en"],
+        allowed_channels={MessageChannel.WHATSAPP.value},
         table_ids=["t"],
         run_local_date=date.today(),
         window_start=now,

@@ -1,4 +1,4 @@
-"""Application service for organisation messaging settings and previews."""
+"""Application service for organisation message schedules and previews."""
 from __future__ import annotations
 
 from datetime import datetime
@@ -13,99 +13,142 @@ from app.domain.messaging.enums import MessageChannel, MessageType
 from app.domain.messaging.schemas import (
     DigestPreviewRead,
     MessageRunRead,
-    MessagingSettingsRead,
-    MessagingSettingsUpdate,
+    MessageScheduleRead,
+    MessageScheduleUpdate,
 )
 from app.domain.user.entity import User
 from app.infrastructure.messaging_repository import MessagingRepository
-from app.services.messaging.digest_builder import OpenSeatDigestBuilder
 from app.services.messaging.digest_renderer import render_open_seat_digest
+from app.services.messaging.message_types import (
+    MESSAGE_TYPE_REGISTRY,
+    get_message_definition,
+    registered_message_types,
+)
 
 
 class MessagingService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
         self.repo = MessagingRepository(db)
-        self.builder = OpenSeatDigestBuilder(db)
 
-    def _languages(self, org) -> List[str]:
-        langs: List[str] = []
-        if org.message_lang_en:
-            langs.append("en")
-        if org.message_lang_nl:
-            langs.append("nl")
-        return langs
-
-    async def get_settings(self, organization_id: UUID) -> MessagingSettingsRead:
-        org = await self.repo.get_organization(organization_id)
-        if not org:
-            raise HTTPException(status_code=404, detail="Organization not found")
-        schedule = await self.repo.ensure_schedule(organization_id)
-        await self.db.commit()
-        return MessagingSettingsRead(
-            message_lang_en=org.message_lang_en,
-            message_lang_nl=org.message_lang_nl,
-            local_send_time=schedule.local_send_time,
-            schedule_enabled=schedule.enabled,
-            timezone=org.timezone,
-            updated_by_user_id=schedule.updated_by_user_id,
-        )
-
-    async def update_settings(
-        self,
-        organization_id: UUID,
-        payload: MessagingSettingsUpdate,
-        user: User,
-    ) -> MessagingSettingsRead:
-        org = await self.repo.get_organization(organization_id)
-        if not org:
-            raise HTTPException(status_code=404, detail="Organization not found")
-
-        data = payload.model_dump(exclude_unset=True)
-        if "message_lang_en" in data:
-            org.message_lang_en = data["message_lang_en"]
-        if "message_lang_nl" in data:
-            org.message_lang_nl = data["message_lang_nl"]
-
-        en = org.message_lang_en
-        nl = org.message_lang_nl
-        if not en and not nl:
+    def _validate_schedule_payload(self, languages: List[str], channels: List[str]) -> None:
+        valid_channels = {c.value for c in MessageChannel if c != MessageChannel.INTERNAL}
+        if channels and any(ch not in valid_channels for ch in channels):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail="At least one digest language must be enabled",
+                detail="Invalid channel",
+            )
+        if languages and not any(lang in ("en", "nl") for lang in languages):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="At least one supported language is required",
             )
 
-        schedule = await self.repo.ensure_schedule(organization_id)
+    async def _to_schedule_read(
+        self, organization_id: UUID, message_type: MessageType
+    ) -> MessageScheduleRead:
+        org = await self.repo.get_organization(organization_id)
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        definition = get_message_definition(message_type)
+        if not definition:
+            raise HTTPException(status_code=404, detail="Unknown message type")
+        schedule = await self.repo.ensure_schedule(organization_id, message_type)
+        latest = await self.repo.get_latest_run(
+            organization_id, message_type, channel=MessageChannel.INTERNAL
+        )
+        return MessageScheduleRead(
+            message_type=message_type.value,
+            label_key=definition.label_key,
+            description_key=definition.description_key,
+            enabled=schedule.enabled,
+            local_send_time=schedule.local_send_time,
+            channels=list(schedule.channels or []),
+            languages=list(schedule.languages or []),
+            timezone=org.timezone,
+            updated_by_user_id=schedule.updated_by_user_id,
+            last_run_outcome=latest.outcome if latest else None,
+            last_run_date=latest.run_local_date if latest else None,
+        )
+
+    async def list_messages(self, organization_id: UUID) -> List[MessageScheduleRead]:
+        org = await self.repo.get_organization(organization_id)
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        items: List[MessageScheduleRead] = []
+        for message_type in registered_message_types():
+            await self.repo.ensure_schedule(organization_id, message_type)
+        await self.db.commit()
+        for message_type in registered_message_types():
+            items.append(await self._to_schedule_read(organization_id, message_type))
+        return items
+
+    async def get_message(
+        self, organization_id: UUID, message_type: MessageType
+    ) -> MessageScheduleRead:
+        return await self._to_schedule_read(organization_id, message_type)
+
+    async def update_message(
+        self,
+        organization_id: UUID,
+        message_type: MessageType,
+        payload: MessageScheduleUpdate,
+        user: User,
+    ) -> MessageScheduleRead:
+        if not get_message_definition(message_type):
+            raise HTTPException(status_code=404, detail="Unknown message type")
+        schedule = await self.repo.ensure_schedule(organization_id, message_type)
+        data = payload.model_dump(exclude_unset=True)
+
+        next_languages = list(schedule.languages or [])
+        next_channels = list(schedule.channels or [])
+        if "languages" in data:
+            next_languages = data["languages"]
+        if "channels" in data:
+            next_channels = data["channels"]
+        if data.get("enabled", schedule.enabled) and not next_languages:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="At least one language must be enabled",
+            )
+        self._validate_schedule_payload(next_languages, next_channels)
+
+        if "enabled" in data:
+            schedule.enabled = data["enabled"]
         if "local_send_time" in data:
             schedule.local_send_time = data["local_send_time"]
-        if "schedule_enabled" in data:
-            schedule.enabled = data["schedule_enabled"]
+        if "languages" in data:
+            schedule.languages = data["languages"]
+        if "channels" in data:
+            schedule.channels = data["channels"]
         schedule.updated_by_user_id = user.id
-
         await self.db.commit()
-        await self.db.refresh(org)
-        await self.db.refresh(schedule)
-        return await self.get_settings(organization_id)
+        return await self._to_schedule_read(organization_id, message_type)
 
     async def build_preview_digest(
         self,
         organization_id: UUID,
+        message_type: MessageType,
         *,
         now_utc: Optional[datetime] = None,
     ):
+        definition = get_message_definition(message_type)
+        if not definition:
+            raise HTTPException(status_code=404, detail="Unknown message type")
         org = await self.repo.get_organization(organization_id)
         if not org:
             raise HTTPException(status_code=404, detail="Organization not found")
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        builder = definition.build_digest(self.db)
         run_local_date = now_utc.astimezone(ZoneInfo(org.timezone)).date()
         internal_run = await self.repo.get_run_for_local_date(
             organization_id,
-            MessageType.OPEN_SEAT_DIGEST,
+            message_type,
             MessageChannel.INTERNAL,
             run_local_date,
         )
         if internal_run and internal_run.table_ids:
-            digest = await self.builder.build_from_table_ids(
+            digest = await builder.build_from_table_ids(
                 organization_id,
                 [UUID(str(t)) for t in internal_run.table_ids],
                 now_utc=now_utc,
@@ -113,25 +156,25 @@ class MessagingService:
                 window_end=internal_run.window_end,
             )
         else:
-            digest = await self.builder.build(organization_id, now_utc=now_utc)
+            digest = await builder.build(organization_id, now_utc=now_utc)
         return digest, org
 
-    async def preview_digest(
+    async def preview_message(
         self,
         organization_id: UUID,
+        message_type: MessageType,
         *,
         now_utc: Optional[datetime] = None,
     ) -> DigestPreviewRead:
+        schedule = await self.repo.ensure_schedule(organization_id, message_type)
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
-        digest, org = await self.build_preview_digest(
-            organization_id, now_utc=now_utc
+        digest, _org = await self.build_preview_digest(
+            organization_id, message_type, now_utc=now_utc
         )
-        languages = self._languages(org)
-        parts = (
-            render_open_seat_digest(digest, languages=languages)
-            if languages
-            else []
-        )
+        languages = list(schedule.languages or [])
+        parts: List[str] = []
+        if message_type == MessageType.OPEN_SEAT_DIGEST and languages:
+            parts = render_open_seat_digest(digest, languages=languages)
         return DigestPreviewRead(
             target_date=digest.target_date,
             parts=parts,
@@ -141,9 +184,16 @@ class MessagingService:
             window_end=digest.window_end,
         )
 
-    async def list_runs(self, organization_id: UUID, limit: int = 50) -> List[MessageRunRead]:
+    async def list_runs(
+        self,
+        organization_id: UUID,
+        message_type: Optional[MessageType] = None,
+        limit: int = 50,
+    ) -> List[MessageRunRead]:
         org = await self.repo.get_organization(organization_id)
         if not org:
             raise HTTPException(status_code=404, detail="Organization not found")
         runs = await self.repo.list_runs(organization_id, limit=limit)
+        if message_type is not None:
+            runs = [r for r in runs if r.message_type == message_type.value]
         return [MessageRunRead.model_validate(run) for run in runs]

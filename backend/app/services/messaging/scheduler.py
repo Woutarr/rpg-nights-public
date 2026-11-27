@@ -18,21 +18,16 @@ from app.domain.messaging.enums import (
     RunOutcome,
 )
 from app.infrastructure.messaging_repository import MessagingRepository
-from app.services.messaging.digest_builder import OpenSeatDigestBuilder
 from app.services.messaging.dispatch import get_dispatcher
+from app.services.messaging.message_types import get_message_definition
 
 logger = logging.getLogger(__name__)
 
 RETRY_DELAY = timedelta(minutes=5)
 
 
-def _enabled_languages(org) -> list[str]:
-    languages: list[str] = []
-    if org.message_lang_en:
-        languages.append("en")
-    if org.message_lang_nl:
-        languages.append("nl")
-    return languages
+def _schedule_languages(schedule) -> list[str]:
+    return list(schedule.languages or [])
 
 
 async def _send_run_parts(
@@ -83,8 +78,10 @@ async def _dispatch_channels_for_org(
     *,
     repo: MessagingRepository,
     organization_id: UUID,
+    message_type: MessageType,
     digest,
     languages: list[str],
+    allowed_channels: set[str],
     table_ids: list[str],
     run_local_date,
     window_start: datetime,
@@ -93,6 +90,8 @@ async def _dispatch_channels_for_org(
 ) -> None:
     integrations = await repo.list_enabled_integrations(organization_id)
     for integration in integrations:
+        if integration.channel not in allowed_channels:
+            continue
         try:
             channel = MessageChannel(integration.channel)
         except ValueError:
@@ -103,7 +102,7 @@ async def _dispatch_channels_for_org(
 
         existing_today = await repo.get_run_for_local_date(
             organization_id,
-            MessageType.OPEN_SEAT_DIGEST,
+            message_type,
             channel,
             run_local_date,
         )
@@ -111,12 +110,12 @@ async def _dispatch_channels_for_org(
             continue
 
         retrying = await repo.get_retrying_run(
-            organization_id, MessageType.OPEN_SEAT_DIGEST, channel
+            organization_id, message_type, channel
         )
         if retrying:
             await repo.create_run(
                 organization_id=organization_id,
-                message_type=MessageType.OPEN_SEAT_DIGEST,
+                message_type=message_type,
                 channel=channel,
                 run_local_date=run_local_date,
                 window_start=window_start,
@@ -133,7 +132,7 @@ async def _dispatch_channels_for_org(
         if not can_send:
             await repo.create_run(
                 organization_id=organization_id,
-                message_type=MessageType.OPEN_SEAT_DIGEST,
+                message_type=message_type,
                 channel=channel,
                 run_local_date=run_local_date,
                 window_start=window_start,
@@ -147,7 +146,7 @@ async def _dispatch_channels_for_org(
         parts = dispatcher.render(digest, languages)
         run = await repo.create_run(
             organization_id=organization_id,
-            message_type=MessageType.OPEN_SEAT_DIGEST,
+            message_type=message_type,
             channel=channel,
             run_local_date=run_local_date,
             window_start=window_start,
@@ -167,14 +166,20 @@ async def _dispatch_channels_for_org(
 
 
 async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> None:
-    """Run open-seat digest jobs for all orgs whose local send time has passed."""
+    """Run due message jobs for all enabled schedules."""
     now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
     repo = MessagingRepository(db)
-    builder = OpenSeatDigestBuilder(db)
-    schedules = await repo.list_enabled_schedules(MessageType.OPEN_SEAT_DIGEST)
+    schedules = await repo.list_all_enabled_schedules()
 
     for schedule in schedules:
         try:
+            try:
+                message_type = MessageType(schedule.message_type)
+            except ValueError:
+                continue
+            definition = get_message_definition(message_type)
+            if not definition:
+                continue
             org = await repo.get_organization(schedule.organization_id)
             if not org:
                 continue
@@ -186,15 +191,17 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
             run_local_date = now_local.date()
             existing = await repo.get_run_for_local_date(
                 schedule.organization_id,
-                MessageType.OPEN_SEAT_DIGEST,
+                message_type,
                 MessageChannel.INTERNAL,
                 run_local_date,
             )
             if existing:
                 continue
 
+            builder = definition.build_digest(db)
             digest = await builder.build(schedule.organization_id, now_utc=now_utc)
-            languages = _enabled_languages(org)
+            languages = _schedule_languages(schedule)
+            allowed_channels = set(schedule.channels or [])
             table_ids = [
                 str(row.table_id)
                 for group in digest.venue_groups
@@ -207,7 +214,7 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
             )
             await repo.create_run(
                 organization_id=schedule.organization_id,
-                message_type=MessageType.OPEN_SEAT_DIGEST,
+                message_type=message_type,
                 channel=MessageChannel.INTERNAL,
                 run_local_date=run_local_date,
                 window_start=digest.window_start,
@@ -220,8 +227,10 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
                 await _dispatch_channels_for_org(
                     repo=repo,
                     organization_id=schedule.organization_id,
+                    message_type=message_type,
                     digest=digest,
                     languages=languages,
+                    allowed_channels=allowed_channels,
                     table_ids=table_ids,
                     run_local_date=run_local_date,
                     window_start=digest.window_start,
@@ -232,7 +241,9 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
             await db.commit()
         except Exception:
             logger.exception(
-                "Open-seat digest failed for org %s", schedule.organization_id
+                "Message job failed for org %s type %s",
+                schedule.organization_id,
+                schedule.message_type,
             )
             await db.rollback()
 

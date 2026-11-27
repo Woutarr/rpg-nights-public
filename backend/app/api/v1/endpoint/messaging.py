@@ -8,14 +8,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps.auth import get_current_active_user
 from app.api.deps.permissions import assert_same_organization
 from app.core.database import get_db
+from app.domain.messaging.enums import MessageType
 from app.domain.messaging.schemas import (
     DigestPreviewRead,
     DiscordIntegrationRead,
     DiscordIntegrationUpdate,
     DiscordTestResult,
     MessageRunRead,
-    MessagingSettingsRead,
-    MessagingSettingsUpdate,
+    MessageScheduleRead,
+    MessageScheduleUpdate,
     WhatsAppGroupList,
     WhatsAppGroupSelect,
     WhatsAppIntegrationRead,
@@ -32,27 +33,62 @@ from app.services.messaging.whatsapp_integration_service import WhatsAppIntegrat
 router = APIRouter()
 
 
-@router.get("/{organization_id}/messaging/settings", response_model=MessagingSettingsRead)
-async def get_messaging_settings(
+@router.get(
+    "/{organization_id}/messaging/messages",
+    response_model=List[MessageScheduleRead],
+)
+async def list_message_schedules(
     organization_id: UUID,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     await assert_same_organization(current_user, organization_id, db)
-    return await MessagingService(db).get_settings(organization_id)
+    return await MessagingService(db).list_messages(organization_id)
 
 
-@router.put("/{organization_id}/messaging/settings", response_model=MessagingSettingsRead)
-async def update_messaging_settings(
+@router.get(
+    "/{organization_id}/messaging/messages/{message_type}",
+    response_model=MessageScheduleRead,
+)
+async def get_message_schedule(
     organization_id: UUID,
-    payload: MessagingSettingsUpdate,
+    message_type: MessageType,
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
     await assert_same_organization(current_user, organization_id, db)
-    return await MessagingService(db).update_settings(
-        organization_id, payload, current_user
+    return await MessagingService(db).get_message(organization_id, message_type)
+
+
+@router.patch(
+    "/{organization_id}/messaging/messages/{message_type}",
+    response_model=MessageScheduleRead,
+)
+async def update_message_schedule(
+    organization_id: UUID,
+    message_type: MessageType,
+    payload: MessageScheduleUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await MessagingService(db).update_message(
+        organization_id, message_type, payload, current_user
     )
+
+
+@router.get(
+    "/{organization_id}/messaging/messages/{message_type}/preview",
+    response_model=DigestPreviewRead,
+)
+async def preview_message(
+    organization_id: UUID,
+    message_type: MessageType,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await MessagingService(db).preview_message(organization_id, message_type)
 
 
 @router.get(
@@ -65,7 +101,26 @@ async def preview_open_seat_digest(
     current_user: User = Depends(get_current_active_user),
 ):
     await assert_same_organization(current_user, organization_id, db)
-    return await MessagingService(db).preview_digest(organization_id)
+    return await MessagingService(db).preview_message(
+        organization_id, MessageType.OPEN_SEAT_DIGEST
+    )
+
+
+@router.get(
+    "/{organization_id}/messaging/messages/{message_type}/runs",
+    response_model=List[MessageRunRead],
+)
+async def list_message_runs(
+    organization_id: UUID,
+    message_type: MessageType,
+    limit: int = 50,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await MessagingService(db).list_runs(
+        organization_id, message_type=message_type, limit=limit
+    )
 
 
 @router.get(

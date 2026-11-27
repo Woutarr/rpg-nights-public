@@ -8,25 +8,28 @@ from uuid import UUID
 from pydantic import BaseModel, Field, field_validator, model_validator
 
 
-class MessagingSettingsRead(BaseModel):
-    message_lang_en: bool
-    message_lang_nl: bool
+class MessageScheduleRead(BaseModel):
+    message_type: str
+    label_key: str
+    description_key: str
+    enabled: bool
     local_send_time: time
-    schedule_enabled: bool
+    channels: List[str]
+    languages: List[str]
     timezone: str
     updated_by_user_id: Optional[UUID] = None
+    last_run_outcome: Optional[str] = None
+    last_run_date: Optional[date] = None
 
-    model_config = {"from_attributes": True}
 
-
-class MessagingSettingsUpdate(BaseModel):
-    message_lang_en: Optional[bool] = None
-    message_lang_nl: Optional[bool] = None
+class MessageScheduleUpdate(BaseModel):
+    enabled: Optional[bool] = None
     local_send_time: Optional[time] = None
-    schedule_enabled: Optional[bool] = None
+    channels: Optional[List[str]] = None
+    languages: Optional[List[str]] = None
 
     @model_validator(mode="after")
-    def at_least_one_field(self) -> "MessagingSettingsUpdate":
+    def at_least_one_field(self) -> "MessageScheduleUpdate":
         if not self.model_dump(exclude_unset=True):
             raise ValueError("At least one field must be provided")
         return self
