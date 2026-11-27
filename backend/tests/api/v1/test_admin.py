@@ -46,6 +46,67 @@ class TestListUsers:
 
         assert response.status_code == 401
 
+    async def test_list_users_search_query(
+        self, admin_client: AsyncClient, test_user: dict
+    ):
+        response = await admin_client.get(
+            "/api/v1/admin/users",
+            params={"q": test_user["email"].split("@")[0].upper()},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        emails = [u["email"] for u in data["items"]]
+        assert test_user["email"] in emails
+        assert "organizations" in data["items"][0]
+
+    async def test_list_users_filter_by_organization(
+        self,
+        admin_client: AsyncClient,
+        second_test_user: dict,
+        test_organization: dict,
+    ):
+        await admin_client.put(
+            f"/api/v1/admin/users/{second_test_user['id']}/organization-memberships",
+            json={
+                "memberships": [
+                    {"organization_id": test_organization["id"], "role": "MEMBER"}
+                ]
+            },
+        )
+        response = await admin_client.get(
+            "/api/v1/admin/users",
+            params={"organization_id": test_organization["id"]},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["total"] >= 1
+        ids = {u["id"] for u in data["items"]}
+        assert second_test_user["id"] in ids
+
+
+class TestAdminUserInvite:
+    async def test_create_invite_user(self, admin_client: AsyncClient):
+        response = await admin_client.post(
+            "/api/v1/admin/users",
+            json={
+                "email": "invite.new@example.com",
+                "full_name": "Invited Player",
+                "locale": "en",
+            },
+        )
+        assert response.status_code == 201
+        data = response.json()
+        assert data["email"] == "invite.new@example.com"
+        assert data["email_verified"] is False
+        assert data.get("invited_at")
+
+    async def test_create_invite_conflict(self, admin_client: AsyncClient, test_user: dict):
+        response = await admin_client.post(
+            "/api/v1/admin/users",
+            json={"email": test_user["email"], "full_name": "Dup"},
+        )
+        assert response.status_code == 409
+
 
 class TestPlatformStats:
     async def test_platform_stats_as_admin(self, admin_client: AsyncClient):

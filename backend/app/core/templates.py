@@ -51,6 +51,15 @@ EMAIL_STRINGS = {
         "password_reset_expiration": "This link will expire in 1 hour. If you did not request a password reset, you can safely ignore this email.",
         "password_reset_link_instruction": "If the button doesn't work, copy and paste this link into your browser:",
         "password_reset_closing": "The Structura Ludis Team",
+        "user_invite_subject": "You're invited to Structura Ludis",
+        "user_invite_greeting": "Welcome to Structura Ludis",
+        "user_invite_hello": "Hello",
+        "user_invite_intro": "An administrator created an account for you. Set your password to activate it and start booking club nights.",
+        "user_invite_action": "Accept invitation",
+        "user_invite_important": "Important",
+        "user_invite_expiration": "This link will expire in 7 days. If you were not expecting this, you can ignore this email.",
+        "user_invite_link_instruction": "If the button doesn't work, copy and paste this link into your browser:",
+        "user_invite_closing": "The Structura Ludis Team",
         "night_hello": "Hello",
         "night_table_label": "Table",
         "night_when_label": "When",
@@ -147,6 +156,15 @@ EMAIL_STRINGS = {
         "password_reset_expiration": "Ce lien expire dans 1 heure. Si vous n'avez pas fait cette demande, ignorez cet e-mail.",
         "password_reset_link_instruction": "Si le bouton ne fonctionne pas, copiez-collez ce lien dans votre navigateur :",
         "password_reset_closing": "L'équipe Structura Ludis",
+        "user_invite_subject": "Invitation à Structura Ludis",
+        "user_invite_greeting": "Bienvenue sur Structura Ludis",
+        "user_invite_hello": "Bonjour",
+        "user_invite_intro": "Un administrateur a créé un compte pour vous. Définissez votre mot de passe pour l'activer.",
+        "user_invite_action": "Accepter l'invitation",
+        "user_invite_important": "Important",
+        "user_invite_expiration": "Ce lien expire dans 7 jours. Si vous n'attendiez pas ce message, ignorez-le.",
+        "user_invite_link_instruction": "Si le bouton ne fonctionne pas, copiez-collez ce lien dans votre navigateur :",
+        "user_invite_closing": "L'équipe Structura Ludis",
         "night_hello": "Bonjour",
         "night_table_label": "Table",
         "night_when_label": "Quand",
@@ -295,6 +313,28 @@ def render_password_reset(
         expiration_text=get_string("password_reset_expiration", locale),
         link_instruction=get_string("password_reset_link_instruction", locale),
         closing_text=get_string("password_reset_closing", locale),
+    )
+
+
+def render_user_invite(
+    locale: str,
+    invite_url: str,
+    user_name: Optional[str] = None,
+) -> tuple[str, str]:
+    return render_email_template(
+        "user_invite",
+        locale=locale,
+        invite_url=invite_url,
+        user_name=user_name,
+        greeting=get_string("user_invite_greeting", locale),
+        hello_text=get_string("user_invite_hello", locale),
+        intro_text=get_string("user_invite_intro", locale),
+        action_button_text=get_string("user_invite_action", locale),
+        important_text=get_string("user_invite_important", locale),
+        expiration_text=get_string("user_invite_expiration", locale),
+        link_instruction=get_string("user_invite_link_instruction", locale),
+        closing_text=get_string("user_invite_closing", locale),
+        subject=get_string("user_invite_subject", locale),
     )
 
 

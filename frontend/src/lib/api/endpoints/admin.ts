@@ -16,8 +16,17 @@ import {
 interface ListUsersParams {
   role?: GlobalRole;
   is_active?: boolean;
+  q?: string;
+  organization_id?: string;
   skip?: number;
   limit?: number;
+}
+
+export interface AdminUserInviteCreate {
+  email: string;
+  full_name?: string | null;
+  locale?: string;
+  memberships?: { organization_id: string; role: UserOrgMembershipRole }[];
 }
 
 export type UserOrgMembershipRole = 'ADMIN' | 'GM' | 'MEMBER';
@@ -39,6 +48,8 @@ export const adminApi = {
     const searchParams = new URLSearchParams();
     if (params?.role) searchParams.set('role', params.role);
     if (params?.is_active !== undefined) searchParams.set('is_active', String(params.is_active));
+    if (params?.q) searchParams.set('q', params.q);
+    if (params?.organization_id) searchParams.set('organization_id', params.organization_id);
     if (params?.skip !== undefined) searchParams.set('skip', String(params.skip));
     if (params?.limit !== undefined) searchParams.set('limit', String(params.limit));
     if (params?.sort) searchParams.set('sort', params.sort);
@@ -115,5 +126,13 @@ export const adminApi = {
     return api.get<OrganizationAdminStats>(
       `/api/v1/admin/organizations/${organizationId}/stats`
     );
+  },
+
+  createUser: async (body: AdminUserInviteCreate): Promise<ApiResponse<AdminUser>> => {
+    return api.post<AdminUser>('/api/v1/admin/users', body);
+  },
+
+  resendInvite: async (userId: string): Promise<ApiResponse<void>> => {
+    return api.post<void>(`/api/v1/admin/users/${userId}/resend-invite`, {});
   },
 };

@@ -13,6 +13,8 @@ import {
 } from '@/components/admin/UserOrganizationMembershipEditor';
 import { useToast } from '@/contexts/ToastContext';
 import { useAuth } from '@/contexts/AuthContext';
+import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { AddUserModal } from '@/components/admin/AddUserModal';
 
 const ROLES: GlobalRole[] = ['SUPER_ADMIN', 'USER'];
 
@@ -41,12 +43,12 @@ export default function AdminUsersPage() {
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [membershipCounts, setMembershipCounts] = useState<Record<string, number>>({});
-  const [membershipSummaries, setMembershipSummaries] = useState<Record<string, string>>({});
-
-  const [search, setSearch] = useState('');
+  const [searchInput, setSearchInput] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState<string>(searchParams.get('role') || '');
   const [statusFilter, setStatusFilter] = useState('');
+  const [orgFilter, setOrgFilter] = useState('');
+  const [showAddUser, setShowAddUser] = useState(false);
 
   const [roleChangeUser, setRoleChangeUser] = useState<AdminUser | null>(null);
   const [newRole, setNewRole] = useState<GlobalRole | null>(null);
@@ -66,25 +68,14 @@ export default function AdminUsersPage() {
     [t]
   );
 
-  const refreshMembershipMeta = useCallback(async (userIds: string[]) => {
-    const counts: Record<string, number> = {};
-    const summaries: Record<string, string> = {};
-    await Promise.all(
-      userIds.map(async (id) => {
-        const r = await adminApi.getUserOrganizationMemberships(id);
-        const list = r.data ?? [];
-        counts[id] = list.length;
-        if (list.length > 0) {
-          summaries[id] =
-            list.length > 1
-              ? `${list[0].organization_name} +${list.length - 1}`
-              : list[0].organization_name;
-        }
-      })
-    );
-    setMembershipCounts((prev) => ({ ...prev, ...counts }));
-    setMembershipSummaries((prev) => ({ ...prev, ...summaries }));
-  }, []);
+  useEffect(() => {
+    const handle = setTimeout(() => setDebouncedSearch(searchInput.trim()), 300);
+    return () => clearTimeout(handle);
+  }, [searchInput]);
+
+  useEffect(() => {
+    setUserPage(0);
+  }, [debouncedSearch, roleFilter, statusFilter, orgFilter]);
 
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
@@ -93,6 +84,8 @@ export default function AdminUsersPage() {
     const params: {
       role?: GlobalRole;
       is_active?: boolean;
+      q?: string;
+      organization_id?: string;
       skip: number;
       limit: number;
     } = {
@@ -102,6 +95,8 @@ export default function AdminUsersPage() {
     if (roleFilter) params.role = roleFilter as GlobalRole;
     if (statusFilter === 'active') params.is_active = true;
     if (statusFilter === 'inactive') params.is_active = false;
+    if (debouncedSearch) params.q = debouncedSearch;
+    if (orgFilter) params.organization_id = orgFilter;
 
     const response = await adminApi.listUsers(params);
 
@@ -110,11 +105,10 @@ export default function AdminUsersPage() {
     } else if (response.data) {
       setUsers(response.data.items);
       setUserTotal(response.data.total);
-      void refreshMembershipMeta(response.data.items.map((u) => u.id));
     }
 
     setIsLoading(false);
-  }, [roleFilter, statusFilter, refreshMembershipMeta, userPage]);
+  }, [roleFilter, statusFilter, debouncedSearch, orgFilter, userPage]);
 
   useEffect(() => {
     loadUsers();
@@ -128,14 +122,33 @@ export default function AdminUsersPage() {
     organizationsApi.listAdmin().then((r) => r.data && setOrganizations(r.data));
   }, [currentUser, router]);
 
-  const filteredUsers = users.filter((user) => {
-    if (!search) return true;
-    const searchLower = search.toLowerCase();
-    return (
-      user.email.toLowerCase().includes(searchLower) ||
-      (user.full_name?.toLowerCase().includes(searchLower) ?? false)
-    );
-  });
+  const orgOptions = useMemo(
+    () => [
+      { value: '', label: t('allOrganizations') },
+      ...organizations.map((o) => ({ value: o.id, label: o.name })),
+    ],
+    [organizations, t]
+  );
+
+  const organizationSummary = (user: AdminUser) => {
+    const orgs = user.organizations ?? [];
+    if (orgs.length === 0) return null;
+    if (orgs.length === 1) return orgs[0].organization_name;
+    return `${orgs[0].organization_name} +${orgs.length - 1}`;
+  };
+
+  const isPendingInvite = (user: AdminUser) =>
+    Boolean(user.invited_at && !user.email_verified && !user.last_login);
+
+  const handleResendInvite = async (user: AdminUser) => {
+    const res = await adminApi.resendInvite(user.id);
+    if (res.error) {
+      showError(res.error.message);
+    } else {
+      showSuccess(t('inviteResent'));
+      void loadUsers();
+    }
+  };
 
   const handleRoleChange = (user: AdminUser, role: GlobalRole) => {
     if (role === user.global_role) return;
@@ -184,7 +197,7 @@ export default function AdminUsersPage() {
       return;
     }
     showSuccess(t('organizationsSaved'));
-    void refreshMembershipMeta([orgManageUser.id]);
+    void loadUsers();
     setOrgManageUser(null);
     setOrgMembershipDraft([]);
   };
@@ -236,14 +249,29 @@ export default function AdminUsersPage() {
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader title={t('title')} />
+      <AdminPageHeader
+        title={t('title')}
+        actions={
+          <Button variant="primary" onClick={() => setShowAddUser(true)}>
+            {t('addUser')}
+          </Button>
+        }
+      />
 
-      <div className="flex flex-col sm:flex-row gap-4">
-        <div className="flex-1">
+      <div className="flex flex-col sm:flex-row gap-4 flex-wrap">
+        <div className="flex-1 min-w-[12rem]">
           <Input
             placeholder={t('searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            value={searchInput}
+            onChange={(e) => setSearchInput(e.target.value)}
+          />
+        </div>
+        <div className="w-full sm:w-48">
+          <Select
+            options={orgOptions}
+            value={orgFilter}
+            onChange={(e) => setOrgFilter(e.target.value)}
+            aria-label={t('organization')}
           />
         </div>
         <div className="w-full sm:w-48">
@@ -274,7 +302,7 @@ export default function AdminUsersPage() {
                 />
               ))}
             </div>
-          ) : filteredUsers.length === 0 ? (
+          ) : users.length === 0 ? (
             <div className="p-6 text-center">
               <p style={{ color: 'var(--color-text-muted)' }}>{t('noUsers')}</p>
             </div>
@@ -313,7 +341,7 @@ export default function AdminUsersPage() {
                   </tr>
                 </thead>
                 <tbody>
-                  {filteredUsers.map((user) => (
+                  {users.map((user) => (
                     <tr
                       key={user.id}
                       className="border-b last:border-0 hover:bg-slate-50 dark:hover:bg-slate-800/50"
@@ -328,11 +356,15 @@ export default function AdminUsersPage() {
                         <span style={{ color: 'var(--color-text-secondary)' }}>
                           {user.email}
                         </span>
-                        {!user.email_verified && (
+                        {isPendingInvite(user) ? (
+                          <Badge variant="warning" className="ml-2">
+                            {t('pendingInvite')}
+                          </Badge>
+                        ) : !user.email_verified ? (
                           <span className="ml-2 text-xs" style={{ color: 'var(--color-text-warning)' }}>
                             ({t('unverified')})
                           </span>
-                        )}
+                        ) : null}
                       </td>
                       <td className="p-4">
                         <Select
@@ -352,13 +384,13 @@ export default function AdminUsersPage() {
                           '—'
                         ) : (
                           <Button variant="ghost" size="sm" onClick={() => openOrgManage(user)}>
-                            {membershipCounts[user.id]
+                            {(user.organizations?.length ?? 0) > 0
                               ? t('manageOrganizationsCount', {
-                                  count: membershipCounts[user.id],
+                                  count: user.organizations?.length ?? 0,
                                 })
-                              : membershipSummaries[user.id]
+                              : organizationSummary(user)
                                 ? t('manageOrganizationsShort', {
-                                    label: membershipSummaries[user.id],
+                                    label: organizationSummary(user) ?? '',
                                   })
                                 : t('manageOrganizations')}
                           </Button>
@@ -387,13 +419,24 @@ export default function AdminUsersPage() {
                             {t('currentUser')}
                           </span>
                         ) : (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleStatusToggle(user)}
-                          >
-                            {user.is_active ? t('deactivate') : t('activate')}
-                          </Button>
+                          <div className="flex flex-col items-end gap-1">
+                            {isPendingInvite(user) ? (
+                              <Button
+                                variant="ghost"
+                                size="sm"
+                                onClick={() => void handleResendInvite(user)}
+                              >
+                                {t('resendInvite')}
+                              </Button>
+                            ) : null}
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleStatusToggle(user)}
+                            >
+                              {user.is_active ? t('deactivate') : t('activate')}
+                            </Button>
+                          </div>
                         )}
                       </td>
                     </tr>
@@ -474,6 +517,13 @@ export default function AdminUsersPage() {
           disabled={isSubmitting}
         />
       </ConfirmDialog>
+
+      <AddUserModal
+        isOpen={showAddUser}
+        onClose={() => setShowAddUser(false)}
+        organizations={organizations}
+        onCreated={() => void loadUsers()}
+      />
 
       <ConfirmDialog
         isOpen={!!statusChangeUser}

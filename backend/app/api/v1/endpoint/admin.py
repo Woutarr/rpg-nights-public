@@ -13,7 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.database import get_db
 from app.domain.user.entity import User
 from app.domain.user.schemas import (
-    PaginatedUsersResponse,
+    AdminUserInviteCreate,
+    AdminUserRead,
+    PaginatedAdminUsersResponse,
     UserOrganizationMembershipRead,
     UserOrganizationMembershipsUpdate,
     UserRead,
@@ -26,48 +28,56 @@ from app.services.organization_membership import OrganizationMembershipService
 from app.domain.organization.entity import OrganizationMembership
 from app.api.deps.permissions import assert_same_organization
 from app.services.admin_org_stats import get_organization_admin_stats
+from app.services.admin_user_service import AdminUserService
 
 router = APIRouter()
 
 require_admin = require_org_platform_admin
 
 
-@router.get("/users", response_model=PaginatedUsersResponse)
+@router.get("/users", response_model=PaginatedAdminUsersResponse)
 async def list_users(
     role: Optional[str] = None,
     is_active: Optional[bool] = None,
+    q: Optional[str] = None,
+    organization_id: Optional[UUID] = None,
     skip: int = 0,
     limit: int = 50,
     sort: str = "name",
     _: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
-    base = select(User)
-    if role:
-        base = base.where(User.global_role == role)
-    if is_active is not None:
-        base = base.where(User.is_active == is_active)
+    svc = AdminUserService(db)
+    items, total = await svc.list_users(
+        role=role,
+        is_active=is_active,
+        q=q,
+        organization_id=organization_id,
+        skip=skip,
+        limit=limit,
+        sort=sort,
+    )
+    return PaginatedAdminUsersResponse(items=items, total=total)
 
-    count_q = select(func.count(User.id))
-    if role:
-        count_q = count_q.where(User.global_role == role)
-    if is_active is not None:
-        count_q = count_q.where(User.is_active == is_active)
-    total = (await db.execute(count_q)).scalar() or 0
 
-    order = User.email.asc()
-    if sort == "-name":
-        order = User.full_name.desc().nullslast()
-    elif sort == "name":
-        order = User.full_name.asc().nullslast()
-    elif sort == "-email":
-        order = User.email.desc()
-    elif sort == "email":
-        order = User.email.asc()
+@router.post("/users", response_model=AdminUserRead, status_code=status.HTTP_201_CREATED)
+async def create_user_invite(
+    body: AdminUserInviteCreate,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = AdminUserService(db)
+    return await svc.create_invited_user(body)
 
-    query = base.order_by(order).offset(skip).limit(limit)
-    result = await db.execute(query)
-    return PaginatedUsersResponse(items=result.scalars().all(), total=total)
+
+@router.post("/users/{user_id}/resend-invite", status_code=status.HTTP_204_NO_CONTENT)
+async def resend_user_invite(
+    user_id: UUID,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = AdminUserService(db)
+    await svc.resend_invite(user_id)
 
 
 @router.get("/users/{user_id}", response_model=UserRead)

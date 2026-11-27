@@ -90,6 +90,29 @@ class PaginatedUsersResponse(BaseModel):
     total: int
 
 
+class AdminUserOrganizationSummary(BaseModel):
+    organization_id: UUID
+    organization_name: str
+    role: OrganizationMembershipRole
+
+
+class AdminUserRead(UserRead):
+    invited_at: Optional[datetime] = None
+    organizations: List[AdminUserOrganizationSummary] = Field(default_factory=list)
+
+
+class AdminUserInviteCreate(BaseModel):
+    email: EmailStr
+    full_name: Optional[str] = Field(None, max_length=255)
+    locale: str = Field(default="en", max_length=10)
+    memberships: List[UserOrganizationMembershipItem] = Field(default_factory=list)
+
+
+class PaginatedAdminUsersResponse(BaseModel):
+    items: List[AdminUserRead]
+    total: int
+
+
 class UserProfileUpdate(BaseModel):
     """Schema for updating user profile including birth_date."""
     full_name: Optional[str] = Field(None, max_length=255)
