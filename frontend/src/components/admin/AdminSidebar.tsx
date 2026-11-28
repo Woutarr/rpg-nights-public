@@ -61,6 +61,7 @@ export function AdminSidebar() {
       label: t('navGroupOrg'),
       items: [
         { href: '/admin/sessions', label: t('sessionsNav') },
+        { href: '/admin/history', label: t('historyNav') },
         { href: '/admin/night-series', label: t('nightSeries') },
         { href: '/admin/venues', label: t('venues') },
         { href: '/admin/members', label: t('membersNav') },

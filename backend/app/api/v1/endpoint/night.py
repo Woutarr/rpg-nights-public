@@ -1,6 +1,7 @@
 """
 Club night API: venues, series, game systems, table proposals, bookings.
 """
+from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
 
@@ -19,12 +20,15 @@ from app.domain.night.schemas import (
     GameSystemMergeRequest,
     GameSystemRead,
     MyNightBookingRead,
+    NightHistoryDetailRead,
     NightBookingRead,
     NightOccurrenceRead,
     NightSeriesCreate,
     NightSeriesRead,
     NightSeriesUpdate,
     NightTableAdminBookingRead,
+    PaginatedNightHistoryAdminResponse,
+    PaginatedNightHistoryResponse,
     PaginatedNightTableAdminResponse,
     NightTableAdminRead,
     NightTableCloseRequest,
@@ -45,6 +49,7 @@ from app.services.game_system_serialization import (
     game_system_to_read,
     resolve_game_system_image_url,
 )
+from app.services.night.history import NightHistoryService
 from app.services.night.notifications import schedule_night_email_tasks
 from app.services.night_service import NightService
 
@@ -53,6 +58,16 @@ router = APIRouter()
 
 def get_night_service(db: AsyncSession = Depends(get_db)) -> NightService:
     return NightService(db)
+
+
+def get_history_service(db: AsyncSession = Depends(get_db)) -> NightHistoryService:
+    return NightHistoryService(db)
+
+
+def _history_limit(limit: int, default: int, maximum: int = 100) -> int:
+    if limit < 1:
+        return default
+    return min(limit, maximum)
 
 
 def _dispatch_night_emails(
@@ -322,6 +337,79 @@ async def list_occurrence_tables(
             )
         )
     return out
+
+
+# --- Session history (routes before /tables/{id}) ------------------------------------
+
+@router.get("/history/played", response_model=PaginatedNightHistoryResponse)
+async def list_played_session_history(
+    skip: int = 0,
+    limit: int = 20,
+    current_user: User = Depends(get_current_active_user),
+    history: NightHistoryService = Depends(get_history_service),
+):
+    items, total = await history.list_played(
+        current_user,
+        skip=skip,
+        limit=_history_limit(limit, 20),
+    )
+    return PaginatedNightHistoryResponse(items=items, total=total)
+
+
+@router.get("/history/hosted", response_model=PaginatedNightHistoryResponse)
+async def list_hosted_session_history(
+    skip: int = 0,
+    limit: int = 20,
+    current_user: User = Depends(get_current_active_user),
+    history: NightHistoryService = Depends(get_history_service),
+):
+    items, total = await history.list_hosted(
+        current_user,
+        skip=skip,
+        limit=_history_limit(limit, 20),
+    )
+    return PaginatedNightHistoryResponse(items=items, total=total)
+
+
+@router.get(
+    "/history/tables/{night_table_id}",
+    response_model=NightHistoryDetailRead,
+)
+async def get_session_history_detail(
+    night_table_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    history: NightHistoryService = Depends(get_history_service),
+):
+    return await history.get_detail(night_table_id, current_user)
+
+
+@router.get("/admin/history", response_model=PaginatedNightHistoryAdminResponse)
+async def list_admin_session_history(
+    search: Optional[str] = None,
+    organization_id: Optional[UUID] = None,
+    game_system_id: Optional[UUID] = None,
+    host_user_id: Optional[UUID] = None,
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    skip: int = 0,
+    limit: int = 50,
+    sort: str = "-starts_at",
+    current_user: User = Depends(require_admin),
+    history: NightHistoryService = Depends(get_history_service),
+):
+    items, total = await history.list_admin(
+        current_user,
+        organization_id=organization_id,
+        search=search,
+        game_system_id=game_system_id,
+        host_user_id=host_user_id,
+        date_from=date_from,
+        date_to=date_to,
+        sort=sort,
+        skip=skip,
+        limit=_history_limit(limit, 50),
+    )
+    return PaginatedNightHistoryAdminResponse(items=items, total=total)
 
 
 @router.get(

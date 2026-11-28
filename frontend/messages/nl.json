@@ -135,8 +135,29 @@
     "language": "Taal",
     "clubNights": "Spelavonden",
     "myBookings": "Mijn reserveringen",
+    "myHistory": "Mijn geschiedenis",
     "selectOrganization": "Organisatie",
     "allOrganizations": "Alle organisaties"
+  },
+  "MyHistory": {
+    "title": "Sessiegeschiedenis",
+    "tabPlayed": "Gespeeld",
+    "tabHosted": "Gedraaid als GM",
+    "empty": "Nog geen afgelopen sessies in dit tabblad.",
+    "details": "Details",
+    "loadMore": "Meer laden"
+  },
+  "SessionHistory": {
+    "detailTitle": "Sessiedetails",
+    "gameSystem": "Speelsysteem",
+    "venue": "Locatie",
+    "gm": "Spelleider",
+    "language": "Taal",
+    "players": "Spelers",
+    "noPlayers": "Geen bevestigde spelers",
+    "paid": "Betaald",
+    "unpaid": "Niet betaald",
+    "close": "Sluiten"
   },
   "MyBookings": {
     "title": "Mijn reserveringen",
@@ -284,6 +305,27 @@
       "emailRequired": "Vul een e-mailadres in"
     },
     "nightSeries": "Spelavond-reeksen",
+    "historyNav": "Sessiegeschiedenis",
+    "history": {
+      "title": "Sessiegeschiedenis",
+      "description": "Afgelopen spelavond-tafels voor jouw organisatie(s).",
+      "searchPlaceholder": "Titel, GM of systeem…",
+      "allOrganizations": "Alle organisaties",
+      "dateFrom": "Van datum",
+      "dateTo": "Tot datum",
+      "refresh": "Vernieuwen",
+      "empty": "Geen afgelopen sessies met deze filters.",
+      "colDate": "Datum",
+      "colOrg": "Organisatie",
+      "colTitle": "Titel",
+      "colGm": "GM",
+      "colSystem": "Systeem",
+      "colVenue": "Locatie",
+      "colPlayers": "Spelers",
+      "colPaid": "Betaald",
+      "viewDetails": "Details",
+      "pageSummary": "{from}–{to} van {total}"
+    },
     "sessions": {
       "title": "Spelavond-sessies",
       "search": "Zoeken",

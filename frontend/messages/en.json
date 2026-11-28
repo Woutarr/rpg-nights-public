@@ -142,8 +142,29 @@
     "language": "Language",
     "clubNights": "Game nights",
     "myBookings": "My bookings",
+    "myHistory": "My history",
     "selectOrganization": "Organisation",
     "allOrganizations": "All organisations"
+  },
+  "MyHistory": {
+    "title": "Session history",
+    "tabPlayed": "Played",
+    "tabHosted": "Ran as GM",
+    "empty": "No past sessions in this tab yet.",
+    "details": "Details",
+    "loadMore": "Load more"
+  },
+  "SessionHistory": {
+    "detailTitle": "Session details",
+    "gameSystem": "Game system",
+    "venue": "Venue",
+    "gm": "Game master",
+    "language": "Language",
+    "players": "Players",
+    "noPlayers": "No confirmed players",
+    "paid": "Paid",
+    "unpaid": "Unpaid",
+    "close": "Close"
   },
   "MyBookings": {
     "title": "My bookings",
@@ -291,6 +312,27 @@
       "emailRequired": "Enter an email address"
     },
     "nightSeries": "Night series",
+    "historyNav": "Session history",
+    "history": {
+      "title": "Session history",
+      "description": "Past club night tables for your organisation(s).",
+      "searchPlaceholder": "Title, GM, or system…",
+      "allOrganizations": "All organisations",
+      "dateFrom": "From date",
+      "dateTo": "To date",
+      "refresh": "Refresh",
+      "empty": "No past sessions match your filters.",
+      "colDate": "Date",
+      "colOrg": "Organisation",
+      "colTitle": "Title",
+      "colGm": "GM",
+      "colSystem": "System",
+      "colVenue": "Venue",
+      "colPlayers": "Players",
+      "colPaid": "Paid",
+      "viewDetails": "Details",
+      "pageSummary": "{from}–{to} of {total}"
+    },
     "sessions": {
       "title": "Night sessions",
       "search": "Search",

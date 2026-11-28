@@ -141,6 +141,40 @@ export interface NightTableAdminBooking {
   paid: boolean;
 }
 
+export interface NightHistoryItem {
+  id: string;
+  title: string;
+  status: string;
+  organization_id: string;
+  organization_name: string;
+  organization_timezone: string;
+  occurrence_starts_at: string;
+  occurrence_ends_at: string;
+  game_system_name?: string | null;
+  venue_path?: string | null;
+  host_name: string;
+  confirmed_count: number;
+  viewer_role: 'PLAYER' | 'HOST';
+}
+
+export interface NightHistoryParticipant {
+  user_id: string;
+  display_name: string;
+  paid?: boolean | null;
+}
+
+export interface NightHistoryDetail extends NightHistoryItem {
+  description?: string | null;
+  language?: string | null;
+  host: NightHistoryParticipant;
+  confirmed_players: NightHistoryParticipant[];
+}
+
+export interface NightHistoryAdminRow extends NightHistoryItem {
+  host_user_id: string;
+  paid_count: number;
+}
+
 export const nightsApi = {
   listNightOrganizers: () =>
     api.get<OrganizationSummary[]>('/api/v1/nights/organizers'),
@@ -308,6 +342,56 @@ export const nightsApi = {
     }),
 
   listMyBookings: () => api.get<MyNightBooking[]>('/api/v1/nights/my-bookings'),
+
+  listPlayedHistory: (params?: { skip?: number; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.skip !== undefined) q.set('skip', String(params.skip));
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return api.get<{ items: NightHistoryItem[]; total: number }>(
+      `/api/v1/nights/history/played${suffix}`
+    );
+  },
+
+  listHostedHistory: (params?: { skip?: number; limit?: number }) => {
+    const q = new URLSearchParams();
+    if (params?.skip !== undefined) q.set('skip', String(params.skip));
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return api.get<{ items: NightHistoryItem[]; total: number }>(
+      `/api/v1/nights/history/hosted${suffix}`
+    );
+  },
+
+  getHistoryDetail: (nightTableId: string) =>
+    api.get<NightHistoryDetail>(`/api/v1/nights/history/tables/${nightTableId}`),
+
+  listAdminHistory: (params?: {
+    search?: string;
+    organization_id?: string;
+    game_system_id?: string;
+    host_user_id?: string;
+    date_from?: string;
+    date_to?: string;
+    skip?: number;
+    limit?: number;
+    sort?: string;
+  }) => {
+    const q = new URLSearchParams();
+    if (params?.search) q.set('search', params.search);
+    if (params?.organization_id) q.set('organization_id', params.organization_id);
+    if (params?.game_system_id) q.set('game_system_id', params.game_system_id);
+    if (params?.host_user_id) q.set('host_user_id', params.host_user_id);
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.skip !== undefined) q.set('skip', String(params.skip));
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    if (params?.sort) q.set('sort', params.sort);
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return api.get<{ items: NightHistoryAdminRow[]; total: number }>(
+      `/api/v1/nights/admin/history${suffix}`
+    );
+  },
 
   bookTable: (nightTableId: string) =>
     api.post<NightBooking>(`/api/v1/nights/tables/${nightTableId}/bookings`, {}),

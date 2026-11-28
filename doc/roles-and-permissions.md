@@ -36,7 +36,7 @@ Global role changes (`PATCH /api/v1/admin/users/{id}/role`) accept only **USER**
 Logged-in users see organisation context in the header next to **Structura Ludis**:
 
 - **One organisation:** no switcher; navigation and data are scoped to that org (URL `/{org-slug}/...`).
-- **Multiple organisations:** a dropdown lists memberships; changing selection navigates to the same route under the chosen slug and persists the choice in `localStorage` for unscoped routes (`/my/bookings`, `/admin/*`).
+- **Multiple organisations:** a dropdown lists memberships; changing selection navigates to the same route under the chosen slug and persists the choice in `localStorage` for unscoped routes (`/my/bookings`, `/my/history`, `/admin/*`).
 - **SUPER_ADMIN:** dropdown lists all organisations plus **All organisations** (global club nights and admin session filters); platform pages **Users** and **Organisations** stay global.
 
 Admin menu visibility and org-scoped admin actions use the **active organisation** (or any org **ADMIN** membership when SUPER_ADMIN has **All organisations** selected).
@@ -51,7 +51,7 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 
 `frontend/src/app/[locale]/admin/layout.tsx` uses a grouped sidebar:
 
-- **Organisation:** night sessions, night series, venues, members, organisation settings (header icon upload; scoped via org switcher in the sidebar).
+- **Organisation:** night sessions, **session history** (read-only datagrid of past tables), night series, venues, members, organisation settings (header icon upload; scoped via org switcher in the sidebar).
 - **Messaging → Channels:** Discord and WhatsApp integrations (`/admin/messaging/channels`).
 - **Messaging → Messages:** per-message schedules and previews (`/admin/messaging/messages`).
 - **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email), organisations, **game systems catalog** (merge, image URL or upload), messaging overview.
@@ -105,3 +105,18 @@ With org **GM** or **ADMIN** membership: suggest and host club night tables for 
 ## SUPER_ADMIN
 
 Full platform access: all orgs, user global roles (**USER** / **SUPER_ADMIN**), organisation memberships, and unrestricted night operations where implemented.
+
+---
+
+## Session history (past club nights)
+
+A **past** table is one whose occurrence has ended (UTC), and the table and occurrence are not cancelled.
+
+| Audience | UI | API |
+|----------|-----|-----|
+| **Player** | `/my/history` → **Played** tab | `GET /api/v1/nights/history/played` (confirmed bookings only) |
+| **GM / org ADMIN** | `/my/history` → **Ran as GM** tab (if host-capable) | `GET /api/v1/nights/history/hosted` |
+| **Org ADMIN** | `/admin/history` datagrid (own orgs) | `GET /api/v1/nights/admin/history` |
+| **SUPER_ADMIN** | Same datagrid, all orgs + org filter | Same, optional `organization_id` |
+
+**Detail popup** (`GET /api/v1/nights/history/tables/{id}`): accessible to **SUPER_ADMIN**, org **ADMIN** of the table’s org, the host, or a user with a **CONFIRMED** booking on that table. Payment flags on players are visible to hosts and admins only.

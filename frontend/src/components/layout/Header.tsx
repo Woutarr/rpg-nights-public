@@ -79,6 +79,13 @@ export function Header() {
               >
                 {t('myBookings')}
               </Link>
+              <Link
+                href="/my/history"
+                className="transition-colors"
+                style={{ color: 'var(--color-text-secondary)' }}
+              >
+                {t('myHistory')}
+              </Link>
             )}
             {canAccessAdmin && (
               <Link
@@ -185,6 +192,14 @@ export function Header() {
                   onClick={closeMobileMenu}
                 >
                   {t('myBookings')}
+                </Link>
+                <Link
+                  href="/my/history"
+                  className="px-2 py-2 rounded-lg transition-colors"
+                  style={{ color: 'var(--color-text-primary)' }}
+                  onClick={closeMobileMenu}
+                >
+                  {t('myHistory')}
                 </Link>
               )}
               {canAccessAdmin && (

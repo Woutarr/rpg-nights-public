@@ -322,6 +322,50 @@ class PaginatedNightTableAdminResponse(BaseModel):
     total: int
 
 
+class NightHistoryItemRead(BaseModel):
+    id: UUID
+    title: str
+    status: str
+    organization_id: UUID
+    organization_name: str
+    organization_timezone: str
+    occurrence_starts_at: datetime
+    occurrence_ends_at: datetime
+    game_system_name: Optional[str] = None
+    venue_path: Optional[str] = None
+    host_name: str
+    confirmed_count: int = 0
+    viewer_role: Literal["PLAYER", "HOST"]
+
+
+class NightHistoryParticipantRead(BaseModel):
+    user_id: UUID
+    display_name: str
+    paid: Optional[bool] = None
+
+
+class NightHistoryDetailRead(NightHistoryItemRead):
+    description: Optional[str] = None
+    language: Optional[str] = None
+    host: NightHistoryParticipantRead
+    confirmed_players: list[NightHistoryParticipantRead] = Field(default_factory=list)
+
+
+class NightHistoryAdminRead(NightHistoryItemRead):
+    host_user_id: UUID
+    paid_count: int = 0
+
+
+class PaginatedNightHistoryResponse(BaseModel):
+    items: list[NightHistoryItemRead]
+    total: int
+
+
+class PaginatedNightHistoryAdminResponse(BaseModel):
+    items: list[NightHistoryAdminRead]
+    total: int
+
+
 class VenuePathRead(BaseModel):
     organization: str
     venue: str
