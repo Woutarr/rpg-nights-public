@@ -106,7 +106,6 @@ export default function AdminNightSeriesPage() {
       weekday: frequency === 'WEEKLY' ? Number(weekday) : undefined,
       day_of_month: frequency === 'MONTHLY' ? Number(dayOfMonth) : undefined,
       occurs_on: frequency === 'ONCE' ? occursOn : undefined,
-      open_weeks: 4,
       waitlist_enabled: waitlistEnabled,
     });
     setIsSubmitting(false);
@@ -160,7 +159,7 @@ export default function AdminNightSeriesPage() {
             className="border border-slate-200 dark:border-slate-700 rounded p-3 text-sm text-slate-700 dark:text-slate-200"
           >
             <strong>{s.name}</strong> · {s.frequency.toLowerCase()}
-            {s.frequency === 'ONCE' && s.occurs_on ? <> · {s.occurs_on}</> : <> · open {s.open_weeks} weeks</>}
+            {s.frequency === 'ONCE' && s.occurs_on ? <> · {s.occurs_on}</> : null}
           </li>
         ))}
       </ul>

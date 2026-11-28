@@ -58,7 +58,7 @@ from app.domain.user.entity import User
 from app.services.night.game_system_normalize import normalize_game_system_name
 from app.services.night.html_sanitize import sanitize_night_table_description
 from app.services.night.recurrence import (
-    iter_recurrence_dates,
+    current_open_date,
     occurrence_bounds_for_date,
 )
 
@@ -281,11 +281,6 @@ class NightService:
         return await self._get_occurrence(occurrence_id)
 
     # ------------------------------------------------------------------ window
-    def _window_end_date(self, series: NightSeries, today) -> datetime.date:
-        if series.frequency == NightSeriesFrequency.ONCE.value and series.occurs_on:
-            return series.occurs_on
-        return today + timedelta(days=series.open_weeks * 7)
-
     def is_occurrence_in_window(
         self,
         series: NightSeries,
@@ -298,11 +293,18 @@ class NightService:
         occ_date = occurrence.starts_at.astimezone(tz).date()
         if occ_date < today:
             return False
-        if series.frequency != NightSeriesFrequency.ONCE.value:
-            if occ_date > self._window_end_date(series, today):
+        if series.frequency == NightSeriesFrequency.ONCE.value:
+            if series.occurs_on is not None and occ_date != series.occurs_on:
                 return False
-        elif series.occurs_on is not None and occ_date != series.occurs_on:
-            return False
+        else:
+            target = current_open_date(
+                series.frequency,
+                series.weekday,
+                series.day_of_month,
+                today,
+            )
+            if occ_date != target:
+                return False
         if occurrence.starts_at <= now_utc:
             return False
         return True
@@ -330,29 +332,30 @@ class NightService:
                 detail="This night has already started",
             )
 
-    async def materialize_open_occurrences(self, series_id: UUID) -> list[NightOccurrence]:
+    async def materialize_open_occurrences(
+        self, series_id: UUID, now_utc: Optional[datetime] = None
+    ) -> list[NightOccurrence]:
         series = await self._get_series(series_id)
         tz_name = await self._get_org_timezone(series.organization_id)
-        now_utc = datetime.now(tz=ZoneInfo("UTC"))
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
         tz = ZoneInfo(tz_name)
         today = now_utc.astimezone(tz).date()
-        range_end = self._window_end_date(series, today)
-        if series.frequency == NightSeriesFrequency.ONCE.value and series.occurs_on:
-            range_start = min(today, series.occurs_on)
-            range_end = max(range_end, series.occurs_on)
+        if series.frequency == NightSeriesFrequency.ONCE.value:
+            if series.occurs_on is None:
+                return []
+            dates = [series.occurs_on]
+            target = series.occurs_on
         else:
-            range_start = today
+            target = current_open_date(
+                series.frequency,
+                series.weekday,
+                series.day_of_month,
+                today,
+            )
+            dates = [target]
 
         created: list[NightOccurrence] = []
-        for local_date in iter_recurrence_dates(
-            series.frequency,
-            series.weekday,
-            series.day_of_month,
-            tz_name,
-            range_start,
-            range_end,
-            occurs_on=series.occurs_on,
-        ):
+        for local_date in dates:
             starts_at, ends_at = occurrence_bounds_for_date(
                 tz_name,
                 local_date,
@@ -375,8 +378,32 @@ class NightService:
                 )
                 self.db.add(occ)
                 created.append(occ)
+        await self._drop_empty_occurrences_after(series, target, tz_name)
         await self.db.commit()
         return created
+
+    async def _drop_empty_occurrences_after(
+        self, series: NightSeries, target: datetime.date, tz_name: str
+    ) -> None:
+        """Remove later scheduled nights that have no tables."""
+        result = await self.db.execute(
+            select(NightOccurrence).where(
+                NightOccurrence.series_id == series.id,
+                NightOccurrence.status == NightOccurrenceStatus.SCHEDULED.value,
+            )
+        )
+        tz = ZoneInfo(tz_name)
+        for occ in result.scalars().all():
+            occ_date = occ.starts_at.astimezone(tz).date()
+            if occ_date <= target:
+                continue
+            table_count = await self.db.execute(
+                select(func.count())
+                .select_from(NightTable)
+                .where(NightTable.occurrence_id == occ.id)
+            )
+            if table_count.scalar_one() == 0:
+                await self.db.delete(occ)
 
     async def run_archive_sweep(self, now_utc: Optional[datetime] = None) -> int:
         """Move eligible tables to ARCHIVED. Returns number of rows updated."""
@@ -448,8 +475,10 @@ class NightService:
         self,
         organization_id: Optional[UUID] = None,
         viewer: Optional[User] = None,
+        now_utc: Optional[datetime] = None,
     ) -> list[NightOccurrence]:
-        await self.run_archive_sweep()
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        await self.run_archive_sweep(now_utc)
         visible_orgs = {
             org.id for org in await self.list_night_organizers(viewer)
         }
@@ -467,12 +496,11 @@ class NightService:
             ]
 
         all_occ: list[NightOccurrence] = []
-        now_utc = datetime.now(tz=ZoneInfo("UTC"))
         org_tz = await self._org_timezones(
             {s.organization_id for s in series_list}
         )
         for series in series_list:
-            await self.materialize_open_occurrences(series.id)
+            await self.materialize_open_occurrences(series.id, now_utc=now_utc)
         result = await self.db.execute(
             select(NightOccurrence)
             .options(selectinload(NightOccurrence.series))

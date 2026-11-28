@@ -54,6 +54,39 @@ def iter_recurrence_dates(
         raise ValueError(f"Unknown frequency: {frequency}")
 
 
+def _monthly_occurrence_date(year: int, month: int, day_of_month: int) -> date:
+    last_day = monthrange(year, month)[1]
+    return date(year, month, min(day_of_month, last_day))
+
+
+def current_open_date(
+    frequency: str,
+    weekday: int | None,
+    day_of_month: int | None,
+    today: date,
+) -> date:
+    """The single local date that should be the open night.
+
+    On a recurrence day, that day. Otherwise the next recurrence day.
+    One-off series are not handled here.
+    """
+    if frequency == NightSeriesFrequency.WEEKLY.value:
+        if weekday is None:
+            raise ValueError("weekday is required for weekly series")
+        days_ahead = (weekday - today.weekday()) % 7
+        return today + timedelta(days=days_ahead)
+    if frequency == NightSeriesFrequency.MONTHLY.value:
+        if day_of_month is None:
+            raise ValueError("day_of_month is required for monthly series")
+        this_month = _monthly_occurrence_date(today.year, today.month, day_of_month)
+        if today <= this_month:
+            return this_month
+        if today.month == 12:
+            return _monthly_occurrence_date(today.year + 1, 1, day_of_month)
+        return _monthly_occurrence_date(today.year, today.month + 1, day_of_month)
+    raise ValueError(f"current_open_date does not apply to frequency {frequency}")
+
+
 def occurrence_bounds_for_date(
     tz_name: str,
     local_date: date,

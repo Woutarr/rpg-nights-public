@@ -5,6 +5,7 @@ import pytest
 
 from app.services.night.game_system_normalize import normalize_game_system_name
 from app.services.night.recurrence import (
+    current_open_date,
     iter_recurrence_dates,
     occurrence_bounds_for_date,
 )
@@ -75,6 +76,47 @@ def test_monthly_day_clamps_february():
     assert date(2026, 1, 31) in dates
     assert date(2026, 2, 28) in dates
     assert date(2026, 3, 31) in dates
+
+
+def test_current_open_date_weekly_is_today_on_series_weekday():
+    wednesday = date(2026, 11, 4)
+    assert wednesday.weekday() == 2
+    assert (
+        current_open_date(NightSeriesFrequency.WEEKLY.value, 2, None, wednesday)
+        == wednesday
+    )
+
+
+def test_current_open_date_weekly_rolls_to_next_weekday():
+    thursday = date(2026, 11, 5)
+    assert (
+        current_open_date(NightSeriesFrequency.WEEKLY.value, 2, None, thursday)
+        == date(2026, 11, 11)
+    )
+
+
+def test_current_open_date_monthly_before_on_and_after_day():
+    assert current_open_date(
+        NightSeriesFrequency.MONTHLY.value, None, 15, date(2026, 1, 10)
+    ) == date(2026, 1, 15)
+    assert current_open_date(
+        NightSeriesFrequency.MONTHLY.value, None, 15, date(2026, 1, 15)
+    ) == date(2026, 1, 15)
+    assert current_open_date(
+        NightSeriesFrequency.MONTHLY.value, None, 15, date(2026, 1, 20)
+    ) == date(2026, 2, 15)
+
+
+def test_current_open_date_monthly_clamps_short_month():
+    assert current_open_date(
+        NightSeriesFrequency.MONTHLY.value, None, 31, date(2026, 2, 1)
+    ) == date(2026, 2, 28)
+    assert current_open_date(
+        NightSeriesFrequency.MONTHLY.value, None, 31, date(2026, 2, 28)
+    ) == date(2026, 2, 28)
+    assert current_open_date(
+        NightSeriesFrequency.MONTHLY.value, None, 31, date(2026, 3, 1)
+    ) == date(2026, 3, 31)
 
 
 def test_occurrence_bounds_dst_amsterdam():

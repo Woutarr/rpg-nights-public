@@ -88,8 +88,13 @@ async def night_venue(db_session: AsyncSession, test_organization: dict) -> dict
 @pytest.fixture
 async def night_stack(db_session: AsyncSession, night_venue: dict) -> dict:
     tz = ZoneInfo("Europe/Amsterdam")
-    start = datetime.now(tz=tz) + timedelta(days=7)
-    start = start.replace(hour=19, minute=0, second=0, microsecond=0)
+    now_local = datetime.now(tz=tz)
+    days_ahead = (2 - now_local.date().weekday()) % 7
+    night = now_local.date() + timedelta(days=days_ahead)
+    start = datetime(night.year, night.month, night.day, 19, 0, tzinfo=tz)
+    if start <= now_local:
+        night = night + timedelta(days=7)
+        start = datetime(night.year, night.month, night.day, 19, 0, tzinfo=tz)
     end = start + timedelta(hours=4)
     series = NightSeries(
         id=uuid4(),
@@ -693,6 +698,70 @@ async def test_once_series_lists_beyond_open_weeks_window(
     )
     assert len(open_list) == 1
     assert open_list[0].series_id == series.id
+
+
+@pytest.mark.asyncio
+async def test_weekly_series_keeps_a_single_open_night(
+    db_session: AsyncSession, night_venue: dict
+):
+    from sqlalchemy import select
+
+    tz = ZoneInfo("Europe/Amsterdam")
+    wednesday = datetime(2026, 12, 2, 12, 0, tzinfo=tz)
+    assert wednesday.weekday() == 2
+    org_id = UUID(night_venue["organization_id"])
+    series = NightSeries(
+        id=uuid4(),
+        organization_id=org_id,
+        name="Wednesday RPG",
+        local_start_time=time(19, 0),
+        local_end_time=time(23, 0),
+        frequency=NightSeriesFrequency.WEEKLY.value,
+        weekday=2,
+        open_weeks=8,
+    )
+    later = datetime(2026, 12, 9, 19, 0, tzinfo=tz)
+    db_session.add(series)
+    await db_session.flush()
+    db_session.add(
+        NightOccurrence(
+            id=uuid4(),
+            series_id=series.id,
+            starts_at=later.astimezone(ZoneInfo("UTC")),
+            ends_at=(later + timedelta(hours=4)).astimezone(ZoneInfo("UTC")),
+            status=NightOccurrenceStatus.SCHEDULED.value,
+        )
+    )
+    await db_session.commit()
+
+    service = NightService(db_session)
+    wednesday_utc = wednesday.astimezone(ZoneInfo("UTC"))
+    await service.materialize_open_occurrences(series.id, now_utc=wednesday_utc)
+
+    stored = await db_session.execute(
+        select(NightOccurrence).where(NightOccurrence.series_id == series.id)
+    )
+    dates = sorted(
+        occ.starts_at.astimezone(tz).date() for occ in stored.scalars().all()
+    )
+    assert dates == [date(2026, 12, 2)]
+
+    open_list = await service.list_open_occurrences(org_id, now_utc=wednesday_utc)
+    assert len(open_list) == 1
+    assert open_list[0].starts_at.astimezone(tz).date() == date(2026, 12, 2)
+
+    thursday_utc = datetime(2026, 12, 3, 12, 0, tzinfo=tz).astimezone(ZoneInfo("UTC"))
+    open_list = await service.list_open_occurrences(org_id, now_utc=thursday_utc)
+    assert len(open_list) == 1
+    assert open_list[0].starts_at.astimezone(tz).date() == date(2026, 12, 9)
+
+    stored = await db_session.execute(
+        select(NightOccurrence).where(NightOccurrence.series_id == series.id)
+    )
+    dates = sorted(
+        occ.starts_at.astimezone(tz).date() for occ in stored.scalars().all()
+    )
+    assert dates == [date(2026, 12, 2), date(2026, 12, 9)]
 
 
 @pytest.mark.asyncio

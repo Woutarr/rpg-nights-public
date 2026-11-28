@@ -231,7 +231,6 @@ async def _seed_org_nights(
         local_end_time=time(23, 0),
         frequency=NightSeriesFrequency.WEEKLY.value,
         weekday=weekday,
-        open_weeks=8,
     )
     session.add(series)
     await session.flush()
