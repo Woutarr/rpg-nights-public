@@ -1,19 +1,20 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useTranslations, useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
-import {
-  nightsApi,
-  NightTableAdminBooking,
-  NightTableAdminRow,
-  OrganizationSummary,
-} from '@/lib/api';
+import { nightsApi, type NightHistoryAdminRow, type NightHistoryDetail } from '@/lib/api/endpoints/nights';
+import { OrganizationSummary } from '@/lib/api';
 import { organizationsApi } from '@/lib/api/endpoints/organizations';
-import { Card, Input, Select, Button, Badge, Checkbox } from '@/components/ui';
+import { Card, Input, Select, Button, Badge, ConfirmDialog } from '@/components/ui';
+import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { AdminSessionStatusPill } from '@/components/admin/AdminSessionStatusPill';
+import { STATUS_CHANGE_HINT_TARGETS } from '@/lib/adminSessionStatus';
+import { SessionHistoryDetail } from '@/components/nights/SessionHistoryDetail';
 import { formatDate, formatTime } from '@/lib/utils';
+import { useToast } from '@/contexts/ToastContext';
 
 const STATUS_OPTIONS = [
   '',
@@ -25,63 +26,89 @@ const STATUS_OPTIONS = [
   'ARCHIVED',
 ];
 
+function buildPayments(detail: NightHistoryDetail) {
+  return detail.confirmed_players
+    .filter((p) => p.booking_id)
+    .map((p) => ({
+      booking_id: p.booking_id as string,
+      paid: Boolean(p.paid),
+    }));
+}
+
 export default function AdminSessionsPage() {
   const t = useTranslations('SuperAdmin.sessions');
   const tc = useTranslations('Common');
-  const locale = useLocale();
   const { isSuperAdmin, showOrgPicker, activeOrganizationId } = useAdminOrgScope();
+  const { showSuccess } = useToast();
 
-  const [rows, setRows] = useState<NightTableAdminRow[]>([]);
+  const [rows, setRows] = useState<NightHistoryAdminRow[]>([]);
+  const [total, setTotal] = useState(0);
+  const [skip, setSkip] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
+  const [sort, setSort] = useState('-starts_at');
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const [orgFilter, setOrgFilter] = useState('');
   const [attention, setAttention] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-
-  const [closeTarget, setCloseTarget] = useState<NightTableAdminRow | null>(null);
-  const [closeBookings, setCloseBookings] = useState<NightTableAdminBooking[]>([]);
-  const [closeLoading, setCloseLoading] = useState(false);
-  const [orgTimezone, setOrgTimezone] = useState<string | undefined>();
-
-  useEffect(() => {
-    const scopedOrgId = orgFilter || activeOrganizationId;
-    if (!scopedOrgId) {
-      setOrgTimezone(undefined);
-      return;
-    }
-    organizationsApi.listAdmin().then((res) => {
-      const org = res.data?.find((o) => o.id === scopedOrgId);
-      setOrgTimezone(org?.timezone);
-    });
-  }, [orgFilter, activeOrganizationId]);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    const res = await nightsApi.listAdminTables({
-      search: search || undefined,
-      status: statusFilter || undefined,
-      organization_id: showOrgPicker
-        ? orgFilter || undefined
-        : activeOrganizationId || undefined,
-      attention: attention || undefined,
-    });
-    if (res.error) setError(res.error.message);
-    else if (res.data) setRows(res.data.items);
-    setLoading(false);
-  }, [search, statusFilter, orgFilter, attention, showOrgPicker, activeOrganizationId]);
-
-  useEffect(() => {
-    load();
-  }, [load]);
+  const [detailId, setDetailId] = useState<string | null>(null);
+  const [selectedRow, setSelectedRow] = useState<NightHistoryAdminRow | null>(null);
+  const [currentDetail, setCurrentDetail] = useState<NightHistoryDetail | null>(null);
+  const [detailReloadKey, setDetailReloadKey] = useState(0);
+  const [detailActionError, setDetailActionError] = useState<string | null>(null);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [actionLoading, setActionLoading] = useState(false);
+  const [statusChangeTarget, setStatusChangeTarget] = useState<string | null>(null);
+  const [removeConfirmBookingId, setRemoveConfirmBookingId] = useState<string | null>(null);
 
   useEffect(() => {
     if (isSuperAdmin) {
       organizationsApi.listAdmin().then((r) => r.data && setOrganizations(r.data));
     }
   }, [isSuperAdmin]);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    const orgId = showOrgPicker ? orgFilter || undefined : activeOrganizationId || undefined;
+    const res = await nightsApi.listAdminHistory({
+      search: search || undefined,
+      status: statusFilter || undefined,
+      attention: attention || undefined,
+      organization_id: orgId,
+      date_from: dateFrom ? `${dateFrom}T00:00:00Z` : undefined,
+      date_to: dateTo ? `${dateTo}T23:59:59Z` : undefined,
+      skip,
+      limit: pageSize,
+      sort,
+    });
+    if (res.error) setError(res.error.message);
+    else if (res.data) {
+      setRows(res.data.items);
+      setTotal(res.data.total);
+    }
+    setLoading(false);
+  }, [
+    search,
+    statusFilter,
+    orgFilter,
+    attention,
+    dateFrom,
+    dateTo,
+    skip,
+    pageSize,
+    sort,
+    showOrgPicker,
+    activeOrganizationId,
+  ]);
+
+  useEffect(() => {
+    load();
+  }, [load]);
 
   const orgOptions = useMemo(
     () => [
@@ -91,187 +118,362 @@ export default function AdminSessionsPage() {
     [organizations, t]
   );
 
-  const openClosePanel = async (row: NightTableAdminRow) => {
-    setCloseTarget(row);
-    setCloseBookings([]);
-    const res = await nightsApi.listAdminTableBookings(row.id);
-    if (res.data) {
-      setCloseBookings(
-        res.data.map((b) => ({ ...b, paid: b.paid ?? false }))
-      );
-    }
+  const refreshDetailAndList = () => {
+    setDetailReloadKey((k) => k + 1);
+    void load();
   };
 
-  const submitClose = async () => {
-    if (!closeTarget) return;
-    setCloseLoading(true);
-    const res = await nightsApi.closeAdminTable(
-      closeTarget.id,
-      closeBookings.map((b) => ({ booking_id: b.id, paid: b.paid }))
+  const isUpcomingPublished = (row: NightHistoryAdminRow) =>
+    row.status === 'PUBLISHED' &&
+    row.occurrence_starts_at &&
+    new Date(row.occurrence_starts_at).getTime() > Date.now();
+
+  const handlePaymentChange = async (bookingId: string, paid: boolean) => {
+    if (!detailId || !currentDetail) return;
+    setPaymentBusy(true);
+    setDetailActionError(null);
+    const payments = buildPayments(currentDetail).map((p) =>
+      p.booking_id === bookingId ? { ...p, paid } : p
     );
-    setCloseLoading(false);
+    const res = await nightsApi.updateAdminTablePayments(detailId, payments);
+    setPaymentBusy(false);
     if (res.error) {
-      setError(res.error.message);
+      setDetailActionError(res.error.message);
       return;
     }
-    setCloseTarget(null);
-    load();
+    const paidCount = payments.filter((p) => p.paid).length;
+    const nextStatus = res.data?.status ?? currentDetail.status;
+    setCurrentDetail({
+      ...currentDetail,
+      status: nextStatus,
+      confirmed_players: currentDetail.confirmed_players.map((p) =>
+        p.booking_id === bookingId ? { ...p, paid } : p
+      ),
+    });
+    setRows((prev) =>
+      prev.map((row) =>
+        row.id === detailId
+          ? { ...row, paid_count: paidCount, status: nextStatus }
+          : row
+      )
+    );
+    setSelectedRow((prev) =>
+      prev && prev.id === detailId
+        ? { ...prev, paid_count: paidCount, status: nextStatus }
+        : prev
+    );
   };
 
-  const cancelRow = async (row: NightTableAdminRow) => {
-    if (!window.confirm(t('confirmCancel'))) return;
-    const res = await nightsApi.cancelTable(row.id);
-    if (res.error) setError(res.error.message);
-    else load();
+  const runStatusChange = async () => {
+    if (!detailId || !statusChangeTarget) return;
+    setActionLoading(true);
+    setDetailActionError(null);
+    const res = await nightsApi.setAdminTableStatus(detailId, statusChangeTarget);
+    setActionLoading(false);
+    const target = statusChangeTarget;
+    setStatusChangeTarget(null);
+    if (res.error) {
+      setDetailActionError(res.error.message);
+      return;
+    }
+    showSuccess(
+      t('statusChangeMessage', {
+        status: t(`statuses.${target}` as 'statuses.DRAFT'),
+      })
+    );
+    refreshDetailAndList();
   };
+
+  const runRemovePlayer = async () => {
+    if (!removeConfirmBookingId) return;
+    setPaymentBusy(true);
+    setDetailActionError(null);
+    const res = await nightsApi.adminRemoveBooking(removeConfirmBookingId);
+    setPaymentBusy(false);
+    setRemoveConfirmBookingId(null);
+    if (res.error) {
+      setDetailActionError(res.error.message);
+      return;
+    }
+    refreshDetailAndList();
+  };
+
+  const allowRemovePlayer = Boolean(
+    selectedRow && currentDetail && isUpcomingPublished(selectedRow)
+  );
+
+  const statusChangeHint =
+    statusChangeTarget && STATUS_CHANGE_HINT_TARGETS.has(statusChangeTarget)
+      ? t(`statusChangeHint.${statusChangeTarget}` as 'statusChangeHint.PUBLISHED')
+      : '';
+
+  const columns = useMemo((): DataGridColumn<NightHistoryAdminRow>[] => {
+    const cols: DataGridColumn<NightHistoryAdminRow>[] = [
+      {
+        id: 'date',
+        header: t('colNight'),
+        sortable: true,
+        sortKey: 'starts_at',
+        cell: (row) =>
+          row.occurrence_starts_at
+            ? `${formatDate(row.occurrence_starts_at, row.organization_timezone)} ${formatTime(
+                row.occurrence_starts_at,
+                row.organization_timezone
+              )}`
+            : '—',
+        mobileLabel: t('colNight'),
+      },
+    ];
+    if (isSuperAdmin) {
+      cols.push({
+        id: 'org',
+        header: t('colOrganization'),
+        cell: (row) => row.organization_name,
+        hideUntilXl: true,
+      });
+    }
+    cols.push(
+      {
+        id: 'title',
+        header: t('colTitle'),
+        sortable: true,
+        sortKey: 'title',
+        cell: (row) => row.title,
+        className: 'max-w-[10rem] xl:max-w-[14rem] truncate',
+      },
+      {
+        id: 'host',
+        header: t('colHost'),
+        cell: (row) => row.host_name,
+        hideOnMobile: true,
+        hideUntilXl: true,
+      },
+      {
+        id: 'status',
+        header: t('colStatus'),
+        cell: (row) => (
+          <Badge size="sm">{t(`statuses.${row.status}` as 'statuses.DRAFT')}</Badge>
+        ),
+        hideOnMobile: true,
+      },
+      {
+        id: 'system',
+        header: t('colSystem'),
+        cell: (row) => row.game_system_name ?? '—',
+        hideOnMobile: true,
+        hideUntilXl: true,
+      },
+      {
+        id: 'venue',
+        header: t('colVenue'),
+        cell: (row) => row.venue_path ?? '—',
+        hideOnMobile: true,
+        hideUntilXl: true,
+      },
+      {
+        id: 'paid',
+        header: t('colPaid'),
+        cell: (row) => `${row.paid_count}/${row.confirmed_count}`,
+        hideOnMobile: true,
+      }
+    );
+    return cols;
+  }, [isSuperAdmin, t]);
+
+  const actionsFooter =
+    detailId ? (
+      <div className="space-y-3">
+        {detailActionError && (
+          <p className="text-sm text-red-600 dark:text-red-400">{detailActionError}</p>
+        )}
+        <Link
+          href={`/nights/tables/${detailId}`}
+          className="text-sm text-ludis-primary hover:underline inline-block"
+        >
+          {t('viewPublicTable')}
+        </Link>
+      </div>
+    ) : null;
 
   return (
-    <div className="space-y-4">
-      <AdminPageHeader title={t('title')} />
+    <div className="space-y-6">
+      <AdminPageHeader title={t('title')} description={t('description')} />
 
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        <Input
-          label={t('search')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          placeholder={t('searchPlaceholder')}
-        />
-        <Select
-          label={t('status')}
-          value={statusFilter}
-          onChange={(e) => setStatusFilter(e.target.value)}
-          options={STATUS_OPTIONS.map((s) => ({
-            value: s,
-            label: s ? t(`statuses.${s}` as 'statuses.DRAFT') : t('allStatuses'),
-          }))}
-        />
-        {showOrgPicker && (
-          <Select
-            label={t('organization')}
-            value={orgFilter}
-            onChange={(e) => setOrgFilter(e.target.value)}
-            options={orgOptions}
+      <Card className="p-4 space-y-3">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+          <Input
+            placeholder={t('searchPlaceholder')}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setSkip(0);
+            }}
           />
-        )}
-        <Select
-          label={t('attention')}
-          value={attention}
-          onChange={(e) => setAttention(e.target.value)}
-          options={[
-            { value: '', label: t('attentionAll') },
-            { value: 'unpaid', label: t('attentionUnpaid') },
-            { value: 'started', label: t('attentionStarted') },
-            { value: 'cancelled', label: t('attentionCancelled') },
-          ]}
+          <Select
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setSkip(0);
+            }}
+            options={STATUS_OPTIONS.map((s) => ({
+              value: s,
+              label: s ? t(`statuses.${s}` as 'statuses.DRAFT') : t('allStatuses'),
+            }))}
+            aria-label={t('status')}
+          />
+          {showOrgPicker && (
+            <Select
+              value={orgFilter}
+              onChange={(e) => {
+                setOrgFilter(e.target.value);
+                setSkip(0);
+              }}
+              options={orgOptions}
+              aria-label={t('organization')}
+            />
+          )}
+          <Select
+            value={attention}
+            onChange={(e) => {
+              setAttention(e.target.value);
+              setSkip(0);
+            }}
+            options={[
+              { value: '', label: t('attentionAll') },
+              { value: 'unpaid', label: t('attentionUnpaid') },
+              { value: 'started', label: t('attentionStarted') },
+              { value: 'cancelled', label: t('attentionCancelled') },
+            ]}
+            aria-label={t('attention')}
+          />
+          <Input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              setDateFrom(e.target.value);
+              setSkip(0);
+            }}
+            aria-label={t('dateFrom')}
+          />
+          <Input
+            type="date"
+            value={dateTo}
+            onChange={(e) => {
+              setDateTo(e.target.value);
+              setSkip(0);
+            }}
+            aria-label={t('dateTo')}
+          />
+        </div>
+        <Button variant="secondary" size="sm" onClick={() => void load()}>
+          {t('applyFilters')}
+        </Button>
+      </Card>
+
+      {error && <p className="text-red-600 text-sm">{error}</p>}
+      {loading && <p className="text-slate-600">{tc('loading')}</p>}
+
+      <div className="grid gap-4 min-w-0 xl:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] xl:items-start">
+        <DataGrid
+          rows={rows}
+          columns={columns}
+          rowKey={(r) => r.id}
+          sort={sort}
+          onSortChange={(s) => {
+            setSort(s);
+            setSkip(0);
+          }}
+          total={total}
+          skip={skip}
+          pageSize={pageSize}
+          onPageChange={setSkip}
+          onPageSizeChange={(size) => {
+            setPageSize(size);
+            setSkip(0);
+          }}
+          onRowClick={(row) => {
+            setDetailActionError(null);
+            if (detailId === row.id) {
+              setDetailId(null);
+              setSelectedRow(null);
+              setCurrentDetail(null);
+            } else {
+              setDetailId(row.id);
+              setSelectedRow(row);
+            }
+          }}
+          selectedKey={detailId}
+          emptyMessage={t('empty')}
+          previousLabel={tc('previous')}
+          nextLabel={tc('next')}
+          pageSummary={(from, to, tot) => t('pageSummary', { from, to, total: tot })}
+        />
+        <SessionHistoryDetail
+          nightTableId={detailId}
+          variant="admin"
+          paymentMode="edit"
+          paymentBusy={paymentBusy}
+          allowRemovePlayer={allowRemovePlayer}
+          onPaymentChange={handlePaymentChange}
+          onRemovePlayer={(bookingId) => setRemoveConfirmBookingId(bookingId)}
+          onDetailLoaded={setCurrentDetail}
+          onDetailError={setDetailActionError}
+          reloadKey={detailReloadKey}
+          detailOverride={currentDetail}
+          actionsFooter={actionsFooter}
+          statusControl={
+            currentDetail ? (
+              <AdminSessionStatusPill
+                status={currentDetail.status}
+                statusBeforeCancel={currentDetail.status_before_cancel}
+                canRestore={currentDetail.can_restore}
+                disabled={actionLoading}
+                onSelectTarget={setStatusChangeTarget}
+              />
+            ) : null
+          }
         />
       </div>
 
-      <Button onClick={load} variant="secondary">
-        {t('applyFilters')}
-      </Button>
-
-      {error && <p className="text-red-600 text-sm">{error}</p>}
-
-      {loading ? (
-        <p>{tc('loading')}</p>
-      ) : (
-        <Card className="overflow-x-auto">
-          <table className="min-w-full text-sm">
-            <thead>
-              <tr className="border-b border-slate-200 dark:border-slate-700 text-left">
-                <th className="p-3">{t('colTitle')}</th>
-                <th className="p-3">{t('colHost')}</th>
-                <th className="p-3">{t('colOrganization')}</th>
-                <th className="p-3">{t('colNight')}</th>
-                <th className="p-3">{t('colStatus')}</th>
-                <th className="p-3">{t('colPaid')}</th>
-                <th className="p-3">{t('colCredits')}</th>
-                <th className="p-3">{t('colActions')}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {rows.map((row) => (
-                <tr key={row.id} className="border-b border-slate-100 dark:border-slate-800">
-                  <td className="p-3 font-medium">{row.title}</td>
-                  <td className="p-3">{row.host_name}</td>
-                  <td className="p-3">{row.organization_name ?? '—'}</td>
-                  <td className="p-3">
-                    {row.occurrence_starts_at
-                      ? `${formatDate(row.occurrence_starts_at, locale, orgTimezone)} · ${formatTime(row.occurrence_starts_at, locale, orgTimezone)}`
-                      : '—'}
-                  </td>
-                  <td className="p-3">
-                    <Badge size="sm">{t(`statuses.${row.status}` as 'statuses.DRAFT')}</Badge>
-                  </td>
-                  <td className="p-3">
-                    {row.paid_count}/{row.confirmed_count}
-                  </td>
-                  <td className="p-3">{row.host_store_credits}</td>
-                  <td className="p-3 space-x-2 whitespace-nowrap">
-                    <Link href={`/nights/tables/${row.id}`} className="text-ludis-primary hover:underline">
-                      {t('open')}
-                    </Link>
-                    {(row.status === 'DRAFT' || row.status === 'PUBLISHED') && (
-                      <button
-                        type="button"
-                        className="text-red-600 hover:underline"
-                        onClick={() => cancelRow(row)}
-                      >
-                        {t('cancel')}
-                      </button>
-                    )}
-                    {(row.status === 'PUBLISHED' || row.status === 'SESSION_COMPLETED') && (
-                      <button
-                        type="button"
-                        className="text-ludis-primary hover:underline"
-                        onClick={() => openClosePanel(row)}
-                      >
-                        {t('close')}
-                      </button>
-                    )}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {rows.length === 0 && <p className="p-4 text-slate-600">{t('empty')}</p>}
-        </Card>
-      )}
-
-      {closeTarget && (
-        <Card className="p-4 space-y-3 border-ludis-primary border-2">
-          <h3 className="font-semibold">{t('closePanelTitle', { title: closeTarget.title })}</h3>
-          {closeBookings.length === 0 ? (
-            <p className="text-sm text-slate-600">{t('noConfirmedPlayers')}</p>
+      <ConfirmDialog
+        isOpen={statusChangeTarget !== null}
+        title={t('statusChangeTitle')}
+        message={
+          statusChangeTarget ? (
+            <span>
+              {t('statusChangeMessage', {
+                status: t(`statuses.${statusChangeTarget}` as 'statuses.DRAFT'),
+              })}
+              {statusChangeHint ? (
+                <>
+                  <br />
+                  <span className="text-slate-600 dark:text-slate-300">{statusChangeHint}</span>
+                </>
+              ) : null}
+            </span>
           ) : (
-            <ul className="space-y-2">
-              {closeBookings.map((b) => (
-                <li key={b.id}>
-                  <Checkbox
-                    label={b.display_name}
-                    checked={b.paid}
-                    onChange={(e) =>
-                      setCloseBookings((prev) =>
-                        prev.map((x) =>
-                          x.id === b.id ? { ...x, paid: e.target.checked } : x
-                        )
-                      )
-                    }
-                  />
-                </li>
-              ))}
-            </ul>
-          )}
-          <div className="flex gap-2">
-            <Button onClick={submitClose} disabled={closeLoading}>
-              {t('confirmClose')}
-            </Button>
-            <Button variant="secondary" onClick={() => setCloseTarget(null)}>
-              {tc('cancel')}
-            </Button>
-          </div>
-        </Card>
-      )}
+            ''
+          )
+        }
+        confirmLabel={tc('confirm')}
+        cancelLabel={tc('cancel')}
+        variant={statusChangeTarget === 'CANCELLED' ? 'danger' : 'default'}
+        isLoading={actionLoading}
+        onConfirm={() => void runStatusChange()}
+        onClose={() => setStatusChangeTarget(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={removeConfirmBookingId !== null}
+        title={t('rosterPanelTitle', { title: selectedRow?.title ?? '' })}
+        message={t('confirmRemovePlayer')}
+        confirmLabel={tc('confirm')}
+        cancelLabel={tc('cancel')}
+        variant="danger"
+        isLoading={paymentBusy}
+        onConfirm={() => void runRemovePlayer()}
+        onClose={() => setRemoveConfirmBookingId(null)}
+      />
     </div>
   );
 }

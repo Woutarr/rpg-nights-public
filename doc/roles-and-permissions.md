@@ -1,5 +1,7 @@
 # Roles and permissions overview
 
+End-user task guides: [`doc/guides/README.md`](guides/README.md).
+
 Structura Ludis uses **two global roles** on each user plus **organisation memberships**. Staff and hosting for club nights are governed by org memberships, not global flags.
 
 ## Global roles
@@ -17,13 +19,13 @@ Users can belong to **many organisations** with an org role: **ADMIN**, **GM**, 
 
 | Org role | Club nights |
 |----------|-------------|
-| **ADMIN** | Manage that org (members, venues, series); admin panel scoped to org; host tables |
-| **GM** | Host club night tables for that org |
-| **MEMBER** | See private org on browse/book flows |
+| **ADMIN** | Manage that org (members, venues, series); admin panel scoped to org; host tables; **always** may collect session payments |
+| **GM** | Host club night tables for that org; may collect payments when org admin grants **Can collect payments** |
+| **MEMBER** | Browse and book club nights for that org; may collect payments when org admin grants **Can collect payments** |
 
-**Visibility:** Public orgs appear for everyone; private orgs only for members (any org role) or **SUPER_ADMIN**.
+**Club nights (browse/book):** organisations where the user has any membership, or **SUPER_ADMIN** (admin panel).
 
-**Hosting:** **SUPER_ADMIN**, or org **ADMIN** / **GM** on the series’ organisation.
+**Hosting:** org **ADMIN** / **GM** on the series’ organisation (not **SUPER_ADMIN**; platform admins use Admin session tools).
 
 **Platform admin panel:** **SUPER_ADMIN** or any org **ADMIN** membership (`require_org_platform_admin`).
 
@@ -43,7 +45,8 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 
 | Area | Guest | USER | Org ADMIN / GM | SUPER_ADMIN |
 |------|-------|------|----------------|-------------|
-| Club nights | Yes | Yes | Yes | Yes |
+| Club nights (header) | Yes | Yes | Yes | **No** (Admin only) |
+| My history / My credits | No | Yes (player / host) | Yes | **No** (use Admin session history and GM credits) |
 | Settings | No | Yes | Yes | Yes |
 | Admin | No | No | Org **ADMIN** for active org | Yes |
 
@@ -51,7 +54,7 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 
 `frontend/src/app/[locale]/admin/layout.tsx` uses a grouped sidebar:
 
-- **Organisation:** night sessions, **session history** (read-only datagrid of past tables), night series, venues, members, organisation settings (header icon upload; scoped via org switcher in the sidebar).
+- **Organisation:** sessions, **session history** (read-only datagrid of past tables), series, venues, members, **GM credits**, organisation settings (display name and derived invite slug, header icon, event timezone; scoped via org switcher in the sidebar).
 - **Messaging → Channels:** Discord and WhatsApp integrations (`/admin/messaging/channels`).
 - **Messaging → Messages:** per-message schedules and previews (`/admin/messaging/messages`).
 - **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email), organisations, **game systems catalog** (merge, image URL or upload), messaging overview.
@@ -64,19 +67,19 @@ Non-admins are redirected away from `/admin`. Org admin scope uses `GET /api/v1/
 
 ## Guest (not logged in)
 
-**See:** Home, club nights (public organisers, open occurrences, published tables), published night table details (limited roster).
+**See:** Home and organisation landing pages (`/{locale}/{org-slug}/`). Direct visits to game-night URLs redirect to home or org home.
 
-**Do:** Register (via organisation invite link or global register with organisation choice), login, browse.
+**Do:** Register (via organisation invite link or global register with organisation choice), login.
 
-**Org URLs:** Each organisation has routes under `/{locale}/{org-slug}/` (landing, login, register, club nights). Registering through `/{locale}/{org-slug}/auth/register` creates a **MEMBER** membership for that org automatically.
+**Org URLs:** Each organisation has routes under `/{locale}/{org-slug}/` (landing, login, register). Registering through `/{locale}/{org-slug}/auth/register` creates a **MEMBER** membership for that org automatically.
 
-**Cannot:** Book night seats, propose tables, or access admin.
+**Cannot:** Open club nights browse or table detail, book night seats, propose tables, or access admin.
 
 ---
 
 ## USER (default global role)
 
-**See:** Everything a guest sees; on published night tables when logged in: GM and player lists (per visibility rules).
+**See:** Club nights for organisations they belong to, open occurrences, published tables, and GM/player lists on table detail (per visibility rules).
 
 **Do:**
 
@@ -96,15 +99,18 @@ With org **GM** or **ADMIN** membership: suggest and host club night tables for 
 **Do:**
 
 - Org GM hosting capabilities.
-- Cancel night tables in org; close tables (payments, store credits) where implemented.
-- CRUD venues, rooms, physical tables, night series.
-- Manage org members (**GM** / **MEMBER**; not org **ADMIN** assignment—that is **SUPER_ADMIN**).
+- Cancel night tables in org; close tables (payments, per-org GM credits) where implemented.
+- CRUD venues, rooms, physical tables, series.
+- Manage org members (**GM** / **MEMBER**; not org **ADMIN** assignment—that is **SUPER_ADMIN**); toggle **Can collect payments** for **GM** / **MEMBER** (org **ADMIN** always collects; flag is locked on in the UI).
+- Copy the organisation signup invite link from **Admin → Members** (players register as **MEMBER** via `/{locale}/{org-slug}/auth/register`).
 
 ---
 
 ## SUPER_ADMIN
 
 Full platform access: all orgs, user global roles (**USER** / **SUPER_ADMIN**), organisation memberships, and unrestricted night operations where implemented.
+
+**Personal player UI:** Header links **My history** and **My credits** are hidden; direct visits to `/my/history` and `/my/credits` redirect to `/admin`. Session history and GM credit management use **Admin → Organisation** (`/admin/history`, `/admin/credits`).
 
 ---
 
@@ -116,7 +122,9 @@ A **past** table is one whose occurrence has ended (UTC), and the table and occu
 |----------|-----|-----|
 | **Player** | `/my/history` → **Played** tab | `GET /api/v1/nights/history/played` (confirmed bookings only) |
 | **GM / org ADMIN** | `/my/history` → **Ran as GM** tab (if host-capable) | `GET /api/v1/nights/history/hosted` |
+| **GM / org ADMIN** | `/my/credits` (when org credits on or user has balance/history) | `GET /api/v1/users/me/gm-credits` |
 | **Org ADMIN** | `/admin/history` datagrid (own orgs) | `GET /api/v1/nights/admin/history` |
-| **SUPER_ADMIN** | Same datagrid, all orgs + org filter | Same, optional `organization_id` |
+| **Payment collector** (org **ADMIN**, or **GM** / **MEMBER** with flag) | Header **Payments** → `/payments` (org-scoped) | `GET /api/v1/nights/payments`, `POST /api/v1/nights/payments/tables/{id}` |
+| **SUPER_ADMIN** | Same datagrid, all orgs + org filter (not `/my/history`) | Same, optional `organization_id` |
 
-**Detail popup** (`GET /api/v1/nights/history/tables/{id}`): accessible to **SUPER_ADMIN**, org **ADMIN** of the table’s org, the host, or a user with a **CONFIRMED** booking on that table. Payment flags on players are visible to hosts and admins only.
+**Session detail** (`GET /api/v1/nights/history/tables/{id}`): accessible to **SUPER_ADMIN**, org **ADMIN** of the table’s org, the host, or a user with a **CONFIRMED** booking on that table. `/my/history` and `/admin/history` show detail in an inline panel beside the list (stacked on narrow viewports). Payment flags on players in that detail are visible to **SUPER_ADMIN** and org **ADMIN** only (hosts and players see the same roster without payment badges).

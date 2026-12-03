@@ -10,6 +10,7 @@ export type OrgMembershipRole = 'ADMIN' | 'GM' | 'MEMBER';
 export interface OrgMembershipEntry {
   organizationId: string;
   role: OrgMembershipRole;
+  canCollectPayments?: boolean;
 }
 
 interface UserOrganizationMembershipEditorProps {
@@ -20,6 +21,7 @@ interface UserOrganizationMembershipEditorProps {
   roleLabels: Record<OrgMembershipRole, string>;
   selectOrganizationsLabel: string;
   membershipRoleLabel: string;
+  canCollectPaymentsLabel?: string;
   disabled?: boolean;
 }
 
@@ -33,6 +35,7 @@ export function UserOrganizationMembershipEditor({
   roleLabels,
   selectOrganizationsLabel,
   membershipRoleLabel,
+  canCollectPaymentsLabel = 'Can collect payments',
   disabled = false,
 }: UserOrganizationMembershipEditorProps) {
   const [search, setSearch] = useState('');
@@ -59,7 +62,23 @@ export function UserOrganizationMembershipEditor({
   const setRole = (organizationId: string, role: OrgMembershipRole) => {
     onChange(
       value.map((e) =>
-        e.organizationId === organizationId ? { ...e, role } : e
+        e.organizationId === organizationId
+          ? {
+              ...e,
+              role,
+              canCollectPayments: role === 'ADMIN' ? false : e.canCollectPayments,
+            }
+          : e
+      )
+    );
+  };
+
+  const setCanCollectPayments = (organizationId: string, checked: boolean) => {
+    onChange(
+      value.map((e) =>
+        e.organizationId === organizationId
+          ? { ...e, canCollectPayments: checked }
+          : e
       )
     );
   };
@@ -110,6 +129,20 @@ export function UserOrganizationMembershipEditor({
                 }))}
                 disabled={disabled}
               />
+              <label className="flex items-center gap-2 text-xs text-slate-600 dark:text-slate-400">
+                <input
+                  type="checkbox"
+                  checked={
+                    entry.role === 'ADMIN' || Boolean(entry.canCollectPayments)
+                  }
+                  disabled={disabled || entry.role === 'ADMIN'}
+                  onChange={(e) =>
+                    setCanCollectPayments(entry.organizationId, e.target.checked)
+                  }
+                  className="h-4 w-4 rounded border-slate-300"
+                />
+                {canCollectPaymentsLabel}
+              </label>
             </li>
           ))}
         </ul>

@@ -6,7 +6,7 @@ Contains: Organization, OrganizationMembership
 from typing import List, Optional, TYPE_CHECKING
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, String, UniqueConstraint
+from sqlalchemy import Boolean, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -41,6 +41,8 @@ class Organization(Base, TimestampMixin):
         UUID(as_uuid=True),
         nullable=True,
     )
+    gm_credits_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    gm_credit_per_session: Mapped[int] = mapped_column(Integer, default=1)
 
     organization_memberships: Mapped[List["OrganizationMembership"]] = relationship(
         back_populates="organization", cascade="all, delete-orphan"
@@ -64,6 +66,7 @@ class OrganizationMembership(Base, UUIDMixin, TimestampMixin):
     role: Mapped[str] = mapped_column(
         String(20), default=OrganizationMembershipRole.MEMBER.value
     )
+    can_collect_payments: Mapped[bool] = mapped_column(Boolean, default=False)
 
     organization: Mapped["Organization"] = relationship(
         back_populates="organization_memberships"

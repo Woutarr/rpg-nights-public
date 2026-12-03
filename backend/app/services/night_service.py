@@ -37,6 +37,7 @@ from app.domain.night.schemas import (
 from app.domain.shared.entity import (
     GlobalRole,
     NightBookingStatus,
+    NightCancelCause,
     NightOccurrenceStatus,
     NightSeriesFrequency,
     NightTableStatus,
@@ -58,9 +59,11 @@ from app.domain.user.entity import User
 from app.services.night.game_system_normalize import normalize_game_system_name
 from app.services.night.html_sanitize import sanitize_night_table_description
 from app.services.night.recurrence import (
-    current_open_date,
+    next_open_occurrence_local_dates,
     occurrence_bounds_for_date,
 )
+
+ADMIN_PLANNING_OCCURRENCES = 4
 
 
 class NightService:
@@ -143,9 +146,10 @@ class NightService:
             weekday=data.weekday,
             day_of_month=data.day_of_month,
             occurs_on=data.occurs_on,
-            open_weeks=data.open_weeks,
-            moderation_required=data.moderation_required,
+            anchor_date=data.anchor_date,
+            week_of_month=data.week_of_month,
             waitlist_enabled=data.waitlist_enabled,
+            visible_occurrence_count=data.visible_occurrence_count,
         )
         self.db.add(series)
         await self.db.commit()
@@ -200,23 +204,19 @@ class NightService:
             .distinct()
             .order_by(Organization.name)
         )
-        if viewer is None or viewer.global_role != GlobalRole.SUPER_ADMIN:
-            if member_org_ids:
-                query = query.where(
-                    or_(
-                        Organization.is_public.is_(True),
-                        Organization.id.in_(member_org_ids),
-                    )
-                )
-            else:
-                query = query.where(Organization.is_public.is_(True))
+        if viewer is None:
+            return []
+        if viewer.global_role != GlobalRole.SUPER_ADMIN:
+            if not member_org_ids:
+                return []
+            query = query.where(Organization.id.in_(member_org_ids))
         result = await self.db.execute(query)
         return list(result.scalars().all())
 
     async def list_host_organizers(self, user: User) -> list[Organization]:
         membership_svc = OrganizationMembershipService(self.db)
         if user.global_role == GlobalRole.SUPER_ADMIN:
-            return await self.list_night_organizers(user)
+            return []
         host_org_ids = await membership_svc.user_org_ids(user.id, HOST_ROLES)
         if not host_org_ids:
             return []
@@ -264,6 +264,8 @@ class NightService:
         now_utc = datetime.now(tz=ZoneInfo("UTC"))
         email_booking_ids: list[str] = []
         for table in tables.scalars().all():
+            table.status_before_cancel = table.status
+            table.cancel_cause = NightCancelCause.OCCURRENCE.value
             table.status = NightTableStatus.CANCELLED.value
             table.cancelled_at = now_utc
             active_bookings = await self.db.execute(
@@ -274,42 +276,181 @@ class NightService:
             )
             for booking in active_bookings.scalars().all():
                 email_booking_ids.append(str(booking.id))
+                booking.status_before_cancel = booking.status
+                booking.cancel_cause = NightCancelCause.OCCURRENCE.value
                 booking.status = NightBookingStatus.CANCELLED.value
         await self.db.commit()
         for bid in email_booking_ids:
             self._queue_email("occurrence_cancelled", booking_id=bid)
         return await self._get_occurrence(occurrence_id)
 
+    async def restore_occurrence(self, occurrence_id: UUID) -> dict:
+        from app.services.night.resource_block_service import NightResourceBlockService
+
+        occ = await self._get_occurrence(occurrence_id)
+        if occ.status != NightOccurrenceStatus.CANCELLED.value:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This night is not cancelled",
+            )
+        block_svc = NightResourceBlockService(self.db)
+        restored_booking_ids: list[str] = []
+        skipped_table_ids: list[str] = []
+        tables = await self.db.execute(
+            select(NightTable).where(
+                NightTable.occurrence_id == occ.id,
+                NightTable.cancel_cause == NightCancelCause.OCCURRENCE.value,
+            )
+        )
+        for table in tables.scalars().all():
+            if table.room_table_id and await block_svc.is_room_table_blocked(
+                occ.id, table.room_table_id
+            ):
+                skipped_table_ids.append(str(table.id))
+                continue
+            if table.status_before_cancel:
+                table.status = table.status_before_cancel
+            else:
+                table.status = NightTableStatus.DRAFT.value
+            table.cancelled_at = None
+            table.status_before_cancel = None
+            table.cancel_cause = None
+            bookings = await self.db.execute(
+                select(NightBooking).where(
+                    NightBooking.night_table_id == table.id,
+                    NightBooking.cancel_cause == NightCancelCause.OCCURRENCE.value,
+                )
+            )
+            for booking in bookings.scalars().all():
+                if booking.status_before_cancel:
+                    booking.status = booking.status_before_cancel
+                else:
+                    booking.status = NightBookingStatus.CANCELLED.value
+                booking.status_before_cancel = None
+                booking.cancel_cause = None
+                if booking.status != NightBookingStatus.CANCELLED.value:
+                    restored_booking_ids.append(str(booking.id))
+        occ.status = NightOccurrenceStatus.SCHEDULED.value
+        await self.db.commit()
+        for bid in restored_booking_ids:
+            self._queue_email("booking_confirmed", booking_id=bid)
+        return {
+            "occurrence_id": str(occurrence_id),
+            "skipped_table_ids": skipped_table_ids,
+            "restored_booking_count": len(restored_booking_ids),
+        }
+
+    async def list_series_occurrences_admin(
+        self, series_id: UUID, now_utc: Optional[datetime] = None
+    ) -> list[tuple[NightOccurrence, bool]]:
+        series = await self._get_series(series_id)
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        await self.materialize_open_occurrences(series.id, now_utc=now_utc)
+        tz_name = await self._get_org_timezone(series.organization_id)
+        planning_dates = self.open_local_dates_for_series(
+            series, ADMIN_PLANNING_OCCURRENCES, now_utc, tz_name
+        )
+        tz = ZoneInfo(tz_name)
+        result = await self.db.execute(
+            select(NightOccurrence)
+            .where(NightOccurrence.series_id == series_id)
+            .order_by(NightOccurrence.starts_at)
+        )
+        rows: list[tuple[NightOccurrence, bool]] = []
+        for occ in result.scalars().all():
+            occ_date = occ.starts_at.astimezone(tz).date()
+            if occ_date not in planning_dates:
+                continue
+            if occ.starts_at <= now_utc:
+                continue
+            bookable = self.is_occurrence_player_visible(
+                series, occ, now_utc, tz_name
+            )
+            rows.append((occ, bookable))
+        return rows
+
     # ------------------------------------------------------------------ window
-    def is_occurrence_in_window(
+    def _series_visible_count(self, series: NightSeries) -> int:
+        return max(1, min(4, series.visible_occurrence_count or 1))
+
+    def is_occurrence_player_visible(
         self,
         series: NightSeries,
         occurrence: NightOccurrence,
         now_utc: datetime,
         tz_name: str,
     ) -> bool:
-        tz = ZoneInfo(tz_name)
-        today = now_utc.astimezone(tz).date()
-        occ_date = occurrence.starts_at.astimezone(tz).date()
-        if occ_date < today:
+        from app.domain.shared.entity import NightOccurrencePlayerVisibility
+
+        if occurrence.status != NightOccurrenceStatus.SCHEDULED.value:
             return False
-        if series.frequency == NightSeriesFrequency.ONCE.value:
-            if series.occurs_on is not None and occ_date != series.occurs_on:
-                return False
-        else:
-            target = current_open_date(
-                series.frequency,
-                series.weekday,
-                series.day_of_month,
-                today,
-            )
-            if occ_date != target:
-                return False
         if occurrence.starts_at <= now_utc:
             return False
-        return True
+        visibility = (
+            occurrence.player_visibility
+            or NightOccurrencePlayerVisibility.AUTO.value
+        )
+        if visibility == NightOccurrencePlayerVisibility.HIDDEN.value:
+            return False
+        if visibility == NightOccurrencePlayerVisibility.OPEN.value:
+            return True
+        horizon = self._series_visible_count(series)
+        open_dates = self.open_local_dates_for_series(
+            series, horizon, now_utc, tz_name
+        )
+        return self.is_occurrence_in_window(
+            series, occurrence, now_utc, tz_name, open_dates
+        )
 
-    def is_proposal_allowed(
+    async def set_occurrence_player_visibility(
+        self, occurrence_id: UUID, visibility: str
+    ) -> NightOccurrence:
+        from app.domain.shared.entity import NightOccurrencePlayerVisibility
+
+        allowed = {e.value for e in NightOccurrencePlayerVisibility}
+        if visibility not in allowed:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid player_visibility",
+            )
+        occ = await self._get_occurrence(occurrence_id)
+        occ.player_visibility = visibility
+        await self.db.commit()
+        await self.db.refresh(occ)
+        return occ
+
+    def open_local_dates_for_series(
+        self,
+        series: NightSeries,
+        horizon: int,
+        now_utc: datetime,
+        tz_name: str,
+    ) -> set:
+        tz = ZoneInfo(tz_name)
+        today = now_utc.astimezone(tz).date()
+        now_local = now_utc.astimezone(tz)
+        dates = next_open_occurrence_local_dates(
+            series, today, horizon, now_local=now_local
+        )
+        return set(dates)
+
+    def is_occurrence_in_window(
+        self,
+        series: NightSeries,
+        occurrence: NightOccurrence,
+        now_utc: datetime,
+        tz_name: str,
+        open_dates: set,
+    ) -> bool:
+        if occurrence.status != NightOccurrenceStatus.SCHEDULED.value:
+            return False
+        if occurrence.starts_at <= now_utc:
+            return False
+        tz = ZoneInfo(tz_name)
+        occ_date = occurrence.starts_at.astimezone(tz).date()
+        return occ_date in open_dates
+
+    async def is_proposal_allowed(
         self,
         series: NightSeries,
         occurrence: NightOccurrence,
@@ -321,7 +462,9 @@ class NightService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This night is not available",
             )
-        if not self.is_occurrence_in_window(series, occurrence, now_utc, tz_name):
+        if not self.is_occurrence_player_visible(
+            series, occurrence, now_utc, tz_name
+        ):
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This night is outside the booking window",
@@ -338,30 +481,20 @@ class NightService:
         series = await self._get_series(series_id)
         tz_name = await self._get_org_timezone(series.organization_id)
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
-        tz = ZoneInfo(tz_name)
-        today = now_utc.astimezone(tz).date()
-        if series.frequency == NightSeriesFrequency.ONCE.value:
-            if series.occurs_on is None:
-                return []
-            dates = [series.occurs_on]
-            target = series.occurs_on
-        else:
-            target = current_open_date(
-                series.frequency,
-                series.weekday,
-                series.day_of_month,
-                today,
-            )
-            dates = [target]
+        planning_dates = self.open_local_dates_for_series(
+            series, ADMIN_PLANNING_OCCURRENCES, now_utc, tz_name
+        )
 
         created: list[NightOccurrence] = []
-        for local_date in dates:
+        for local_date in sorted(planning_dates):
             starts_at, ends_at = occurrence_bounds_for_date(
                 tz_name,
                 local_date,
                 series.local_start_time,
                 series.local_end_time,
             )
+            if starts_at <= now_utc:
+                continue
             existing = await self.db.execute(
                 select(NightOccurrence).where(
                     NightOccurrence.series_id == series.id,
@@ -378,14 +511,19 @@ class NightService:
                 )
                 self.db.add(occ)
                 created.append(occ)
-        await self._drop_empty_occurrences_after(series, target, tz_name)
+        await self._drop_empty_occurrences_outside_planning(
+            series, planning_dates, tz_name
+        )
         await self.db.commit()
         return created
 
-    async def _drop_empty_occurrences_after(
-        self, series: NightSeries, target: datetime.date, tz_name: str
+    async def _drop_empty_occurrences_outside_planning(
+        self,
+        series: NightSeries,
+        planning_dates: set,
+        tz_name: str,
     ) -> None:
-        """Remove later scheduled nights that have no tables."""
+        """Remove scheduled nights outside the admin planning window that have no tables."""
         result = await self.db.execute(
             select(NightOccurrence).where(
                 NightOccurrence.series_id == series.id,
@@ -395,7 +533,7 @@ class NightService:
         tz = ZoneInfo(tz_name)
         for occ in result.scalars().all():
             occ_date = occ.starts_at.astimezone(tz).date()
-            if occ_date <= target:
+            if occ_date in planning_dates:
                 continue
             table_count = await self.db.execute(
                 select(func.count())
@@ -407,7 +545,14 @@ class NightService:
 
     async def run_archive_sweep(self, now_utc: Optional[datetime] = None) -> int:
         """Move eligible tables to ARCHIVED. Returns number of rows updated."""
+        from app.services.night.gm_credit_sweep import award_due_session_credits
+        from app.services.night.session_close_sweep import reconcile_session_close_status
+
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        await reconcile_session_close_status(
+            self.db, now_utc=now_utc, commit=True
+        )
+        await award_due_session_credits(self.db)
         cancel_cutoff = now_utc - timedelta(days=7)
 
         archived = 0
@@ -425,6 +570,8 @@ class NightService:
         )
         org_tz_cache: dict[UUID, str] = {}
         for table in result.scalars().all():
+            if table.status == NightTableStatus.SESSION_COMPLETED.value:
+                continue
             if table.status == NightTableStatus.CANCELLED.value:
                 if table.cancelled_at and table.cancelled_at <= cancel_cutoff:
                     table.status = NightTableStatus.ARCHIVED.value
@@ -513,7 +660,9 @@ class NightService:
             if organization_id and occ.series.organization_id != organization_id:
                 continue
             tz_name = org_tz.get(occ.series.organization_id, "Europe/Amsterdam")
-            if self.is_occurrence_in_window(occ.series, occ, now_utc, tz_name):
+            if self.is_occurrence_player_visible(
+                occ.series, occ, now_utc, tz_name
+            ):
                 all_occ.append(occ)
         return all_occ
 
@@ -643,6 +792,15 @@ class NightService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This table is already taken for this night",
             )
+        from app.services.night.resource_block_service import NightResourceBlockService
+
+        if await NightResourceBlockService(self.db).is_room_table_blocked(
+            occurrence_id, room_table_id
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This spot is closed for this night",
+            )
         return occ, series
 
     async def suggest_table(
@@ -672,7 +830,13 @@ class NightService:
         self, data: NightTableCreate, user: User, now_utc: Optional[datetime] = None
     ) -> NightTable:
         from app.api.deps.night_permissions import assert_can_create_night_table
+        from app.services.night.draft_roster import (
+            assert_user_may_host_sessions,
+            roster_ids_to_json,
+            validate_draft_roster_user_ids,
+        )
 
+        assert_user_may_host_sessions(user)
         await assert_can_create_night_table(
             user, self.db, data.occurrence_id
         )
@@ -696,7 +860,7 @@ class NightService:
                 data.occurrence_id, data.room_table_id, now_utc=now_utc
             )
             tz_name = await self._get_org_timezone(series.organization_id)
-            self.is_proposal_allowed(series, occ, now_utc, tz_name)
+            await self.is_proposal_allowed(series, occ, now_utc, tz_name)
             overlap = await self._gm_occurrence_overlap(
                 user.id, occ.starts_at, occ.ends_at
             )
@@ -727,6 +891,28 @@ class NightService:
         room_reserved_at = (
             now_utc if data.room_table_id is not None else None
         )
+        roster_json: list[str] = []
+        if data.draft_roster_user_ids and not data.publish:
+            if data.occurrence_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="occurrence_id required for draft roster",
+                )
+            occ = await self._get_occurrence(data.occurrence_id)
+            if occ.starts_at <= now_utc:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="occurrence must be in the future",
+                )
+            series = await self._get_series(occ.series_id)
+            validated = await validate_draft_roster_user_ids(
+                self.db,
+                organization_id=series.organization_id,
+                host_user_id=user.id,
+                min_age=data.min_age,
+                user_ids=data.draft_roster_user_ids,
+            )
+            roster_json = roster_ids_to_json(validated)
         table = NightTable(
             occurrence_id=data.occurrence_id,
             room_table_id=data.room_table_id,
@@ -741,6 +927,7 @@ class NightService:
             max_players=data.max_players,
             max_waitlist=data.max_waitlist,
             status=status_value,
+            draft_roster_user_ids=roster_json,
         )
         self.db.add(table)
         try:
@@ -754,15 +941,214 @@ class NightService:
                 detail="This table is already taken for this night",
             )
 
+    async def _materialize_draft_roster(
+        self,
+        table: NightTable,
+        occ: NightOccurrence,
+        *,
+        now_utc: Optional[datetime] = None,
+    ) -> None:
+        from app.services.night.draft_roster import (
+            roster_ids_from_json,
+            roster_ids_to_json,
+            validate_draft_roster_user_ids,
+        )
+
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        user_ids = roster_ids_from_json(table.draft_roster_user_ids)
+        if not user_ids:
+            return
+        if table.max_players is not None and len(user_ids) > table.max_players:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="draft_roster_exceeds_max_players",
+            )
+        series = await self._get_series(occ.series_id)
+        validated = await validate_draft_roster_user_ids(
+            self.db,
+            organization_id=series.organization_id,
+            host_user_id=table.created_by_user_id,
+            min_age=table.min_age,
+            user_ids=user_ids,
+        )
+        from app.domain.user.entity import User
+
+        for uid in validated:
+            overlap = await self._player_time_overlap(
+                uid, occ.starts_at, occ.ends_at, exclude_table_id=table.id
+            )
+            if overlap:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="draft_roster_overlap",
+                )
+            player = await self.db.get(User, uid)
+            if player is None:
+                continue
+            if table.min_age is not None:
+                age = player.get_age()
+                if age is None or age < table.min_age:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="draft_roster_age",
+                    )
+            existing = await self.db.execute(
+                select(NightBooking).where(
+                    NightBooking.night_table_id == table.id,
+                    NightBooking.user_id == uid,
+                    NightBooking.status != NightBookingStatus.CANCELLED.value,
+                )
+            )
+            if existing.scalar_one_or_none():
+                continue
+            booking = NightBooking(
+                night_table_id=table.id,
+                user_id=uid,
+                status=NightBookingStatus.CONFIRMED.value,
+                paid=False,
+            )
+            self.db.add(booking)
+            await self.db.flush()
+            self._queue_email("booking_confirmed", booking_id=str(booking.id))
+        table.draft_roster_user_ids = roster_ids_to_json([])
+        await self._sync_last_full_at(table.id)
+
+    async def copy_table_from_history(
+        self,
+        source_table_id: UUID,
+        occurrence_id: UUID,
+        user_ids: list[UUID],
+        host: User,
+        now_utc: Optional[datetime] = None,
+    ) -> NightTable:
+        from app.api.deps.night_permissions import assert_can_host_tables_for_org
+        from app.services.night.draft_roster import (
+            assert_user_may_host_sessions,
+            roster_ids_to_json,
+            validate_draft_roster_user_ids,
+        )
+
+        assert_user_may_host_sessions(host)
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        await self.run_archive_sweep(now_utc)
+        source = await self._get_night_table(source_table_id)
+        if source.created_by_user_id != host.id:
+            raise HTTPException(status_code=404, detail="Night table not found")
+        if not source.occurrence_id:
+            raise HTTPException(status_code=404, detail="Night table not found")
+        src_occ = await self._get_occurrence(source.occurrence_id)
+        if src_occ.ends_at >= now_utc:
+            raise HTTPException(status_code=404, detail="Night table not found")
+
+        target_occ = await self._get_occurrence(occurrence_id)
+        if target_occ.starts_at <= now_utc:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="occurrence must be in the future",
+            )
+        if target_occ.status != NightOccurrenceStatus.SCHEDULED.value:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="occurrence not open",
+            )
+        src_series = await self._get_series(src_occ.series_id)
+        target_series = await self._get_series(target_occ.series_id)
+        if src_series.organization_id != target_series.organization_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="occurrence belongs to another organisation",
+            )
+        await assert_can_host_tables_for_org(
+            host, target_series.organization_id, self.db
+        )
+        roster = await validate_draft_roster_user_ids(
+            self.db,
+            organization_id=target_series.organization_id,
+            host_user_id=host.id,
+            min_age=source.min_age,
+            user_ids=user_ids,
+        )
+        table = NightTable(
+            occurrence_id=occurrence_id,
+            room_table_id=None,
+            room_table_reserved_at=None,
+            game_system_id=source.game_system_id,
+            created_by_user_id=host.id,
+            title=source.title,
+            description=source.description,
+            language=source.language,
+            min_age=source.min_age,
+            min_players=source.min_players,
+            max_players=source.max_players,
+            max_waitlist=source.max_waitlist,
+            status=NightTableStatus.DRAFT.value,
+            draft_roster_user_ids=roster_ids_to_json(roster),
+        )
+        self.db.add(table)
+        await self.db.commit()
+        await self.db.refresh(table)
+        return table
+
+    async def admin_remove_booking(
+        self, booking_id: UUID, user: User, now_utc: Optional[datetime] = None
+    ) -> NightBooking:
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        result = await self.db.execute(
+            select(NightBooking).where(NightBooking.id == booking_id)
+        )
+        booking = result.scalar_one_or_none()
+        if booking is None:
+            raise HTTPException(status_code=404, detail="Booking not found")
+        table = await self._get_night_table(booking.night_table_id)
+        if table.status != NightTableStatus.PUBLISHED.value:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Only published tables allow admin removal",
+            )
+        if not table.occurrence_id:
+            raise HTTPException(status_code=409, detail="Table has no occurrence")
+        occ = await self._get_occurrence(table.occurrence_id)
+        if occ.starts_at <= now_utc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="session_has_started",
+            )
+        await self._assert_user_may_manage_org_table(user, table)
+        if booking.status == NightBookingStatus.CANCELLED.value:
+            return booking
+        was_confirmed = booking.status == NightBookingStatus.CONFIRMED.value
+        table_id = booking.night_table_id
+        booking.status = NightBookingStatus.CANCELLED.value
+        await self.db.flush()
+        promoted_id: Optional[UUID] = None
+        if was_confirmed:
+            promoted_id = await self._promote_waitlist(table_id)
+        await self.db.commit()
+        await self.db.refresh(booking)
+        if was_confirmed:
+            self._queue_email("booking_cancelled_gm", booking_id=str(booking.id))
+        if promoted_id:
+            self._queue_email("booking_promoted", booking_id=str(promoted_id))
+            self._queue_email("booking_promoted_gm", booking_id=str(promoted_id))
+        return booking
+
     async def publish_table(
-        self, night_table_id: UUID, user: User, now_utc: Optional[datetime] = None
+        self,
+        night_table_id: UUID,
+        user: User,
+        now_utc: Optional[datetime] = None,
+        *,
+        admin_publish: bool = False,
     ) -> NightTable:
         from app.api.deps.night_permissions import assert_can_host_tables_for_org
 
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
         await self.release_expired_draft_room_holds(now_utc)
         table = await self._get_night_table(night_table_id)
-        assert_can_edit_night_table(user, table)
+        if admin_publish:
+            await self._assert_admin_may_manage_table(user, table)
+        else:
+            assert_can_edit_night_table(user, table)
         if table.status != NightTableStatus.DRAFT.value:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -786,9 +1172,10 @@ class NightService:
             )
         occ = await self._get_occurrence(table.occurrence_id)
         series = await self._get_series(occ.series_id)
-        await assert_can_host_tables_for_org(
-            user, series.organization_id, self.db
-        )
+        if not admin_publish:
+            await assert_can_host_tables_for_org(
+                user, series.organization_id, self.db
+            )
         occ, series = await self._validate_table_location(
             table.occurrence_id,
             table.room_table_id,
@@ -796,15 +1183,18 @@ class NightService:
             now_utc=now_utc,
         )
         tz_name = await self._get_org_timezone(series.organization_id)
-        self.is_proposal_allowed(series, occ, now_utc, tz_name)
+        if not admin_publish:
+            await self.is_proposal_allowed(series, occ, now_utc, tz_name)
+        host_id = table.created_by_user_id if admin_publish else user.id
         overlap = await self._gm_occurrence_overlap(
-            user.id, occ.starts_at, occ.ends_at, exclude_table_id=table.id
+            host_id, occ.starts_at, occ.ends_at, exclude_table_id=table.id
         )
         if overlap:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="gm_schedule_overlap",
             )
+        await self._materialize_draft_roster(table, occ, now_utc=now_utc)
         table.status = NightTableStatus.PUBLISHED.value
         table.room_table_reserved_at = None
         await self.db.commit()
@@ -835,6 +1225,7 @@ class NightService:
         room_table_in_payload = "room_table_id" in payload
         new_occ_id = payload.pop("occurrence_id", None)
         new_room_id = payload.pop("room_table_id", None)
+        roster_payload = payload.pop("draft_roster_user_ids", None)
         previous_room_id = table.room_table_id
         if new_occ_id is not None:
             table.occurrence_id = new_occ_id
@@ -859,7 +1250,7 @@ class NightService:
             )
             if table.status == NightTableStatus.PUBLISHED.value:
                 tz_name = await self._get_org_timezone(series.organization_id)
-                self.is_proposal_allowed(series, occ, now_utc, tz_name)
+                await self.is_proposal_allowed(series, occ, now_utc, tz_name)
 
         if "game_system_name" in payload:
             system = await self.get_or_create_game_system(
@@ -893,6 +1284,34 @@ class NightService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Language must be nl or en",
             )
+        if roster_payload is not None:
+            if table.status != NightTableStatus.DRAFT.value:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="Roster can only be edited on draft tables",
+                )
+            occ_id = table.occurrence_id
+            if occ_id is None:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="occurrence_id required for draft roster",
+                )
+            from app.services.night.draft_roster import (
+                roster_ids_to_json,
+                validate_draft_roster_user_ids,
+            )
+
+            occ = await self._get_occurrence(occ_id)
+            series = await self._get_series(occ.series_id)
+            min_age = payload.get("min_age", table.min_age)
+            validated = await validate_draft_roster_user_ids(
+                self.db,
+                organization_id=series.organization_id,
+                host_user_id=table.created_by_user_id,
+                min_age=min_age,
+                user_ids=roster_payload,
+            )
+            table.draft_roster_user_ids = roster_ids_to_json(validated)
         for key, value in payload.items():
             setattr(table, key, value)
         if "max_players" in payload and payload["max_players"] is not None:
@@ -929,6 +1348,8 @@ class NightService:
                 detail="You cannot cancel this table",
             )
 
+        table.status_before_cancel = table.status
+        table.cancel_cause = NightCancelCause.ADMIN.value
         table.status = NightTableStatus.CANCELLED.value
         table.cancelled_at = now_utc
         bookings = await self.db.execute(
@@ -939,42 +1360,113 @@ class NightService:
         )
         booking_rows = list(bookings.scalars().all())
         for booking in booking_rows:
+            booking.status_before_cancel = booking.status
+            booking.cancel_cause = NightCancelCause.ADMIN.value
             booking.status = NightBookingStatus.CANCELLED.value
+        from app.services.night_table_image_service import NightTableImageService
+
+        await NightTableImageService(self.db).purge_uploaded_cover(table)
         await self.db.commit()
         for booking in booking_rows:
             self._queue_email("table_cancelled", booking_id=str(booking.id))
         await self.db.refresh(table)
         return table
 
-    async def close_table(
-        self,
-        night_table_id: UUID,
-        user: User,
-        data: NightTableCloseRequest,
+    async def restore_table(
+        self, night_table_id: UUID, user: User
     ) -> NightTable:
+        table = await self._get_night_table(night_table_id)
+        if table.status != NightTableStatus.CANCELLED.value:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This table is not cancelled",
+            )
+        if (
+            table.cancel_cause != NightCancelCause.ADMIN.value
+            or not table.status_before_cancel
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This table cannot be restored",
+            )
+
+        org_id = await self._table_organization_id(table)
+        allowed = (
+            user.global_role == GlobalRole.SUPER_ADMIN
+            or table.created_by_user_id == user.id
+        )
+        if not allowed and org_id:
+            admin_org_ids = await self._admin_organization_ids(user)
+            if admin_org_ids is None or org_id in admin_org_ids:
+                allowed = True
+        if not allowed:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You cannot restore this table",
+            )
+
+        restore_status = table.status_before_cancel
+        if restore_status in (
+            NightTableStatus.DRAFT.value,
+            NightTableStatus.PUBLISHED.value,
+        ):
+            if not table.occurrence_id or not table.room_table_id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This table cannot be restored to an active status",
+                )
+            await self._validate_table_location(
+                table.occurrence_id,
+                table.room_table_id,
+                exclude_table_id=table.id,
+            )
+
+        table.status = restore_status
+        table.cancelled_at = None
+        table.status_before_cancel = None
+        table.cancel_cause = None
+
+        bookings = await self.db.execute(
+            select(NightBooking).where(
+                NightBooking.night_table_id == table.id,
+                NightBooking.cancel_cause == NightCancelCause.ADMIN.value,
+            )
+        )
+        restored_booking_ids: list[str] = []
+        for booking in bookings.scalars().all():
+            if booking.status_before_cancel:
+                booking.status = booking.status_before_cancel
+            else:
+                booking.status = NightBookingStatus.CANCELLED.value
+            booking.status_before_cancel = None
+            booking.cancel_cause = None
+            if booking.status != NightBookingStatus.CANCELLED.value:
+                restored_booking_ids.append(str(booking.id))
+
+        await self.db.commit()
+        for bid in restored_booking_ids:
+            self._queue_email("booking_confirmed", booking_id=bid)
+        await self.db.refresh(table)
+        return table
+
+    async def _assert_admin_may_manage_table(self, user: User, table: NightTable) -> None:
         if not await is_platform_admin(user, self.db):
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="Only admins can close tables",
+                detail="Only admins can manage tables",
             )
-        table = await self._get_night_table(night_table_id)
         org_id = await self._table_organization_id(table)
         if org_id:
             admin_org_ids = await self._admin_organization_ids(user)
             if admin_org_ids is not None and org_id not in admin_org_ids:
                 raise HTTPException(
                     status_code=status.HTTP_403_FORBIDDEN,
-                    detail="You cannot close this table",
+                    detail="You cannot manage this table",
                 )
-        if table.status not in (
-            NightTableStatus.PUBLISHED.value,
-            NightTableStatus.SESSION_COMPLETED.value,
-        ):
-            raise HTTPException(
-                status_code=status.HTTP_409_CONFLICT,
-                detail="This table cannot be closed",
-            )
 
+    async def _apply_payment_updates(
+        self, table: NightTable, data: NightTableCloseRequest
+    ) -> list[NightBooking]:
         confirmed = await self.db.execute(
             select(NightBooking).where(
                 NightBooking.night_table_id == table.id,
@@ -986,19 +1478,174 @@ class NightService:
         for booking in confirmed_list:
             if booking.id in payment_map:
                 booking.paid = payment_map[booking.id]
+        return confirmed_list
 
-        all_paid = all(b.paid for b in confirmed_list) if confirmed_list else True
+    async def _assert_collector_may_manage_table(
+        self, user: User, table: NightTable
+    ) -> UUID:
+        org_id = await self._table_organization_id(table)
+        if org_id is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Night table not found",
+            )
+        mem_svc = OrganizationMembershipService(self.db)
+        await mem_svc.assert_can_collect_payments_for_org(user, org_id)
+        return org_id
 
-        if all_paid:
-            table.status = NightTableStatus.COMPLETED.value
-        else:
-            table.status = NightTableStatus.SESSION_COMPLETED.value
-            if not table.close_credit_awarded:
-                host = await self.db.get(User, table.created_by_user_id)
-                if host:
-                    host.store_credits = (host.store_credits or 0) + 1
-                table.close_credit_awarded = True
+    async def _commit_payment_updates(
+        self, table: NightTable, data: NightTableCloseRequest
+    ) -> None:
+        if table.status not in (
+            NightTableStatus.PUBLISHED.value,
+            NightTableStatus.SESSION_COMPLETED.value,
+            NightTableStatus.COMPLETED.value,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Payments cannot be updated for this table",
+            )
+        await self._apply_payment_updates(table, data)
+        from app.services.night.session_close_sweep import reconcile_session_close_status
 
+        now_utc = datetime.now(tz=ZoneInfo("UTC"))
+        await reconcile_session_close_status(
+            self.db,
+            now_utc=now_utc,
+            night_table_id=table.id,
+            commit=False,
+        )
+        await self.db.commit()
+        await self.db.refresh(table)
+
+    async def update_table_payments(
+        self,
+        night_table_id: UUID,
+        user: User,
+        data: NightTableCloseRequest,
+    ) -> NightTable:
+        table = await self._get_night_table(night_table_id)
+        await self._assert_admin_may_manage_table(user, table)
+        await self._commit_payment_updates(table, data)
+        return table
+
+    async def collector_update_table_payments(
+        self,
+        night_table_id: UUID,
+        user: User,
+        data: NightTableCloseRequest,
+    ) -> NightTable:
+        table = await self._get_night_table(night_table_id)
+        await self._assert_collector_may_manage_table(user, table)
+        await self._commit_payment_updates(table, data)
+        return table
+
+    async def admin_set_table_status(
+        self,
+        night_table_id: UUID,
+        user: User,
+        target_status: str,
+    ) -> NightTable:
+        table = await self._get_night_table(night_table_id)
+        await self._assert_admin_may_manage_table(user, table)
+        current = table.status
+        target = target_status
+
+        if current == target:
+            return table
+
+        allowed: dict[str, set[str]] = {
+            NightTableStatus.DRAFT.value: {
+                NightTableStatus.PUBLISHED.value,
+                NightTableStatus.CANCELLED.value,
+            },
+            NightTableStatus.PUBLISHED.value: {
+                NightTableStatus.SESSION_COMPLETED.value,
+                NightTableStatus.COMPLETED.value,
+                NightTableStatus.CANCELLED.value,
+            },
+            NightTableStatus.SESSION_COMPLETED.value: {
+                NightTableStatus.COMPLETED.value,
+                NightTableStatus.PUBLISHED.value,
+            },
+            NightTableStatus.COMPLETED.value: {
+                NightTableStatus.SESSION_COMPLETED.value,
+                NightTableStatus.ARCHIVED.value,
+            },
+            NightTableStatus.ARCHIVED.value: {
+                NightTableStatus.COMPLETED.value,
+            },
+        }
+
+        if current == NightTableStatus.CANCELLED.value:
+            if (
+                table.cancel_cause == NightCancelCause.ADMIN.value
+                and table.status_before_cancel
+                and target == table.status_before_cancel
+            ):
+                return await self.restore_table(night_table_id, user)
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This status change is not allowed",
+            )
+
+        if target not in allowed.get(current, set()):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This status change is not allowed",
+            )
+
+        if target == NightTableStatus.CANCELLED.value:
+            return await self.cancel_table(night_table_id, user)
+
+        if current == NightTableStatus.DRAFT.value and target == NightTableStatus.PUBLISHED.value:
+            return await self.publish_table(night_table_id, user, admin_publish=True)
+
+        if target == NightTableStatus.PUBLISHED.value:
+            if not table.occurrence_id or not table.room_table_id:
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail="This table cannot be published",
+                )
+            await self._validate_table_location(
+                table.occurrence_id,
+                table.room_table_id,
+                exclude_table_id=table.id,
+            )
+
+        table.status = target
+        await self.db.commit()
+        await self.db.refresh(table)
+        return table
+
+    async def close_table(
+        self,
+        night_table_id: UUID,
+        user: User,
+        data: NightTableCloseRequest,
+    ) -> NightTable:
+        table = await self._get_night_table(night_table_id)
+        await self._assert_admin_may_manage_table(user, table)
+        if table.status not in (
+            NightTableStatus.PUBLISHED.value,
+            NightTableStatus.SESSION_COMPLETED.value,
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This table cannot be closed",
+            )
+
+        await self._apply_payment_updates(table, data)
+
+        from app.services.night.session_close_sweep import reconcile_session_close_status
+
+        now_utc = datetime.now(tz=ZoneInfo("UTC"))
+        await reconcile_session_close_status(
+            self.db,
+            now_utc=now_utc,
+            night_table_id=table.id,
+            commit=False,
+        )
         await self.db.commit()
         await self.db.refresh(table)
         return table
@@ -1294,6 +1941,17 @@ class NightService:
                 )
             )
             venue_path = await self.venue_path_for_room_table(table.room_table_id)
+            host_credits = 0
+            if org:
+                from app.services.gm_credit_service import GmCreditService
+
+                bal = await GmCreditService(self.db).balance(org.id, host.id)
+                host_credits = bal.available
+            can_restore = (
+                table.status == NightTableStatus.CANCELLED.value
+                and table.cancel_cause == NightCancelCause.ADMIN.value
+                and bool(table.status_before_cancel)
+            )
             out.append(
                 NightTableAdminRead(
                     id=table.id,
@@ -1301,7 +1959,7 @@ class NightService:
                     status=table.status,
                     host_user_id=host.id,
                     host_name=host.full_name or host.email,
-                    host_store_credits=host.store_credits or 0,
+                    host_store_credits=host_credits,
                     organization_id=org.id if org else None,
                     organization_name=org.name if org else None,
                     occurrence_starts_at=occ.starts_at if occ else None,
@@ -1310,6 +1968,7 @@ class NightService:
                     confirmed_count=confirmed,
                     paid_count=paid_count.scalar() or 0,
                     cancelled_at=table.cancelled_at,
+                    can_restore=can_restore,
                 )
             )
         if sort == "title":
@@ -1350,6 +2009,9 @@ class NightService:
 
     # ------------------------------------------------------------------ bookings
     async def book_table(self, night_table_id: UUID, user: User) -> NightBooking:
+        from app.services.night.draft_roster import assert_user_may_join_sessions
+
+        assert_user_may_join_sessions(user)
         table = await self._get_night_table(night_table_id)
         if table.status != NightTableStatus.PUBLISHED.value:
             raise HTTPException(
@@ -1361,11 +2023,19 @@ class NightService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This table is not available for booking",
             )
+        now_utc = datetime.now(tz=ZoneInfo("UTC"))
         occ = await self._get_occurrence(table.occurrence_id)
-        if occ.starts_at <= datetime.now(tz=ZoneInfo("UTC")):
+        series = await self._get_series(occ.series_id)
+        tz_name = await self._get_org_timezone(series.organization_id)
+        if occ.starts_at <= now_utc:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This night has already started",
+            )
+        if not self.is_occurrence_player_visible(series, occ, now_utc, tz_name):
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This night is outside the booking window",
             )
 
         if table.min_age is not None:

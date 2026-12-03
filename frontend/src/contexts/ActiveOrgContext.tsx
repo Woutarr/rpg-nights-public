@@ -39,6 +39,7 @@ export interface ActiveOrgContextType {
   setActiveOrgBySlug: (slug: string) => void;
   isOrgPlatformAdminForActive: boolean;
   canAccessAdmin: boolean;
+  canCollectPayments: boolean;
   scopedPath: (path: string) => string;
   displayOrgLabel: string | null;
 }
@@ -229,6 +230,22 @@ export function ActiveOrgProvider({ children }: { children: ReactNode }) {
     return activeMembershipRole === 'ADMIN';
   }, [isSuperAdmin, isAllOrganizations, orgMemberships, activeMembershipRole]);
 
+  const canCollectPayments = useMemo(() => {
+    if (isSuperAdmin) {
+      return true;
+    }
+    if (isAllOrganizations || !activeOrganizationId) {
+      return false;
+    }
+    const membership = orgMemberships.find(
+      (m) => m.organization_id === activeOrganizationId
+    );
+    if (!membership) {
+      return false;
+    }
+    return membership.role === 'ADMIN' || Boolean(membership.can_collect_payments);
+  }, [isSuperAdmin, isAllOrganizations, activeOrganizationId, orgMemberships]);
+
   const scopedPathFn = useCallback(
     (path: string) => {
       if (isAllOrganizations || !activeOrg?.slug) {
@@ -265,6 +282,7 @@ export function ActiveOrgProvider({ children }: { children: ReactNode }) {
     setActiveOrgBySlug,
     isOrgPlatformAdminForActive,
     canAccessAdmin,
+    canCollectPayments,
     scopedPath: scopedPathFn,
     displayOrgLabel,
   };

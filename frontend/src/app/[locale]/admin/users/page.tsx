@@ -19,11 +19,16 @@ import { AddUserModal } from '@/components/admin/AddUserModal';
 const ROLES: GlobalRole[] = ['SUPER_ADMIN', 'USER'];
 
 function entriesFromApi(
-  data: { organization_id: string; role: OrgMembershipEntry['role'] }[]
+  data: {
+    organization_id: string;
+    role: OrgMembershipEntry['role'];
+    can_collect_payments?: boolean;
+  }[]
 ): OrgMembershipEntry[] {
   return data.map((m) => ({
     organizationId: m.organization_id,
     role: m.role,
+    canCollectPayments: Boolean(m.can_collect_payments),
   }));
 }
 
@@ -189,6 +194,8 @@ export default function AdminUsersPage() {
       orgMembershipDraft.map((e) => ({
         organization_id: e.organizationId,
         role: e.role,
+        can_collect_payments:
+          e.role === 'ADMIN' ? false : Boolean(e.canCollectPayments),
       }))
     );
     setIsSubmitting(false);
@@ -330,9 +337,6 @@ export default function AdminUsersPage() {
                       {t('status')}
                     </th>
                     <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('storeCredits')}
-                    </th>
-                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                       {t('lastLogin')}
                     </th>
                     <th className="text-right p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
@@ -400,11 +404,6 @@ export default function AdminUsersPage() {
                         <Badge variant={user.is_active ? 'success' : 'danger'}>
                           {user.is_active ? t('active') : t('inactive')}
                         </Badge>
-                      </td>
-                      <td className="p-4">
-                        <span style={{ color: 'var(--color-text-secondary)' }}>
-                          {user.store_credits ?? 0}
-                        </span>
                       </td>
                       <td className="p-4">
                         <span style={{ color: 'var(--color-text-muted)' }}>

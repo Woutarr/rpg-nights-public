@@ -29,6 +29,9 @@ from app.domain.organization.entity import OrganizationMembership
 from app.api.deps.permissions import assert_same_organization
 from app.services.admin_org_stats import get_organization_admin_stats
 from app.services.admin_user_service import AdminUserService
+from app.services.audit_service import AuditService
+from app.services.superadmin_mfa_service import MfaError, SuperadminMfaService
+from app.domain.media.audit_schemas import AuditLogRead, PaginatedAuditLogsResponse
 
 router = APIRouter()
 
@@ -117,12 +120,74 @@ async def update_user_role(
             detail="Cannot demote yourself",
         )
 
+    old_role = user.global_role
     user.global_role = role_update.global_role
     if role_update.global_role == GlobalRole.USER:
         user.organization_id = None
-    await db.flush()
+    await AuditService(db).record_platform_action(
+        actor_id=current_user.id,
+        action="UPDATE",
+        entity_type="user",
+        entity_id=user.id,
+        old_data={"global_role": str(old_role)},
+        new_data={"global_role": str(role_update.global_role)},
+    )
+    await db.commit()
     await db.refresh(user)
     return user
+
+
+@router.post("/users/{user_id}/reset-mfa", status_code=status.HTTP_204_NO_CONTENT)
+async def reset_user_mfa(
+    user_id: UUID,
+    current_user: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    result = await db.execute(select(User).where(User.id == user_id))
+    target = result.scalar_one_or_none()
+    if not target:
+        raise HTTPException(status_code=404, detail="User not found")
+    svc = SuperadminMfaService(db)
+    try:
+        await svc.reset_totp_for_user(actor=current_user, target=target)
+        await db.commit()
+    except MfaError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message)
+
+
+@router.get(
+    "/audit/organization/{organization_id}",
+    response_model=PaginatedAuditLogsResponse,
+)
+async def list_organization_audit_logs(
+    organization_id: UUID,
+    skip: int = 0,
+    limit: int = 50,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = AuditService(db)
+    rows, total = await svc.list_for_organization(organization_id, skip=skip, limit=limit)
+    return PaginatedAuditLogsResponse(
+        items=[AuditLogRead.model_validate(r) for r in rows],
+        total=total,
+    )
+
+
+@router.get("/audit/platform", response_model=PaginatedAuditLogsResponse)
+async def list_platform_audit_logs(
+    skip: int = 0,
+    limit: int = 50,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = AuditService(db)
+    rows, total = await svc.list_platform(skip=skip, limit=limit)
+    return PaginatedAuditLogsResponse(
+        items=[AuditLogRead.model_validate(r) for r in rows],
+        total=total,
+    )
 
 
 @router.get(
@@ -145,6 +210,7 @@ async def get_user_organization_memberships(
             organization_name=org.name,
             organization_slug=org.slug,
             role=OrganizationMembershipRole(m.role),
+            can_collect_payments=bool(m.can_collect_payments),
         )
         for m, org in rows
     ]
@@ -164,7 +230,10 @@ async def set_user_organization_memberships(
     if not result.scalar_one_or_none():
         raise HTTPException(status_code=404, detail="User not found")
     svc = OrganizationMembershipService(db)
-    items = [(m.organization_id, m.role) for m in body.memberships]
+    items = [
+        (m.organization_id, m.role, m.can_collect_payments)
+        for m in body.memberships
+    ]
     await svc.sync_user_memberships(user_id, items)
     rows = await svc.list_for_user(user_id)
     return [
@@ -173,6 +242,7 @@ async def set_user_organization_memberships(
             organization_name=org.name,
             organization_slug=org.slug,
             role=OrganizationMembershipRole(m.role),
+            can_collect_payments=bool(m.can_collect_payments),
         )
         for m, org in rows
     ]

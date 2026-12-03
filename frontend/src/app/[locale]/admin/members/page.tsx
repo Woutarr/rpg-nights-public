@@ -3,8 +3,10 @@
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Card, Input, Select } from '@/components/ui';
+import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import {
   organizationsApi,
@@ -14,6 +16,7 @@ import {
 
 export default function AdminMembersPage() {
   const t = useTranslations('SuperAdmin.members');
+  const { activeOrg } = useActiveOrg();
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
   const [organizationId, setOrganizationId] = useState('');
   const [members, setMembers] = useState<OrganizationMember[]>([]);
@@ -67,6 +70,13 @@ export default function AdminMembersPage() {
     if (!res.error) refreshMembers();
   };
 
+  const toggleCollectPayments = async (userId: string, enabled: boolean) => {
+    const res = await organizationsApi.updateMember(organizationId, userId, {
+      can_collect_payments: enabled,
+    });
+    if (!res.error) refreshMembers();
+  };
+
   const removeMember = async (userId: string) => {
     const res = await organizationsApi.removeMember(organizationId, userId);
     if (!res.error) refreshMembers();
@@ -74,7 +84,10 @@ export default function AdminMembersPage() {
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader title={t('title')} />
+      <AdminPageHeader
+        title={t('title')}
+        actions={activeOrg?.slug ? <InviteLinkButton slug={activeOrg.slug} /> : null}
+      />
 
       {showOrgPicker && !organizationId ? <OrgScopeEmptyState /> : null}
 
@@ -119,7 +132,21 @@ export default function AdminMembersPage() {
                       </p>
                       <p className="text-sm text-slate-600 dark:text-slate-400">{m.email}</p>
                     </div>
-                    <div className="flex gap-2 items-center">
+                    <div className="flex flex-wrap gap-3 items-center">
+                      <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+                        <input
+                          type="checkbox"
+                          checked={
+                            m.role === 'ADMIN' || Boolean(m.can_collect_payments)
+                          }
+                          disabled={m.role === 'ADMIN'}
+                          onChange={(e) =>
+                            void toggleCollectPayments(m.user_id, e.target.checked)
+                          }
+                          className="h-4 w-4 rounded border-slate-300"
+                        />
+                        {t('canCollectPayments')}
+                      </label>
                       {m.role === 'ADMIN' ? (
                         <span className="text-sm text-slate-600">{t('roleAdmin')}</span>
                       ) : (

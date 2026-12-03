@@ -65,6 +65,8 @@ export function AddUserModal({
       memberships: memberships.map((m) => ({
         organization_id: m.organizationId,
         role: m.role,
+        can_collect_payments:
+          m.role === 'ADMIN' ? false : Boolean(m.canCollectPayments),
       })),
     };
     const res = await adminApi.createUser(payload);

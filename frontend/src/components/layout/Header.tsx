@@ -1,8 +1,10 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { gmCreditsApi } from '@/lib/api/endpoints/gmCredits';
 import { useTranslations } from 'next-intl';
-import { Link } from '@/i18n/routing';
+import { Link, usePathname, useRouter } from '@/i18n/routing';
+import { cn } from '@/lib/utils';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useOrgFromPath } from '@/hooks/useOrgFromPath';
@@ -11,13 +13,65 @@ import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
 import { OrgSwitcher } from './OrgSwitcher';
 import { OrgHeaderIcon } from './OrgHeaderIcon';
+import { isSuperAdmin } from '@/lib/auth/roles';
+
+function pathMatches(pathname: string, href: string) {
+  return pathname === href || pathname.startsWith(`${href}/`);
+}
+
+function headerNavStyle(active: boolean, variant: 'desktop' | 'mobile') {
+  return {
+    className: cn(
+      'transition-colors',
+      variant === 'mobile' && 'px-2 py-2 rounded-lg',
+      active && 'font-medium'
+    ),
+    style: {
+      color: active
+        ? 'var(--color-primary)'
+        : variant === 'desktop'
+          ? 'var(--color-text-secondary)'
+          : 'var(--color-text-primary)',
+    } as const,
+  };
+}
 
 export function Header() {
   const t = useTranslations('Common');
   const { user, isAuthenticated, logout } = useAuth();
-  const { activeOrg, canAccessAdmin, displayOrgLabel, scopedPath, showOrgSwitcher } =
-    useActiveOrg();
+  const {
+    activeOrg,
+    activeOrganizationId,
+    canAccessAdmin,
+    canCollectPayments,
+    displayOrgLabel,
+    scopedPath,
+    showOrgSwitcher,
+  } = useActiveOrg();
+  const [showMyCredits, setShowMyCredits] = useState(false);
+  const superAdmin = isAuthenticated && isSuperAdmin(user);
+  const showClubNightsNav = isAuthenticated && !superAdmin;
+  const showPlayerNav = isAuthenticated && !superAdmin;
+  const showPersonalHistoryAndCredits = showPlayerNav;
+
+  useEffect(() => {
+    if (!showPersonalHistoryAndCredits || !activeOrganizationId) {
+      setShowMyCredits(false);
+      return;
+    }
+    let cancelled = false;
+    gmCreditsApi.myNavVisible(activeOrganizationId).then((res) => {
+      if (!cancelled && res.data) {
+        setShowMyCredits(res.data.visible);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [showPersonalHistoryAndCredits, activeOrganizationId]);
   const orgFromPath = useOrgFromPath();
+  const router = useRouter();
+  const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
@@ -25,6 +79,12 @@ export function Header() {
   const nightsHref = scopedPath('/nights');
   const loginHref = orgFromPath ? `/${orgFromPath.slug}/auth/login` : '/auth/login';
   const registerHref = orgFromPath ? `/${orgFromPath.slug}/auth/register` : '/auth/register';
+
+  const handleLogout = () => {
+    logout();
+    closeMobileMenu();
+    router.push(loginHref);
+  };
 
   const brandIconUrl = orgFromPath?.icon_url ?? activeOrg?.icon_url ?? null;
   const brandName =
@@ -39,7 +99,7 @@ export function Header() {
         borderColor: 'var(--color-border)',
       }}
     >
-      <div className="container mx-auto px-4">
+      <div className="mx-auto w-full max-w-[96rem] px-4 sm:px-6">
         <div className="flex items-center justify-between h-16">
           <div className="flex items-center gap-2 min-w-0">
             <Link
@@ -64,35 +124,46 @@ export function Header() {
 
           {/* Desktop Navigation */}
           <nav className="hidden md:flex items-center space-x-6">
-            <Link
-              href={nightsHref}
-              className="transition-colors"
-              style={{ color: 'var(--color-text-secondary)' }}
-            >
-              {t('clubNights')}
-            </Link>
-            {isAuthenticated && (
-              <Link
-                href="/my/bookings"
-                className="transition-colors"
-                style={{ color: 'var(--color-text-secondary)' }}
-              >
-                {t('myBookings')}
+            {showClubNightsNav ? (
+              <Link href={nightsHref} {...headerNavStyle(pathMatches(pathname, nightsHref), 'desktop')}>
+                {t('clubNights')}
               </Link>
+            ) : null}
+            {showPlayerNav ? (
+              <>
+                {showPersonalHistoryAndCredits ? (
+                  <>
+                    <Link
+                      href="/my/history"
+                      {...headerNavStyle(
+                        pathMatches(pathname, '/my/history') || pathMatches(pathname, '/my/bookings'),
+                        'desktop'
+                      )}
+                    >
+                      {t('myHistory')}
+                    </Link>
+                    {showMyCredits ? (
+                      <Link
+                        href="/my/credits"
+                        {...headerNavStyle(pathMatches(pathname, '/my/credits'), 'desktop')}
+                      >
+                        {t('myCredits')}
+                      </Link>
+                    ) : null}
+                  </>
+                ) : null}
+              </>
+            ) : null}
+            {isAuthenticated && canCollectPayments ? (
               <Link
-                href="/my/history"
-                className="transition-colors"
-                style={{ color: 'var(--color-text-secondary)' }}
+                href="/payments"
+                {...headerNavStyle(pathMatches(pathname, '/payments'), 'desktop')}
               >
-                {t('myHistory')}
+                {t('paymentsNav')}
               </Link>
-            )}
+            ) : null}
             {canAccessAdmin && (
-              <Link
-                href="/admin"
-                className="transition-colors font-medium"
-                style={{ color: 'var(--color-primary)' }}
-              >
+              <Link href="/admin" {...headerNavStyle(pathMatches(pathname, '/admin'), 'desktop')}>
                 Admin
               </Link>
             )}
@@ -127,7 +198,7 @@ export function Header() {
                     </svg>
                   </Button>
                 </Link>
-                <Button variant="ghost" size="sm" onClick={logout}>
+                <Button variant="ghost" size="sm" onClick={handleLogout}>
                   {t('logout')}
                 </Button>
               </div>
@@ -176,37 +247,55 @@ export function Header() {
               <OrgSwitcher className="w-full" />
             </div>
             <nav className="flex flex-col space-y-3">
-              <Link
-                href={nightsHref}
-                className="px-2 py-2 rounded-lg transition-colors"
-                style={{ color: 'var(--color-text-primary)' }}
-                onClick={closeMobileMenu}
-              >
-                {t('clubNights')}
-              </Link>
-              {isAuthenticated && (
+              {showClubNightsNav ? (
                 <Link
-                  href="/my/bookings"
-                  className="px-2 py-2 rounded-lg transition-colors"
-                  style={{ color: 'var(--color-text-primary)' }}
+                  href={nightsHref}
+                  {...headerNavStyle(pathMatches(pathname, nightsHref), 'mobile')}
                   onClick={closeMobileMenu}
                 >
-                  {t('myBookings')}
+                  {t('clubNights')}
                 </Link>
+              ) : null}
+              {showPlayerNav ? (
+                <>
+                  {showPersonalHistoryAndCredits ? (
+                    <>
+                      <Link
+                        href="/my/history"
+                        {...headerNavStyle(
+                          pathMatches(pathname, '/my/history') || pathMatches(pathname, '/my/bookings'),
+                          'mobile'
+                        )}
+                        onClick={closeMobileMenu}
+                      >
+                        {t('myHistory')}
+                      </Link>
+                      {showMyCredits ? (
+                        <Link
+                          href="/my/credits"
+                          {...headerNavStyle(pathMatches(pathname, '/my/credits'), 'mobile')}
+                          onClick={closeMobileMenu}
+                        >
+                          {t('myCredits')}
+                        </Link>
+                      ) : null}
+                    </>
+                  ) : null}
+                </>
+              ) : null}
+              {isAuthenticated && canCollectPayments ? (
                 <Link
-                  href="/my/history"
-                  className="px-2 py-2 rounded-lg transition-colors"
-                  style={{ color: 'var(--color-text-primary)' }}
+                  href="/payments"
+                  {...headerNavStyle(pathMatches(pathname, '/payments'), 'mobile')}
                   onClick={closeMobileMenu}
                 >
-                  {t('myHistory')}
+                  {t('paymentsNav')}
                 </Link>
-              )}
+              ) : null}
               {canAccessAdmin && (
                 <Link
                   href="/admin"
-                  className="px-2 py-2 rounded-lg transition-colors font-medium"
-                  style={{ color: 'var(--color-primary)' }}
+                  {...headerNavStyle(pathMatches(pathname, '/admin'), 'mobile')}
                   onClick={closeMobileMenu}
                 >
                   Admin
@@ -239,10 +328,7 @@ export function Header() {
                   <button
                     className="px-2 py-2 rounded-lg transition-colors text-left"
                     style={{ color: 'var(--color-text-danger)' }}
-                    onClick={() => {
-                      logout();
-                      closeMobileMenu();
-                    }}
+                    onClick={handleLogout}
                   >
                     {t('logout')}
                   </button>

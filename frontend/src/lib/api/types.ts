@@ -24,6 +24,7 @@ export interface UserOrgMembership {
   organization_name: string;
   organization_slug: string;
   role: 'ADMIN' | 'GM' | 'MEMBER';
+  can_collect_payments?: boolean;
   icon_url?: string | null;
 }
 
@@ -65,8 +66,22 @@ export interface LoginRequest {
 }
 
 export interface LoginResponse {
+  access_token?: string | null;
+  token_type: string;
+  mfa_required?: boolean;
+  mfa_token?: string | null;
+  totp_enrolled?: boolean | null;
+}
+
+export interface MfaSetupStartResponse {
+  provisioning_uri: string;
+  manual_secret: string;
+}
+
+export interface MfaVerifyResponse {
   access_token: string;
   token_type: string;
+  backup_codes?: string[] | null;
 }
 
 export interface RegisterRequest {

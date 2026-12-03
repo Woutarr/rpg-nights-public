@@ -5,6 +5,9 @@ Usage:
     docker compose exec sl-api python -m scripts.seed_db
     docker compose exec sl-api python -m scripts.seed_db --force
 
+If fixtures are already loaded, a normal run plants scenario tables on the next
+open club night when that night is still empty (existing nights are unchanged).
+
 Test accounts (password: password123):
     Super Admin:  admin@structura-ludis.dev
 
@@ -30,6 +33,11 @@ from sqlalchemy import delete, select
 
 from app.core.database import AsyncSessionLocal
 from app.core.security import get_password_hash
+from app.domain.gm_credit.entity import (
+    GmCreditLedgerEntry,
+    GmCreditRedemption,
+    GmCreditStore,
+)
 from app.domain.models import (
     User,
     Organization,
@@ -48,7 +56,12 @@ from app.domain.shared.entity import (
     GameComplexity,
     OrganizationMembershipRole,
 )
-from scripts.seed_club_nights import seed_game_systems, seed_hague_nights, seed_leiden_nights
+from scripts.seed_club_nights import (
+    roll_forward_next_week,
+    seed_game_systems,
+    seed_hague_nights,
+    seed_leiden_nights,
+)
 
 PWD = get_password_hash("password123")
 ADULT_BIRTH_DATE = date(1994, 3, 12)
@@ -60,6 +73,9 @@ async def clear_data(session):
     from app.domain.night.entity import NightBooking, NightTable
 
     for model in (
+        GmCreditRedemption,
+        GmCreditLedgerEntry,
+        GmCreditStore,
         NightBooking,
         NightTable,
         NightOccurrence,
@@ -97,19 +113,29 @@ def _user(email: str, full_name: str, *, super_admin: bool = False) -> User:
     )
 
 
-def _membership(user_id: UUID, organization_id: UUID, role: OrganizationMembershipRole):
+def _membership(
+    user_id: UUID,
+    organization_id: UUID,
+    role: OrganizationMembershipRole,
+    *,
+    can_collect_payments: bool = False,
+):
     return OrganizationMembership(
         id=uuid4(),
         user_id=user_id,
         organization_id=organization_id,
         role=role.value,
+        can_collect_payments=can_collect_payments,
     )
 
 
 async def seed(force: bool = False):
     async with AsyncSessionLocal() as session:
         if await _admin_user(session) and not force:
-            print("Database already seeded. Use --force to reseed.")
+            print("Database already seeded. Rolling forward next open club week if needed...")
+            await roll_forward_next_week(session)
+            await session.commit()
+            print("Done. Use --force to reseed from scratch.")
             return
 
         if force:
@@ -122,6 +148,8 @@ async def seed(force: bool = False):
             slug="leiden-rpg-nights",
             contact_email="info@leidenrpg.nl",
             is_public=True,
+            gm_credits_enabled=True,
+            gm_credit_per_session=1,
         )
         hague = Organization(
             id=uuid4(),
@@ -129,6 +157,8 @@ async def seed(force: bool = False):
             slug="haagse-spelavond",
             contact_email="info@haagsespelavond.nl",
             is_public=True,
+            gm_credits_enabled=True,
+            gm_credit_per_session=1,
         )
 
         leiden_admin = _user("orgadmin@leidenrpg.nl", "Leiden Org Admin")
@@ -167,9 +197,15 @@ async def seed(force: bool = False):
             [
                 _membership(leiden_admin.id, leiden.id, OrganizationMembershipRole.ADMIN),
                 _membership(hague_admin.id, hague.id, OrganizationMembershipRole.ADMIN),
+                _membership(
+                    leiden_gms[0].id,
+                    leiden.id,
+                    OrganizationMembershipRole.GM,
+                    can_collect_payments=True,
+                ),
                 *[
                     _membership(gm.id, leiden.id, OrganizationMembershipRole.GM)
-                    for gm in leiden_gms
+                    for gm in leiden_gms[1:]
                 ],
                 *[
                     _membership(player.id, leiden.id, OrganizationMembershipRole.MEMBER)
@@ -205,12 +241,31 @@ async def seed(force: bool = False):
             )
         )
 
+        session.add_all(
+            [
+                GmCreditStore(
+                    organization_id=leiden.id,
+                    name="Local game shop",
+                    url="https://www.example-gameshop.nl",
+                ),
+                GmCreditStore(
+                    organization_id=hague.id,
+                    name="Spelwinkel Den Haag",
+                    url="https://www.example-gameshop.nl",
+                ),
+            ]
+        )
+
         systems = await seed_game_systems(session)
         await seed_leiden_nights(
             session,
             leiden.id,
             gm_ids=[gm.id for gm in leiden_gms],
             player_ids=[player.id for player in leiden_players],
+            past_player_ids=[
+                *[player.id for player in leiden_players],
+                leiden_admin.id,
+            ],
             systems=systems,
         )
         await seed_hague_nights(
@@ -218,6 +273,10 @@ async def seed(force: bool = False):
             hague.id,
             gm_ids=[gm.id for gm in hague_gms],
             player_ids=[player.id for player in hague_players],
+            past_player_ids=[
+                *[player.id for player in hague_players],
+                hague_admin.id,
+            ],
             systems=systems,
         )
         await session.commit()
@@ -227,8 +286,9 @@ async def seed(force: bool = False):
         print("Haagse Spelavond:  orgadmin@haagsespelavond.nl")
         print(f"Game systems: {len(systems)}")
         print(
-            "Tables: published occupancy cases, draft/cancelled, and last-week "
-            "session-completed/completed/archived."
+            "Tables: two venues per org (max 3 physical tables per room), "
+            "occupancy samples, draft/cancelled, two past nights with GM credit "
+            "ledger rows for hosts."
         )
 
 

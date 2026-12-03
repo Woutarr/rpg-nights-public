@@ -55,8 +55,6 @@ class OrganizationMembershipService:
     async def can_view_org_nights(
         self, user: Optional[User], organization: Organization
     ) -> bool:
-        if organization.is_public:
-            return True
         if user is None:
             return False
         if user.global_role == GlobalRole.SUPER_ADMIN:
@@ -66,7 +64,7 @@ class OrganizationMembershipService:
 
     async def can_host_night_for_org(self, user: User, organization_id: UUID) -> bool:
         if user.global_role == GlobalRole.SUPER_ADMIN:
-            return True
+            return False
         membership = await self.get_membership(user.id, organization_id)
         return membership is not None and membership.role in HOST_ROLES
 
@@ -95,6 +93,31 @@ class OrganizationMembershipService:
                 user.id, {OrganizationMembershipRole.ADMIN.value}
             )
         )
+
+    @staticmethod
+    def effective_can_collect_payments(membership: OrganizationMembership) -> bool:
+        if membership.role == OrganizationMembershipRole.ADMIN.value:
+            return True
+        return bool(membership.can_collect_payments)
+
+    async def can_collect_payments_for_org(
+        self, user: User, organization_id: UUID
+    ) -> bool:
+        if user.global_role == GlobalRole.SUPER_ADMIN:
+            return True
+        membership = await self.get_membership(user.id, organization_id)
+        if membership is None:
+            return False
+        return self.effective_can_collect_payments(membership)
+
+    async def assert_can_collect_payments_for_org(
+        self, user: User, organization_id: UUID
+    ) -> None:
+        if not await self.can_collect_payments_for_org(user, organization_id):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You are not allowed to collect payments for this organisation",
+            )
 
     async def can_host_for_org(self, user: User, organization_id: UUID) -> bool:
         return await self.can_host_night_for_org(user, organization_id)
@@ -186,6 +209,33 @@ class OrganizationMembershipService:
         await self.db.refresh(membership)
         return membership
 
+    async def update_member(
+        self,
+        organization_id: UUID,
+        user_id: UUID,
+        *,
+        role: Optional[OrganizationMembershipRole] = None,
+        can_collect_payments: Optional[bool] = None,
+    ) -> OrganizationMembership:
+        membership = await self.get_membership(user_id, organization_id)
+        if membership is None:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Membership not found",
+            )
+        if role is not None:
+            membership.role = role.value
+        if can_collect_payments is not None:
+            if membership.role == OrganizationMembershipRole.ADMIN.value:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Organisation admins always collect payments",
+                )
+            membership.can_collect_payments = can_collect_payments
+        await self.db.commit()
+        await self.db.refresh(membership)
+        return membership
+
     async def remove_member(self, organization_id: UUID, user_id: UUID) -> None:
         result = await self.db.execute(
             delete(OrganizationMembership).where(
@@ -219,15 +269,26 @@ class OrganizationMembershipService:
         user_id: UUID,
         organization_id: UUID,
         role: OrganizationMembershipRole,
+        can_collect_payments: Optional[bool] = None,
     ) -> OrganizationMembership:
         existing = await self.get_membership(user_id, organization_id)
         if existing:
             existing.role = role.value
+            if can_collect_payments is not None:
+                if role == OrganizationMembershipRole.ADMIN:
+                    existing.can_collect_payments = False
+                else:
+                    existing.can_collect_payments = can_collect_payments
             return existing
         membership = OrganizationMembership(
             user_id=user_id,
             organization_id=organization_id,
             role=role.value,
+            can_collect_payments=(
+                False
+                if role == OrganizationMembershipRole.ADMIN
+                else bool(can_collect_payments)
+            ),
         )
         self.db.add(membership)
         return membership
@@ -235,7 +296,7 @@ class OrganizationMembershipService:
     async def sync_user_memberships(
         self,
         user_id: UUID,
-        items: Sequence[tuple[UUID, OrganizationMembershipRole]],
+        items: Sequence[tuple[UUID, OrganizationMembershipRole, Optional[bool]]],
     ) -> list[OrganizationMembership]:
         if not items:
             org_ids: set[UUID] = set()
@@ -253,14 +314,19 @@ class OrganizationMembershipService:
                 )
 
         seen: set[UUID] = set()
-        for organization_id, role in items:
+        for organization_id, role, can_collect_payments in items:
             if organization_id in seen:
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Duplicate organisation in membership list",
                 )
             seen.add(organization_id)
-            await self.upsert_membership(user_id, organization_id, role)
+            await self.upsert_membership(
+                user_id,
+                organization_id,
+                role,
+                can_collect_payments=can_collect_payments,
+            )
 
         existing = await self.db.execute(
             select(OrganizationMembership).where(

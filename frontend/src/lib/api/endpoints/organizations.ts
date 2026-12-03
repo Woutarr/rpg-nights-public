@@ -8,6 +8,8 @@ export interface Organization {
   contact_email?: string | null;
   is_public: boolean;
   timezone: string;
+  gm_credit_per_session?: number;
+  gm_credits_enabled?: boolean;
   icon_url?: string | null;
   created_at: string;
   updated_at?: string | null;
@@ -69,6 +71,9 @@ export const organizationsApi = {
   updateTimezone: (id: string, timezone: string) =>
     api.patch<Organization>(`/api/v1/organizations/${id}/timezone`, { timezone }),
 
+  updateProfile: (id: string, data: { name: string }) =>
+    api.patch<Organization>(`/api/v1/organizations/${id}/profile`, data),
+
   listMembers: (organizationId: string) =>
     api.get<OrganizationMember[]>(`/api/v1/organizations/${organizationId}/members`),
 
@@ -81,15 +86,22 @@ export const organizationsApi = {
       data
     ),
 
+  updateMember: (
+    organizationId: string,
+    userId: string,
+    data: { role?: OrganizationMemberRole; can_collect_payments?: boolean }
+  ) =>
+    api.patch<OrganizationMember>(
+      `/api/v1/organizations/${organizationId}/members/${userId}`,
+      data
+    ),
+
   updateMemberRole: (
     organizationId: string,
     userId: string,
     role: OrganizationMemberRole
   ) =>
-    api.patch<OrganizationMember>(
-      `/api/v1/organizations/${organizationId}/members/${userId}`,
-      { role }
-    ),
+    organizationsApi.updateMember(organizationId, userId, { role }),
 
   removeMember: (organizationId: string, userId: string) =>
     api.delete<void>(`/api/v1/organizations/${organizationId}/members/${userId}`),
@@ -113,4 +125,5 @@ export interface OrganizationMember {
   email: string;
   full_name?: string | null;
   role: OrganizationMemberRole;
+  can_collect_payments?: boolean;
 }

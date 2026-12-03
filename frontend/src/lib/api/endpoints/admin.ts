@@ -26,7 +26,11 @@ export interface AdminUserInviteCreate {
   email: string;
   full_name?: string | null;
   locale?: string;
-  memberships?: { organization_id: string; role: UserOrgMembershipRole }[];
+  memberships?: {
+    organization_id: string;
+    role: UserOrgMembershipRole;
+    can_collect_payments?: boolean;
+  }[];
 }
 
 export type UserOrgMembershipRole = 'ADMIN' | 'GM' | 'MEMBER';
@@ -35,6 +39,7 @@ export interface UserOrganizationMembership {
   organization_id: string;
   organization_name: string;
   role: UserOrgMembershipRole;
+  can_collect_payments?: boolean;
 }
 
 export const adminApi = {
@@ -91,7 +96,11 @@ export const adminApi = {
 
   setUserOrganizationMemberships: async (
     userId: string,
-    memberships: { organization_id: string; role: UserOrgMembershipRole }[]
+    memberships: {
+      organization_id: string;
+      role: UserOrgMembershipRole;
+      can_collect_payments?: boolean;
+    }[]
   ): Promise<ApiResponse<UserOrganizationMembership[]>> => {
     return api.put<UserOrganizationMembership[]>(
       `/api/v1/admin/users/${userId}/organization-memberships`,

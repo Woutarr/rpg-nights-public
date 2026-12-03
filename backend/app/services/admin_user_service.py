@@ -11,6 +11,7 @@ from sqlalchemy import exists, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.core.i18n import resolve_email_locale, resolve_ui_locale
 from app.core.security import get_password_hash
 from app.core.templates import render_user_invite
 from app.domain.organization.entity import Organization, OrganizationMembership
@@ -122,9 +123,12 @@ class AdminUserService:
         user.invited_at = now
         await self.db.flush()
 
-        invite_url = f"{settings.FRONTEND_URL}/{locale}/auth/accept-invite?token={token}"
+        preferred = user.locale or locale
+        email_locale = resolve_email_locale(preferred)
+        ui_locale = resolve_ui_locale(preferred)
+        invite_url = f"{settings.FRONTEND_URL}/{ui_locale}/auth/accept-invite?token={token}"
         subject, html_body = render_user_invite(
-            locale=locale,
+            locale=email_locale,
             invite_url=invite_url,
             user_name=user.full_name,
         )
@@ -163,7 +167,10 @@ class AdminUserService:
 
         if data.memberships:
             svc = OrganizationMembershipService(self.db)
-            items = [(m.organization_id, m.role) for m in data.memberships]
+            items = [
+                (m.organization_id, m.role, m.can_collect_payments)
+                for m in data.memberships
+            ]
             await svc.sync_user_memberships(user.id, items)
 
         locale = data.locale or "en"

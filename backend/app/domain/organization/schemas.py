@@ -50,11 +50,23 @@ class OrganizationTimezoneUpdate(BaseModel):
     timezone: str = Field(..., min_length=1, max_length=64)
 
 
+class OrganizationProfileUpdate(BaseModel):
+    """Org admin may change the public display name; slug is derived server-side."""
+    name: str = Field(..., min_length=1, max_length=255)
+
+
+class OrganizationGmCreditSettingsUpdate(BaseModel):
+    """Org admin configures GM credit amount per completed session."""
+    gm_credit_per_session: int = Field(..., ge=0, le=100)
+
+
 class OrganizationRead(OrganizationBase):
     """Schema for reading an organization."""
     id: UUID
     slug: str
     is_public: bool = False
+    gm_credits_enabled: bool = True
+    gm_credit_per_session: int = 1
     icon_url: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
@@ -108,6 +120,19 @@ class OrganizationMemberRoleUpdate(BaseModel):
     role: OrganizationMembershipRole
 
 
+class OrganizationMemberUpdate(BaseModel):
+    """Patch org membership: role and/or payment collector flag."""
+
+    role: Optional[OrganizationMembershipRole] = None
+    can_collect_payments: Optional[bool] = None
+
+    @model_validator(mode="after")
+    def require_field(self) -> Self:
+        if self.role is None and self.can_collect_payments is None:
+            raise ValueError("role or can_collect_payments is required")
+        return self
+
+
 class OrganizationMemberRead(BaseModel):
     user_id: UUID
     organization_id: UUID
@@ -115,5 +140,6 @@ class OrganizationMemberRead(BaseModel):
     full_name: Optional[str] = None
     role: OrganizationMembershipRole
     membership_id: UUID
+    can_collect_payments: bool = False
 
     model_config = ConfigDict(from_attributes=True)

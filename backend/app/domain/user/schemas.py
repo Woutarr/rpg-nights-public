@@ -53,6 +53,7 @@ class UserUpdate(BaseModel):
 class UserOrganizationMembershipItem(BaseModel):
     organization_id: UUID
     role: OrganizationMembershipRole
+    can_collect_payments: Optional[bool] = None
 
 
 class UserOrganizationMembershipRead(BaseModel):
@@ -60,6 +61,7 @@ class UserOrganizationMembershipRead(BaseModel):
     organization_name: str
     organization_slug: str
     role: OrganizationMembershipRole
+    can_collect_payments: bool = False
     icon_url: Optional[str] = None
 
 

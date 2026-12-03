@@ -6,8 +6,49 @@ erDiagram
         string legal_registration_number
         string contact_email
         boolean is_public
+        boolean gm_credits_enabled
+        int gm_credit_per_session
         string timezone
         uuid icon_media_id "nullable, no FK (avoids media/user/org cycle)"
+        datetime created_at
+        datetime updated_at
+    }
+
+    GmCreditStore {
+        uuid id PK
+        uuid organization_id FK
+        string name
+        string url "nullable"
+        datetime archived_at "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
+    GmCreditLedgerEntry {
+        uuid id PK
+        uuid organization_id FK
+        uuid user_id FK
+        string entry_type "EARNED|MIGRATION"
+        int amount
+        uuid night_table_id FK "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
+    GmCreditRedemption {
+        uuid id PK
+        uuid organization_id FK
+        uuid user_id FK
+        uuid store_id FK
+        int amount
+        string status "REQUESTED|ACCEPTED|COMPLETED|CANCELLED|REJECTED"
+        datetime accepted_at "nullable"
+        uuid accepted_by_user_id FK "nullable"
+        datetime completed_at "nullable"
+        uuid completed_by_user_id FK "nullable"
+        datetime cancelled_at "nullable"
+        datetime rejected_at "nullable"
+        uuid rejected_by_user_id FK "nullable"
         datetime created_at
         datetime updated_at
     }
@@ -88,6 +129,7 @@ erDiagram
         uuid user_id FK
         uuid organization_id FK
         enum role "ADMIN|GM|MEMBER"
+        boolean can_collect_payments
         datetime created_at
         datetime updated_at
     }
@@ -105,9 +147,19 @@ erDiagram
         boolean is_active
         datetime privacy_accepted_at
         boolean email_verified
+        boolean totp_enabled
+        string totp_secret_encrypted "nullable encrypted"
         datetime invited_at "nullable"
         datetime created_at
         datetime updated_at
+    }
+
+    UserTotpBackupCode {
+        uuid id PK
+        uuid user_id FK
+        string code_hash
+        datetime used_at "nullable"
+        datetime created_at
     }
 
     GameCategory {
@@ -180,11 +232,14 @@ erDiagram
         string name
         time local_start_time
         time local_end_time
-        enum frequency "WEEKLY|MONTHLY|ONCE"
-        int weekday
-        int min_players "nullable"
-        boolean moderation_required
+        enum frequency "WEEKLY|BIWEEKLY|MONTHLY|ONCE"
+        int weekday "nullable"
+        int day_of_month "nullable"
+        date anchor_date "nullable"
+        int week_of_month "nullable"
+        date occurs_on "nullable"
         boolean waitlist_enabled
+        int visible_occurrence_count "1-4"
         datetime created_at
         datetime updated_at
     }
@@ -195,6 +250,7 @@ erDiagram
         datetime starts_at
         datetime ends_at
         enum status "SCHEDULED|CANCELLED"
+        string player_visibility "AUTO|OPEN|HIDDEN"
         datetime created_at
         datetime updated_at
     }
@@ -217,6 +273,21 @@ erDiagram
         datetime room_table_reserved_at "nullable"
         boolean close_credit_awarded
         datetime last_full_at "nullable"
+        jsonb draft_roster_user_ids "planned players while DRAFT"
+        uuid image_media_id "nullable session cover upload"
+        string image_external_url "nullable session cover link"
+        string status_before_cancel "nullable"
+        string cancel_cause "nullable OCCURRENCE|RESOURCE_BLOCK|ADMIN"
+        datetime created_at
+        datetime updated_at
+    }
+
+    NightResourceBlock {
+        uuid id PK
+        uuid occurrence_id FK
+        uuid venue_id FK "nullable"
+        uuid room_id FK "nullable"
+        uuid room_table_id FK "nullable"
         datetime created_at
         datetime updated_at
     }
@@ -227,6 +298,8 @@ erDiagram
         uuid user_id FK
         enum status "CONFIRMED|WAITING_LIST|CANCELLED"
         boolean paid
+        string status_before_cancel "nullable"
+        string cancel_cause "nullable"
         datetime created_at
         datetime updated_at
     }
@@ -245,7 +318,9 @@ erDiagram
         uuid entity_id
         string action
         uuid user_id FK
-        jsonb changes
+        uuid organization_id FK "nullable org scope"
+        jsonb old_data
+        jsonb new_data
         datetime created_at
     }
 
@@ -268,6 +343,14 @@ erDiagram
     GameSystem ||--o{ GameSystemAlias : has
     GameSystem ||--o{ NightTable : used by
     NightSeries ||--o{ NightOccurrence : generates
+    NightOccurrence ||--o{ NightResourceBlock : blocks
     NightOccurrence ||--o{ NightTable : hosts
     RoomTable ||--o{ NightTable : assigned
     NightTable ||--o{ NightBooking : has
+    Organization ||--o{ GmCreditStore : credit_stores
+    Organization ||--o{ GmCreditLedgerEntry : gm_credit_ledger
+    Organization ||--o{ GmCreditRedemption : gm_credit_redemptions
+    User ||--o{ GmCreditLedgerEntry : earns
+    User ||--o{ GmCreditRedemption : redeems
+    GmCreditStore ||--o{ GmCreditRedemption : targets
+    NightTable ||--o{ GmCreditLedgerEntry : close_award

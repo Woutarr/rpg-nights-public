@@ -25,6 +25,8 @@ export interface RoomTable {
   label: string;
 }
 
+export type NightOccurrencePlayerVisibility = 'AUTO' | 'OPEN' | 'HIDDEN';
+
 export interface NightOccurrence {
   id: string;
   series_id: string;
@@ -33,9 +35,19 @@ export interface NightOccurrence {
   starts_at: string;
   ends_at: string;
   status: string;
+  bookable?: boolean;
+  player_visibility?: NightOccurrencePlayerVisibility;
 }
 
-export type NightSeriesFrequency = 'WEEKLY' | 'MONTHLY' | 'ONCE';
+export interface NightResourceBlock {
+  id: string;
+  occurrence_id: string;
+  venue_id?: string | null;
+  room_id?: string | null;
+  room_table_id?: string | null;
+}
+
+export type NightSeriesFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY' | 'ONCE';
 
 export interface NightSeries {
   id: string;
@@ -47,9 +59,10 @@ export interface NightSeries {
   weekday?: number | null;
   day_of_month?: number | null;
   occurs_on?: string | null;
-  open_weeks: number;
-  moderation_required: boolean;
+  anchor_date?: string | null;
+  week_of_month?: number | null;
   waitlist_enabled: boolean;
+  visible_occurrence_count: number;
 }
 
 export interface GameSystem {
@@ -71,6 +84,9 @@ export interface NightTable {
   game_system_id?: string | null;
   game_system_name?: string;
   game_system_image_url?: string | null;
+  table_image_url?: string | null;
+  table_image_external_url?: string | null;
+  cover_image_url?: string | null;
   created_by_user_id: string;
   title: string;
   description?: string;
@@ -92,6 +108,13 @@ export interface NightTable {
   host?: NightTableParticipant;
   confirmed_players?: NightTableParticipant[];
   waitlist_players?: NightTableParticipant[];
+  draft_roster_user_ids?: string[];
+  draft_roster_players?: NightTablePlayer[];
+}
+
+export interface NightTablePlayer {
+  user_id: string;
+  display_name: string;
 }
 
 export interface NightBooking {
@@ -131,6 +154,7 @@ export interface NightTableAdminRow {
   confirmed_count: number;
   paid_count: number;
   cancelled_at?: string | null;
+  can_restore?: boolean;
 }
 
 export interface NightTableAdminBooking {
@@ -161,18 +185,58 @@ export interface NightHistoryParticipant {
   user_id: string;
   display_name: string;
   paid?: boolean | null;
+  booking_id?: string | null;
 }
 
 export interface NightHistoryDetail extends NightHistoryItem {
   description?: string | null;
   language?: string | null;
+  min_age?: number | null;
+  min_players?: number | null;
+  max_players?: number | null;
   host: NightHistoryParticipant;
   confirmed_players: NightHistoryParticipant[];
+  can_restore?: boolean;
+  status_before_cancel?: string | null;
 }
 
 export interface NightHistoryAdminRow extends NightHistoryItem {
   host_user_id: string;
   paid_count: number;
+  can_restore?: boolean;
+}
+
+export interface NightPaymentCollectorPlayer {
+  booking_id: string;
+  display_name: string;
+  paid: boolean;
+}
+
+export interface NightPaymentCollectorSession {
+  night_table_id: string;
+  title: string;
+  host_name: string;
+  status: string;
+  confirmed_count: number;
+  paid_count: number;
+  players: NightPaymentCollectorPlayer[];
+}
+
+export interface NightPaymentsNight {
+  organization_id: string;
+  organization_timezone: string;
+  date: string;
+  previous_date?: string | null;
+  next_date?: string | null;
+  sessions: NightPaymentCollectorSession[];
+}
+
+export interface NightPaymentsTableUpdate {
+  night_table_id: string;
+  status: string;
+  paid_count: number;
+  confirmed_count: number;
+  players: NightPaymentCollectorPlayer[];
 }
 
 export const nightsApi = {
@@ -208,14 +272,46 @@ export const nightsApi = {
     weekday?: number;
     day_of_month?: number;
     occurs_on?: string;
-    open_weeks?: number;
-    moderation_required?: boolean;
+    anchor_date?: string;
+    week_of_month?: number;
     waitlist_enabled?: boolean;
+    visible_occurrence_count?: number;
   }) => api.post<NightSeries>('/api/v1/nights/series', data),
   updateSeries: (id: string, data: Partial<NightSeries>) =>
     api.patch<NightSeries>(`/api/v1/nights/series/${id}`, data),
+  listSeriesOccurrences: (seriesId: string) =>
+    api.get<NightOccurrence[]>(`/api/v1/nights/series/${seriesId}/occurrences`),
   cancelOccurrence: (id: string) =>
     api.post<NightOccurrence>(`/api/v1/nights/occurrences/${id}/cancel`, {}),
+  restoreOccurrence: (id: string) =>
+    api.post<{ occurrence_id: string; skipped_table_ids: string[]; restored_booking_count: number }>(
+      `/api/v1/nights/occurrences/${id}/restore`,
+      {}
+    ),
+  listResourceBlocks: (occurrenceId: string) =>
+    api.get<NightResourceBlock[]>(`/api/v1/nights/occurrences/${occurrenceId}/resource-blocks`),
+  createResourceBlock: (
+    occurrenceId: string,
+    data: { venue_id?: string; room_id?: string; room_table_id?: string }
+  ) =>
+    api.post<{ block: NightResourceBlock; tables_cancelled: number }>(
+      `/api/v1/nights/occurrences/${occurrenceId}/resource-blocks`,
+      { occurrence_id: occurrenceId, ...data }
+    ),
+  deleteResourceBlock: (occurrenceId: string, blockId: string) =>
+    api.delete<{
+      tables_restored: number;
+      restored_booking_count: number;
+      skipped_table_ids: string[];
+    }>(`/api/v1/nights/occurrences/${occurrenceId}/resource-blocks/${blockId}`),
+  updateOccurrencePlayerVisibility: (
+    occurrenceId: string,
+    player_visibility: NightOccurrencePlayerVisibility
+  ) =>
+    api.patch<NightOccurrence>(
+      `/api/v1/nights/occurrences/${occurrenceId}/player-visibility`,
+      { player_visibility }
+    ),
 
   listOpenOccurrences: (organizationId?: string) => {
     const q = organizationId
@@ -235,6 +331,12 @@ export const nightsApi = {
     api.get<{ room_table_ids: string[] }>(
       `/api/v1/nights/occurrences/${occurrenceId}/taken-tables`
     ),
+  blockedResourcesForOccurrence: (occurrenceId: string) =>
+    api.get<{
+      venue_ids: string[];
+      room_ids: string[];
+      room_table_ids: string[];
+    }>(`/api/v1/nights/occurrences/${occurrenceId}/blocked-resources`),
 
   searchGameSystems: (q: string) =>
     api.get<GameSystem[]>(`/api/v1/nights/game-systems?q=${encodeURIComponent(q)}`),
@@ -258,6 +360,21 @@ export const nightsApi = {
       target_id: targetId,
     }),
 
+  uploadNightTableImage: (nightTableId: string, file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.upload<NightTable>(
+      `/api/v1/nights/tables/${nightTableId}/image`,
+      form
+    );
+  },
+  deleteNightTableImage: (nightTableId: string) =>
+    api.delete<NightTable>(`/api/v1/nights/tables/${nightTableId}/image`),
+  setNightTableImageUrl: (nightTableId: string, imageUrl: string | null) =>
+    api.patch<NightTable>(`/api/v1/nights/tables/${nightTableId}/image-url`, {
+      image_url: imageUrl,
+    }),
+
   createTable: (data: {
     title: string;
     publish?: boolean;
@@ -269,6 +386,7 @@ export const nightsApi = {
     min_age?: number;
     min_players?: number;
     max_players?: number;
+    draft_roster_user_ids?: string[];
   }) => api.post<NightTable>('/api/v1/nights/tables', data),
 
   suggestTable: (data: {
@@ -282,6 +400,7 @@ export const nightsApi = {
     min_age?: number;
     min_players?: number;
     max_players?: number;
+    draft_roster_user_ids?: string[];
   }) => api.post<NightTable>('/api/v1/nights/tables', data),
 
   updateTable: (
@@ -296,14 +415,34 @@ export const nightsApi = {
       max_players?: number;
       occurrence_id?: string;
       room_table_id?: string;
+      draft_roster_user_ids?: string[];
     }
   ) => api.patch<NightTable>(`/api/v1/nights/tables/${nightTableId}`, data),
+
+  copyHistoryTable: (
+    nightTableId: string,
+    data: { occurrence_id: string; user_ids: string[] }
+  ) =>
+    api.post<NightTable>(`/api/v1/nights/history/tables/${nightTableId}/copy`, data),
+
+  listEligiblePlayers: (organizationId: string, minAge?: number) => {
+    const q = minAge != null ? `?min_age=${minAge}` : '';
+    return api.get<NightTablePlayer[]>(
+      `/api/v1/nights/organizations/${organizationId}/eligible-players${q}`
+    );
+  },
+
+  adminRemoveBooking: (bookingId: string) =>
+    api.post<NightBooking>(`/api/v1/nights/admin/bookings/${bookingId}/remove`, {}),
 
   publishTable: (nightTableId: string) =>
     api.post<NightTable>(`/api/v1/nights/tables/${nightTableId}/publish`, {}),
 
   cancelTable: (nightTableId: string) =>
     api.post<NightTable>(`/api/v1/nights/tables/${nightTableId}/cancel`, {}),
+
+  restoreTable: (nightTableId: string) =>
+    api.post<NightTable>(`/api/v1/nights/tables/${nightTableId}/restore`, {}),
 
   listAdminTables: (params?: {
     search?: string;
@@ -341,6 +480,19 @@ export const nightsApi = {
       payments,
     }),
 
+  updateAdminTablePayments: (
+    nightTableId: string,
+    payments: { booking_id: string; paid: boolean }[]
+  ) =>
+    api.post<NightTable>(`/api/v1/nights/admin/tables/${nightTableId}/payments`, {
+      payments,
+    }),
+
+  setAdminTableStatus: (nightTableId: string, status: string) =>
+    api.post<NightTable>(`/api/v1/nights/admin/tables/${nightTableId}/status`, {
+      status,
+    }),
+
   listMyBookings: () => api.get<MyNightBooking[]>('/api/v1/nights/my-bookings'),
 
   listPlayedHistory: (params?: { skip?: number; limit?: number }) => {
@@ -366,6 +518,23 @@ export const nightsApi = {
   getHistoryDetail: (nightTableId: string) =>
     api.get<NightHistoryDetail>(`/api/v1/nights/history/tables/${nightTableId}`),
 
+  getPaymentsNight: (organizationId: string, date?: string) => {
+    const q = new URLSearchParams({ organization_id: organizationId });
+    if (date) q.set('date', date);
+    return api.get<NightPaymentsNight>(
+      `/api/v1/nights/payments?${q.toString()}`
+    );
+  },
+
+  collectorUpdateTablePayments: (
+    nightTableId: string,
+    payments: { booking_id: string; paid: boolean }[]
+  ) =>
+    api.post<NightPaymentsTableUpdate>(
+      `/api/v1/nights/payments/tables/${nightTableId}`,
+      { payments }
+    ),
+
   listAdminHistory: (params?: {
     search?: string;
     organization_id?: string;
@@ -373,6 +542,8 @@ export const nightsApi = {
     host_user_id?: string;
     date_from?: string;
     date_to?: string;
+    status?: string;
+    attention?: string;
     skip?: number;
     limit?: number;
     sort?: string;
@@ -384,6 +555,8 @@ export const nightsApi = {
     if (params?.host_user_id) q.set('host_user_id', params.host_user_id);
     if (params?.date_from) q.set('date_from', params.date_from);
     if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.status) q.set('status', params.status);
+    if (params?.attention) q.set('attention', params.attention);
     if (params?.skip !== undefined) q.set('skip', String(params.skip));
     if (params?.limit !== undefined) q.set('limit', String(params.limit));
     if (params?.sort) q.set('sort', params.sort);

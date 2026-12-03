@@ -19,7 +19,8 @@ from app.domain.organization.schemas import (
     OrganizationCreate,
     OrganizationMemberCreate,
     OrganizationMemberRead,
-    OrganizationMemberRoleUpdate,
+    OrganizationMemberUpdate,
+    OrganizationProfileUpdate,
     OrganizationPublicRead,
     OrganizationPublicUpdate,
     OrganizationRead,
@@ -30,6 +31,7 @@ from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.domain.user.entity import User
 from app.services.organization import OrganizationService
 from app.services.organization_icon_service import OrganizationIconService
+from app.services.audit_service import AuditService
 from app.services.organization_membership import OrganizationMembershipService
 from app.services.organization_serialization import (
     organization_to_by_slug_read,
@@ -45,10 +47,9 @@ async def list_public_organizations(
     skip: int = 0,
     limit: int = 100,
 ):
-    """List organisations visible on the public site (id, name, slug only)."""
+    """List organisations for global sign-up (id, name, slug only)."""
     query = (
         select(Organization)
-        .where(Organization.is_public.is_(True))
         .order_by(Organization.name)
         .offset(skip)
         .limit(limit)
@@ -125,7 +126,7 @@ async def list_organizations(
 async def create_organization(
     org_in: OrganizationCreate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_super_admin),
+    current_user: User = Depends(require_super_admin),
 ):
     """Create a new organization (super admin only)."""
     existing = await db.execute(
@@ -141,6 +142,14 @@ async def create_organization(
     db.add(organization)
     await db.flush()
     await db.refresh(organization)
+    await AuditService(db).record_platform_action(
+        actor_id=current_user.id,
+        action="CREATE",
+        entity_type="organization",
+        entity_id=organization.id,
+        new_data={"name": organization.name, "slug": organization.slug},
+    )
+    await db.commit()
 
     return organization_to_read(organization)
 
@@ -189,7 +198,7 @@ async def update_organization(
     organization_id: UUID,
     org_in: OrganizationUpdate,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_super_admin),
+    current_user: User = Depends(require_super_admin),
 ):
     """Update an existing organization (super admin only)."""
     result = await db.execute(
@@ -203,11 +212,21 @@ async def update_organization(
             detail="Organization not found",
         )
 
+    old_snapshot = {k: getattr(organization, k) for k in org_in.model_dump(exclude_unset=True)}
     update_data = org_in.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(organization, field, value)
 
-    await db.flush()
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="UPDATE",
+        entity_type="organization",
+        entity_id=organization_id,
+        old_data=old_snapshot,
+        new_data=update_data,
+    )
+    await db.commit()
     await db.refresh(organization)
 
     return organization_to_read(organization)
@@ -233,8 +252,18 @@ async def update_organization_public_flag(
         )
 
     await assert_same_organization(current_user, organization_id, db)
+    old_public = organization.is_public
     organization.is_public = body.is_public
-    await db.flush()
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="UPDATE",
+        entity_type="organization",
+        entity_id=organization_id,
+        old_data={"is_public": old_public},
+        new_data={"is_public": body.is_public},
+    )
+    await db.commit()
     await db.refresh(organization)
     return organization_to_read(organization)
 
@@ -259,8 +288,56 @@ async def update_organization_timezone(
         )
 
     await assert_same_organization(current_user, organization_id, db)
+    old_tz = organization.timezone
     organization.timezone = body.timezone
-    await db.flush()
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="UPDATE",
+        entity_type="organization",
+        entity_id=organization_id,
+        old_data={"timezone": old_tz},
+        new_data={"timezone": body.timezone},
+    )
+    await db.commit()
+    await db.refresh(organization)
+    return organization_to_read(organization)
+
+
+@router.patch("/{organization_id}/profile", response_model=OrganizationRead)
+async def update_organization_profile(
+    organization_id: UUID,
+    body: OrganizationProfileUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Org admin updates display name; slug is regenerated from the name."""
+    result = await db.execute(
+        select(Organization).where(Organization.id == organization_id)
+    )
+    organization = result.scalar_one_or_none()
+
+    if not organization:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+
+    await assert_same_organization(current_user, organization_id, db)
+    old_name = organization.name
+    old_slug = organization.slug
+    svc = OrganizationService(db)
+    await svc.set_display_name(organization, body.name)
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="UPDATE",
+        entity_type="organization",
+        entity_id=organization_id,
+        old_data={"name": old_name, "slug": old_slug},
+        new_data={"name": organization.name, "slug": organization.slug},
+    )
+    await db.commit()
     await db.refresh(organization)
     return organization_to_read(organization)
 
@@ -323,7 +400,7 @@ async def delete_organization_icon(
 async def delete_organization(
     organization_id: UUID,
     db: AsyncSession = Depends(get_db),
-    _: User = Depends(require_super_admin),
+    current_user: User = Depends(require_super_admin),
 ):
     """Delete an organization (super admin only)."""
     result = await db.execute(
@@ -337,7 +414,16 @@ async def delete_organization(
             detail="Organization not found",
         )
 
+    await AuditService(db).record_platform_action(
+        actor_id=current_user.id,
+        action="DELETE",
+        entity_type="organization",
+        entity_id=organization_id,
+        old_data={"name": organization.name, "slug": organization.slug},
+        new_data=None,
+    )
     await db.delete(organization)
+    await db.commit()
 
 
 def _membership_service(db: AsyncSession = Depends(get_db)) -> OrganizationMembershipService:
@@ -354,6 +440,7 @@ def _member_read(
         email=user.email,
         full_name=user.full_name,
         role=OrganizationMembershipRole(membership.role),
+        can_collect_payments=bool(membership.can_collect_payments),
     )
 
 
@@ -408,6 +495,18 @@ async def add_organization_member(
         raise HTTPException(status_code=404, detail="User not found")
 
     membership = await service.add_member(organization_id, user, body.role)
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="CREATE",
+        entity_type="organization_membership",
+        entity_id=membership.id,
+        new_data={
+            "user_id": str(user.id),
+            "role": body.role.value,
+        },
+    )
+    await db.commit()
     return _member_read(membership, user, organization_id)
 
 
@@ -418,7 +517,7 @@ async def add_organization_member(
 async def update_organization_member(
     organization_id: UUID,
     user_id: UUID,
-    body: OrganizationMemberRoleUpdate,
+    body: OrganizationMemberUpdate,
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     service: OrganizationMembershipService = Depends(_membership_service),
@@ -430,7 +529,7 @@ async def update_organization_member(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Only SUPER_ADMIN can assign organisation ADMIN",
         )
-    if not is_super and body.role not in (
+    if body.role is not None and not is_super and body.role not in (
         OrganizationMembershipRole.GM,
         OrganizationMembershipRole.MEMBER,
     ):
@@ -439,10 +538,33 @@ async def update_organization_member(
             detail="Org admins may assign GM or MEMBER only",
         )
 
-    membership = await service.update_member_role(
-        organization_id, user_id, body.role
+    existing = await service.get_membership(user_id, organization_id)
+    old_role = existing.role if existing else None
+    old_collect = existing.can_collect_payments if existing else None
+    membership = await service.update_member(
+        organization_id,
+        user_id,
+        role=body.role,
+        can_collect_payments=body.can_collect_payments,
     )
     user = await db.get(User, user_id)
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="UPDATE",
+        entity_type="organization_membership",
+        entity_id=membership.id,
+        old_data={"role": old_role, "can_collect_payments": old_collect},
+        new_data={
+            **({"role": body.role.value} if body.role is not None else {}),
+            **(
+                {"can_collect_payments": body.can_collect_payments}
+                if body.can_collect_payments is not None
+                else {}
+            ),
+        },
+    )
+    await db.commit()
     return _member_read(membership, user, organization_id)
 
 

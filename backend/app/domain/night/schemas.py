@@ -7,7 +7,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.domain.shared.entity import NightSeriesFrequency
+from app.domain.shared.entity import (
+    NightOccurrencePlayerVisibility,
+    NightSeriesFrequency,
+)
 
 
 class VenueCreate(BaseModel):
@@ -59,19 +62,28 @@ class NightSeriesCreate(BaseModel):
     frequency: NightSeriesFrequency
     weekday: Optional[int] = Field(None, ge=0, le=6)
     day_of_month: Optional[int] = Field(None, ge=1, le=31)
+    week_of_month: Optional[int] = Field(None, ge=-1, le=4)
+    anchor_date: Optional[date] = None
     occurs_on: Optional[date] = None
-    open_weeks: int = Field(default=4, ge=1, le=52)
-    moderation_required: bool = False
     waitlist_enabled: bool = True
+    visible_occurrence_count: int = Field(default=1, ge=1, le=4)
 
     @model_validator(mode="after")
     def validate_recurrence_fields(self) -> NightSeriesCreate:
         if self.frequency == NightSeriesFrequency.WEEKLY:
             if self.weekday is None:
                 raise ValueError("weekday is required for weekly series")
+        elif self.frequency == NightSeriesFrequency.BIWEEKLY:
+            if self.weekday is None or self.anchor_date is None:
+                raise ValueError("weekday and anchor_date are required for biweekly series")
+            if self.anchor_date.weekday() != self.weekday:
+                raise ValueError("anchor_date must fall on the series weekday")
         elif self.frequency == NightSeriesFrequency.MONTHLY:
-            if self.day_of_month is None:
-                raise ValueError("day_of_month is required for monthly series")
+            if self.week_of_month is not None:
+                if self.weekday is None:
+                    raise ValueError("weekday is required for monthly nth-weekday series")
+            elif self.day_of_month is None:
+                raise ValueError("day_of_month or week_of_month is required for monthly series")
         elif self.frequency == NightSeriesFrequency.ONCE:
             if self.occurs_on is None:
                 raise ValueError("occurs_on is required for one-off series")
@@ -86,9 +98,10 @@ class NightSeriesUpdate(BaseModel):
     weekday: Optional[int] = Field(None, ge=0, le=6)
     day_of_month: Optional[int] = Field(None, ge=1, le=31)
     occurs_on: Optional[date] = None
-    open_weeks: Optional[int] = Field(None, ge=1, le=52)
-    moderation_required: Optional[bool] = None
+    anchor_date: Optional[date] = None
+    week_of_month: Optional[int] = Field(None, ge=-1, le=4)
     waitlist_enabled: Optional[bool] = None
+    visible_occurrence_count: Optional[int] = Field(None, ge=1, le=4)
 
 
 class NightSeriesRead(BaseModel):
@@ -103,9 +116,10 @@ class NightSeriesRead(BaseModel):
     weekday: Optional[int] = None
     day_of_month: Optional[int] = None
     occurs_on: Optional[date] = None
-    open_weeks: int
-    moderation_required: bool
+    anchor_date: Optional[date] = None
+    week_of_month: Optional[int] = None
     waitlist_enabled: bool = True
+    visible_occurrence_count: int = 1
 
 
 class NightOccurrenceRead(BaseModel):
@@ -118,6 +132,50 @@ class NightOccurrenceRead(BaseModel):
     starts_at: datetime
     ends_at: datetime
     status: str
+    bookable: bool = True
+    player_visibility: str = NightOccurrencePlayerVisibility.AUTO.value
+
+
+class NightOccurrencePlayerVisibilityUpdate(BaseModel):
+    player_visibility: NightOccurrencePlayerVisibility
+
+
+class NightOccurrenceRestoreResult(BaseModel):
+    occurrence_id: UUID
+    skipped_table_ids: list[UUID] = Field(default_factory=list)
+    restored_booking_count: int = 0
+
+
+class NightResourceBlockCreate(BaseModel):
+    occurrence_id: UUID
+    venue_id: Optional[UUID] = None
+    room_id: Optional[UUID] = None
+    room_table_id: Optional[UUID] = None
+
+
+class NightResourceBlockRead(BaseModel):
+    id: UUID
+    occurrence_id: UUID
+    venue_id: Optional[UUID] = None
+    room_id: Optional[UUID] = None
+    room_table_id: Optional[UUID] = None
+
+
+class NightResourceBlockCreateResponse(BaseModel):
+    block: NightResourceBlockRead
+    tables_cancelled: int = 0
+
+
+class NightResourceBlockDeleteResponse(BaseModel):
+    tables_restored: int = 0
+    restored_booking_count: int = 0
+    skipped_table_ids: list[UUID] = Field(default_factory=list)
+
+
+class NightBlockedResourcesRead(BaseModel):
+    venue_ids: list[UUID] = Field(default_factory=list)
+    room_ids: list[UUID] = Field(default_factory=list)
+    room_table_ids: list[UUID] = Field(default_factory=list)
 
 
 class GameSystemRead(BaseModel):
@@ -156,6 +214,11 @@ class GameSystemMergeRequest(BaseModel):
     target_id: UUID
 
 
+class NightTablePlayerRead(BaseModel):
+    user_id: UUID
+    display_name: str
+
+
 class NightTableCreate(BaseModel):
     title: str = Field(..., min_length=1, max_length=255)
     publish: bool = False
@@ -168,6 +231,7 @@ class NightTableCreate(BaseModel):
     min_players: Optional[int] = Field(None, ge=1, le=20)
     max_players: Optional[int] = Field(None, ge=1, le=20)
     max_waitlist: Optional[int] = Field(None, ge=0, le=100)
+    draft_roster_user_ids: list[UUID] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_publish_fields(self) -> NightTableCreate:
@@ -208,6 +272,7 @@ class NightTableUpdate(BaseModel):
     min_players: Optional[int] = Field(None, ge=1, le=20)
     max_players: Optional[int] = Field(None, ge=1, le=20)
     max_waitlist: Optional[int] = Field(None, ge=0, le=100)
+    draft_roster_user_ids: Optional[list[UUID]] = None
 
     @model_validator(mode="after")
     def require_at_least_one_field(self) -> NightTableUpdate:
@@ -229,6 +294,10 @@ class NightBookingPaymentItem(BaseModel):
 
 class NightTableCloseRequest(BaseModel):
     payments: list[NightBookingPaymentItem] = Field(default_factory=list)
+
+
+class NightTableAdminStatusRequest(BaseModel):
+    status: str
 
 
 class NightTableAdminBookingRead(BaseModel):
@@ -254,6 +323,7 @@ class NightTableAdminRead(BaseModel):
     confirmed_count: int = 0
     paid_count: int = 0
     cancelled_at: Optional[datetime] = None
+    can_restore: bool = False
 
 
 class NightTableParticipantRead(BaseModel):
@@ -270,6 +340,9 @@ class NightTableRead(BaseModel):
     game_system_id: Optional[UUID] = None
     game_system_name: Optional[str] = None
     game_system_image_url: Optional[str] = None
+    table_image_url: Optional[str] = None
+    table_image_external_url: Optional[str] = None
+    cover_image_url: Optional[str] = None
     created_by_user_id: UUID
     title: str
     description: Optional[str] = None
@@ -291,6 +364,13 @@ class NightTableRead(BaseModel):
     host: Optional[NightTableParticipantRead] = None
     confirmed_players: Optional[list[NightTableParticipantRead]] = None
     waitlist_players: Optional[list[NightTableParticipantRead]] = None
+    draft_roster_user_ids: list[UUID] = Field(default_factory=list)
+    draft_roster_players: Optional[list[NightTablePlayerRead]] = None
+
+
+class NightHistoryCopyRequest(BaseModel):
+    occurrence_id: UUID
+    user_ids: list[UUID] = Field(default_factory=list)
 
 
 class NightBookingRead(BaseModel):
@@ -342,18 +422,25 @@ class NightHistoryParticipantRead(BaseModel):
     user_id: UUID
     display_name: str
     paid: Optional[bool] = None
+    booking_id: Optional[UUID] = None
 
 
 class NightHistoryDetailRead(NightHistoryItemRead):
     description: Optional[str] = None
     language: Optional[str] = None
+    min_age: Optional[int] = None
+    min_players: Optional[int] = None
+    max_players: Optional[int] = None
     host: NightHistoryParticipantRead
     confirmed_players: list[NightHistoryParticipantRead] = Field(default_factory=list)
+    can_restore: bool = False
+    status_before_cancel: Optional[str] = None
 
 
 class NightHistoryAdminRead(NightHistoryItemRead):
     host_user_id: UUID
     paid_count: int = 0
+    can_restore: bool = False
 
 
 class PaginatedNightHistoryResponse(BaseModel):
@@ -371,3 +458,36 @@ class VenuePathRead(BaseModel):
     venue: str
     room: str
     table_label: str
+
+
+class NightPaymentCollectorPlayerRead(BaseModel):
+    booking_id: UUID
+    display_name: str
+    paid: bool
+
+
+class NightPaymentCollectorSessionRead(BaseModel):
+    night_table_id: UUID
+    title: str
+    host_name: str
+    status: str
+    confirmed_count: int
+    paid_count: int
+    players: list[NightPaymentCollectorPlayerRead] = Field(default_factory=list)
+
+
+class NightPaymentsNightRead(BaseModel):
+    organization_id: UUID
+    organization_timezone: str
+    date: date
+    previous_date: Optional[date] = None
+    next_date: Optional[date] = None
+    sessions: list[NightPaymentCollectorSessionRead] = Field(default_factory=list)
+
+
+class NightPaymentsTableUpdateRead(BaseModel):
+    night_table_id: UUID
+    status: str
+    paid_count: int
+    confirmed_count: int
+    players: list[NightPaymentCollectorPlayerRead] = Field(default_factory=list)

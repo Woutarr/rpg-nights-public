@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { gmCreditsApi } from '@/lib/api/endpoints/gmCredits';
+import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { useTranslations } from 'next-intl';
 import { Link, usePathname } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
@@ -13,6 +15,7 @@ type NavItem = {
   href: string;
   label: string;
   exact?: boolean;
+  badge?: number;
 };
 
 type NavGroup = {
@@ -35,14 +38,19 @@ function NavLink({ item, pathname, onNavigate }: { item: NavItem; pathname: stri
       href={item.href}
       onClick={onNavigate}
       className={cn(
-        'block rounded-lg px-3 py-2 text-sm font-medium transition-colors',
+        'flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-sm font-medium transition-colors',
         active ? 'bg-slate-100 dark:bg-slate-800' : 'hover:bg-slate-50 dark:hover:bg-slate-800/60'
       )}
       style={{
         color: active ? 'var(--color-accent)' : 'var(--color-text-secondary)',
       }}
     >
-      {item.label}
+      <span>{item.label}</span>
+      {item.badge && item.badge > 0 ? (
+        <span className="min-w-5 rounded-full bg-amber-500 px-1.5 py-0.5 text-center text-xs font-semibold text-white">
+          {item.badge}
+        </span>
+      ) : null}
     </Link>
   );
 }
@@ -52,8 +60,26 @@ export function AdminSidebar() {
   const pathname = usePathname();
   const { user } = useAuth();
   const { showOrgSwitcher } = useActiveOrg();
+  const { lockedOrgId } = useAdminOrgScope();
   const isSuperAdmin = user?.global_role === 'SUPER_ADMIN';
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [pendingCredits, setPendingCredits] = useState(0);
+
+  useEffect(() => {
+    if (!lockedOrgId) {
+      setPendingCredits(0);
+      return;
+    }
+    let cancelled = false;
+    gmCreditsApi.pendingCount(lockedOrgId).then((res) => {
+      if (!cancelled && res.data) {
+        setPendingCredits(res.data.pending_requested_count);
+      }
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [lockedOrgId, pathname]);
 
   const groups = useMemo((): NavGroup[] => {
     const orgGroup: NavGroup = {
@@ -61,11 +87,19 @@ export function AdminSidebar() {
       label: t('navGroupOrg'),
       items: [
         { href: '/admin/sessions', label: t('sessionsNav') },
-        { href: '/admin/history', label: t('historyNav') },
+        { href: '/payments', label: t('paymentsNav') },
         { href: '/admin/night-series', label: t('nightSeries') },
         { href: '/admin/venues', label: t('venues') },
         { href: '/admin/members', label: t('membersNav') },
+        {
+          href: '/admin/credits',
+          label: t('creditsNav'),
+          badge: pendingCredits,
+        },
         { href: '/admin/organization', label: t('orgSettingsNav') },
+        ...(isSuperAdmin
+          ? [{ href: '/admin/activity', label: t('activityNav') }]
+          : []),
       ],
     };
 
@@ -87,6 +121,7 @@ export function AdminSidebar() {
             { href: '/admin/organizations', label: t('organizationsNav') },
             { href: '/admin/game-systems', label: t('gameSystems') },
             { href: '/admin/messaging-overview', label: t('messagingOverviewNav') },
+            { href: '/admin/platform-activity', label: t('platformActivityNav') },
           ],
         }
       : null;
@@ -100,7 +135,7 @@ export function AdminSidebar() {
       messagingGroup,
       ...(platformGroup ? [platformGroup] : []),
     ];
-  }, [isSuperAdmin, t]);
+  }, [isSuperAdmin, pendingCredits, t]);
 
   const sidebarBody = (
     <nav className="space-y-6" aria-label={t('title')}>

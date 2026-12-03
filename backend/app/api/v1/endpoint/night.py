@@ -1,7 +1,8 @@
 """
 Club night API: venues, series, game systems, table proposals, bookings.
 """
-from datetime import datetime
+from datetime import date, datetime
+from zoneinfo import ZoneInfo
 from typing import List, Optional
 from uuid import UUID
 
@@ -9,7 +10,8 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Qu
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.api.deps import get_current_active_user, get_current_user_optional
+from app.api.deps import get_current_active_user
+from app.api.deps.night_permissions import assert_can_edit_night_table
 from app.api.deps.permissions import assert_same_organization, require_super_admin
 from app.api.v1.endpoint.admin import require_admin
 from app.core.database import get_db
@@ -21,8 +23,17 @@ from app.domain.night.schemas import (
     GameSystemRead,
     MyNightBookingRead,
     NightHistoryDetailRead,
+    NightHistoryCopyRequest,
     NightBookingRead,
+    NightTablePlayerRead,
+    NightOccurrencePlayerVisibilityUpdate,
     NightOccurrenceRead,
+    NightOccurrenceRestoreResult,
+    NightBlockedResourcesRead,
+    NightResourceBlockCreate,
+    NightResourceBlockCreateResponse,
+    NightResourceBlockDeleteResponse,
+    NightResourceBlockRead,
     NightSeriesCreate,
     NightSeriesRead,
     NightSeriesUpdate,
@@ -31,7 +42,10 @@ from app.domain.night.schemas import (
     PaginatedNightHistoryResponse,
     PaginatedNightTableAdminResponse,
     NightTableAdminRead,
+    NightPaymentsNightRead,
+    NightPaymentsTableUpdateRead,
     NightTableCloseRequest,
+    NightTableAdminStatusRequest,
     NightTableCreate,
     NightTableRead,
     NightTableUpdate,
@@ -49,7 +63,13 @@ from app.services.game_system_serialization import (
     game_system_to_read,
     resolve_game_system_image_url,
 )
+from app.services.night_table_image_service import NightTableImageService
+from app.services.night_table_serialization import (
+    resolve_cover_image_url,
+    resolve_night_table_image_url,
+)
 from app.services.night.history import NightHistoryService
+from app.services.night.payments import NightPaymentCollectorService
 from app.services.night.notifications import schedule_night_email_tasks
 from app.services.night_service import NightService
 
@@ -58,6 +78,12 @@ router = APIRouter()
 
 def get_night_service(db: AsyncSession = Depends(get_db)) -> NightService:
     return NightService(db)
+
+
+def get_payment_collector_service(
+    db: AsyncSession = Depends(get_db),
+) -> NightPaymentCollectorService:
+    return NightPaymentCollectorService(db)
 
 
 def get_history_service(db: AsyncSession = Depends(get_db)) -> NightHistoryService:
@@ -105,6 +131,23 @@ async def _to_night_table_read(
     waitlist_players = None
     if current_user is not None:
         host, confirmed_players, waitlist_players = await service.roster_for_table(table)
+    from app.services.night.draft_roster import roster_ids_from_json
+
+    draft_ids = roster_ids_from_json(table.draft_roster_user_ids)
+    draft_roster_players: Optional[list[NightTablePlayerRead]] = None
+    if draft_ids and table.status == "DRAFT":
+        from app.domain.user.entity import User
+
+        result = await service.db.execute(select(User).where(User.id.in_(draft_ids)))
+        by_id = {u.id: u for u in result.scalars().all()}
+        draft_roster_players = [
+            NightTablePlayerRead(
+                user_id=uid,
+                display_name=by_id[uid].full_name or by_id[uid].email,
+            )
+            for uid in draft_ids
+            if uid in by_id
+        ]
     return NightTableRead(
         id=table.id,
         occurrence_id=table.occurrence_id,
@@ -112,6 +155,9 @@ async def _to_night_table_read(
         game_system_id=table.game_system_id,
         game_system_name=system_name,
         game_system_image_url=resolve_game_system_image_url(game_system),
+        table_image_url=resolve_night_table_image_url(table),
+        table_image_external_url=table.image_external_url,
+        cover_image_url=resolve_cover_image_url(table, game_system),
         created_by_user_id=table.created_by_user_id,
         title=table.title,
         description=table.description,
@@ -133,6 +179,8 @@ async def _to_night_table_read(
         host=host,
         confirmed_players=confirmed_players,
         waitlist_players=waitlist_players,
+        draft_roster_user_ids=draft_ids,
+        draft_roster_players=draft_roster_players,
     )
 
 
@@ -156,7 +204,19 @@ async def create_venue(
     service: NightService = Depends(get_night_service),
 ):
     await assert_same_organization(current_user, data.organization_id, db)
-    return await service.create_venue(data.organization_id, data.name, data.address)
+    venue = await service.create_venue(data.organization_id, data.name, data.address)
+    from app.services.audit_service import AuditService
+
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=data.organization_id,
+        action="CREATE",
+        entity_type="venue",
+        entity_id=venue.id,
+        new_data={"name": venue.name},
+    )
+    await db.commit()
+    return venue
 
 
 @router.get("/venues/{venue_id}/rooms", response_model=List[RoomRead])
@@ -220,7 +280,19 @@ async def create_series(
     service: NightService = Depends(get_night_service),
 ):
     await assert_same_organization(current_user, data.organization_id, db)
-    return await service.create_series(data)
+    series = await service.create_series(data)
+    from app.services.audit_service import AuditService
+
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=data.organization_id,
+        action="CREATE",
+        entity_type="night_series",
+        entity_id=series.id,
+        new_data={"name": series.name},
+    )
+    await db.commit()
+    return series
 
 
 @router.patch("/series/{series_id}", response_model=NightSeriesRead)
@@ -233,7 +305,21 @@ async def update_series(
 ):
     series = await service._get_series(series_id)
     await assert_same_organization(current_user, series.organization_id, db)
-    return await service.update_series(series_id, data)
+    old_name = series.name
+    updated = await service.update_series(series_id, data)
+    from app.services.audit_service import AuditService
+
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=series.organization_id,
+        action="UPDATE",
+        entity_type="night_series",
+        entity_id=series_id,
+        old_data={"name": old_name},
+        new_data=data.model_dump(exclude_unset=True),
+    )
+    await db.commit()
+    return updated
 
 
 @router.post("/occurrences/{occurrence_id}/cancel", response_model=NightOccurrenceRead)
@@ -248,13 +334,174 @@ async def cancel_occurrence(
     await assert_same_organization(current_user, occ.series.organization_id, db)
     occ = await service.cancel_occurrence(occurrence_id)
     _dispatch_night_emails(background_tasks, service)
+    tz = await service._get_org_timezone(occ.series.organization_id)
     return NightOccurrenceRead(
         id=occ.id,
         series_id=occ.series_id,
         organization_id=occ.series.organization_id,
+        organization_timezone=tz,
         starts_at=occ.starts_at,
         ends_at=occ.ends_at,
         status=occ.status,
+        bookable=False,
+        player_visibility=occ.player_visibility,
+    )
+
+
+@router.post(
+    "/occurrences/{occurrence_id}/restore",
+    response_model=NightOccurrenceRestoreResult,
+)
+async def restore_occurrence(
+    occurrence_id: UUID,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    occ = await service._get_occurrence(occurrence_id)
+    await assert_same_organization(current_user, occ.series.organization_id, db)
+    result = await service.restore_occurrence(occurrence_id)
+    _dispatch_night_emails(background_tasks, service)
+    return NightOccurrenceRestoreResult(
+        occurrence_id=occurrence_id,
+        skipped_table_ids=[UUID(x) for x in result["skipped_table_ids"]],
+        restored_booking_count=result["restored_booking_count"],
+    )
+
+
+@router.get(
+    "/series/{series_id}/occurrences",
+    response_model=List[NightOccurrenceRead],
+)
+async def list_series_occurrences_admin(
+    series_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    series = await service._get_series(series_id)
+    await assert_same_organization(current_user, series.organization_id, db)
+    tz = await service._get_org_timezone(series.organization_id)
+    rows = await service.list_series_occurrences_admin(series_id)
+    return [
+        NightOccurrenceRead(
+            id=occ.id,
+            series_id=occ.series_id,
+            organization_id=series.organization_id,
+            organization_timezone=tz,
+            starts_at=occ.starts_at,
+            ends_at=occ.ends_at,
+            status=occ.status,
+            bookable=bookable,
+            player_visibility=occ.player_visibility,
+        )
+        for occ, bookable in rows
+    ]
+
+
+@router.patch(
+    "/occurrences/{occurrence_id}/player-visibility",
+    response_model=NightOccurrenceRead,
+)
+async def update_occurrence_player_visibility(
+    occurrence_id: UUID,
+    body: NightOccurrencePlayerVisibilityUpdate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    occ = await service._get_occurrence(occurrence_id)
+    await assert_same_organization(current_user, occ.series.organization_id, db)
+    updated = await service.set_occurrence_player_visibility(
+        occurrence_id, body.player_visibility.value
+    )
+    tz = await service._get_org_timezone(occ.series.organization_id)
+    now_utc = datetime.now(tz=ZoneInfo("UTC"))
+    series = await service._get_series(updated.series_id)
+    bookable = service.is_occurrence_player_visible(series, updated, now_utc, tz)
+    return NightOccurrenceRead(
+        id=updated.id,
+        series_id=updated.series_id,
+        organization_id=occ.series.organization_id,
+        organization_timezone=tz,
+        starts_at=updated.starts_at,
+        ends_at=updated.ends_at,
+        status=updated.status,
+        bookable=bookable,
+        player_visibility=updated.player_visibility,
+    )
+
+
+@router.get(
+    "/occurrences/{occurrence_id}/resource-blocks",
+    response_model=List[NightResourceBlockRead],
+)
+async def list_resource_blocks(
+    occurrence_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    from app.services.night.resource_block_service import NightResourceBlockService
+
+    occ = await service._get_occurrence(occurrence_id)
+    await assert_same_organization(current_user, occ.series.organization_id, db)
+    return await NightResourceBlockService(db).list_blocks(occurrence_id)
+
+
+@router.post(
+    "/occurrences/{occurrence_id}/resource-blocks",
+    response_model=NightResourceBlockCreateResponse,
+    status_code=201,
+)
+async def create_resource_block(
+    occurrence_id: UUID,
+    body: NightResourceBlockCreate,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    from app.services.night.resource_block_service import NightResourceBlockService
+
+    occ = await service._get_occurrence(occurrence_id)
+    await assert_same_organization(current_user, occ.series.organization_id, db)
+    if body.occurrence_id != occurrence_id:
+        raise HTTPException(status_code=400, detail="occurrence_id mismatch")
+    block_svc = NightResourceBlockService(db)
+    block, cancelled = await block_svc.create_block(body)
+    for bid in block_svc.consume_email_booking_ids():
+        service._queue_email("table_cancelled", booking_id=bid)
+    _dispatch_night_emails(background_tasks, service)
+    return NightResourceBlockCreateResponse(block=block, tables_cancelled=cancelled)
+
+
+@router.delete(
+    "/occurrences/{occurrence_id}/resource-blocks/{block_id}",
+    response_model=NightResourceBlockDeleteResponse,
+)
+async def delete_resource_block(
+    occurrence_id: UUID,
+    block_id: UUID,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    from app.services.night.resource_block_service import NightResourceBlockService
+
+    occ = await service._get_occurrence(occurrence_id)
+    await assert_same_organization(current_user, occ.series.organization_id, db)
+    block_svc = NightResourceBlockService(db)
+    result = await block_svc.delete_block(block_id)
+    for bid in block_svc.consume_email_booking_ids():
+        service._queue_email("booking_confirmed", booking_id=bid)
+    _dispatch_night_emails(background_tasks, service)
+    return NightResourceBlockDeleteResponse(
+        tables_restored=result["tables_restored"],
+        restored_booking_count=result["restored_booking_count"],
+        skipped_table_ids=[UUID(x) for x in result["skipped_table_ids"]],
     )
 
 
@@ -262,7 +509,7 @@ async def cancel_occurrence(
 
 @router.get("/organizers", response_model=List[OrganizationPublicRead])
 async def list_night_organizers(
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_active_user),
     service: NightService = Depends(get_night_service),
 ):
     return await service.list_night_organizers(current_user)
@@ -279,7 +526,7 @@ async def list_host_night_organizers(
 @router.get("/occurrences/open", response_model=List[NightOccurrenceRead])
 async def list_open_occurrences(
     organization_id: Optional[UUID] = None,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_active_user),
     service: NightService = Depends(get_night_service),
 ):
     occurrences = await service.list_open_occurrences(
@@ -312,7 +559,7 @@ async def list_open_occurrences(
 )
 async def list_occurrence_tables(
     occurrence_id: UUID,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_active_user),
     service: NightService = Depends(get_night_service),
 ):
     occ = await service._get_occurrence(occurrence_id)
@@ -383,6 +630,91 @@ async def get_session_history_detail(
     return await history.get_detail(night_table_id, current_user)
 
 
+@router.post(
+    "/history/tables/{night_table_id}/copy",
+    response_model=NightTableRead,
+    status_code=201,
+    response_model_exclude_none=True,
+)
+async def copy_session_from_history(
+    night_table_id: UUID,
+    data: NightHistoryCopyRequest,
+    current_user: User = Depends(get_current_active_user),
+    history: NightHistoryService = Depends(get_history_service),
+    service: NightService = Depends(get_night_service),
+):
+    detail = await history.get_detail(night_table_id, current_user)
+    if detail.viewer_role != "HOST":
+        raise HTTPException(status_code=404, detail="Night table not found")
+    table = await service.copy_table_from_history(
+        night_table_id,
+        data.occurrence_id,
+        data.user_ids,
+        current_user,
+    )
+    system = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+    occ = await service._get_occurrence(table.occurrence_id)
+    return await _to_night_table_read(
+        service,
+        table,
+        game_system=system,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.get(
+    "/organizations/{organization_id}/eligible-players",
+    response_model=List[NightTablePlayerRead],
+)
+async def list_eligible_table_players(
+    organization_id: UUID,
+    min_age: Optional[int] = Query(None, ge=0, le=99),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.api.deps.night_permissions import assert_can_host_tables_for_org
+    from app.services.night.draft_roster import list_eligible_table_players as list_players
+
+    await assert_can_host_tables_for_org(current_user, organization_id, db)
+    rows = await list_players(
+        db,
+        organization_id=organization_id,
+        host_user_id=current_user.id,
+        min_age=min_age,
+    )
+    return [
+        NightTablePlayerRead(user_id=uid, display_name=name) for uid, name in rows
+    ]
+
+
+@router.get("/payments", response_model=NightPaymentsNightRead)
+async def get_payments_night(
+    organization_id: UUID = Query(...),
+    date: Optional[date] = Query(None),
+    current_user: User = Depends(get_current_active_user),
+    payments: NightPaymentCollectorService = Depends(get_payment_collector_service),
+):
+    return await payments.list_night(current_user, organization_id, date)
+
+
+@router.post(
+    "/payments/tables/{night_table_id}",
+    response_model=NightPaymentsTableUpdateRead,
+)
+async def collector_update_table_payments(
+    night_table_id: UUID,
+    data: NightTableCloseRequest,
+    current_user: User = Depends(get_current_active_user),
+    night: NightService = Depends(get_night_service),
+    payments: NightPaymentCollectorService = Depends(get_payment_collector_service),
+):
+    await night.collector_update_table_payments(night_table_id, current_user, data)
+    return await payments.table_update_read(night_table_id)
+
+
 @router.get("/admin/history", response_model=PaginatedNightHistoryAdminResponse)
 async def list_admin_session_history(
     search: Optional[str] = None,
@@ -391,12 +723,17 @@ async def list_admin_session_history(
     host_user_id: Optional[UUID] = None,
     date_from: Optional[datetime] = None,
     date_to: Optional[datetime] = None,
+    status: Optional[str] = Query(None, alias="status"),
+    attention: Optional[str] = None,
     skip: int = 0,
     limit: int = 50,
     sort: str = "-starts_at",
     current_user: User = Depends(require_admin),
     history: NightHistoryService = Depends(get_history_service),
 ):
+    att: Optional[str] = None
+    if attention in ("unpaid", "started", "cancelled"):
+        att = attention
     items, total = await history.list_admin(
         current_user,
         organization_id=organization_id,
@@ -405,6 +742,8 @@ async def list_admin_session_history(
         host_user_id=host_user_id,
         date_from=date_from,
         date_to=date_to,
+        status_filter=status,
+        attention=att,
         sort=sort,
         skip=skip,
         limit=_history_limit(limit, 50),
@@ -419,7 +758,7 @@ async def list_admin_session_history(
 )
 async def get_night_table(
     night_table_id: UUID,
-    current_user: Optional[User] = Depends(get_current_user_optional),
+    current_user: User = Depends(get_current_active_user),
     service: NightService = Depends(get_night_service),
 ):
     table, system, occ = await service.get_table_detail(
@@ -454,6 +793,28 @@ async def taken_tables_for_occurrence(
 ):
     ids = await service.taken_room_table_ids_for_occurrence(occurrence_id)
     return {"room_table_ids": [str(i) for i in ids]}
+
+
+@router.get(
+    "/occurrences/{occurrence_id}/blocked-resources",
+    response_model=NightBlockedResourcesRead,
+)
+async def blocked_resources_for_occurrence(
+    occurrence_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    from app.services.night.resource_block_service import NightResourceBlockService
+
+    await service._get_occurrence(occurrence_id)
+    venue_ids, room_ids, room_table_ids = await NightResourceBlockService(
+        db
+    ).blocked_resource_ids(occurrence_id)
+    return NightBlockedResourcesRead(
+        venue_ids=sorted(venue_ids),
+        room_ids=sorted(room_ids),
+        room_table_ids=sorted(room_table_ids),
+    )
 
 
 # --- Game systems ------------------------------------------------------------------
@@ -620,6 +981,106 @@ async def update_night_table(
     )
 
 
+@router.post("/tables/{night_table_id}/image", response_model=NightTableRead)
+async def upload_night_table_image(
+    night_table_id: UUID,
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service._get_night_table(night_table_id)
+    assert_can_edit_night_table(current_user, table)
+    if table.status not in ("DRAFT", "PUBLISHED"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This table can no longer be edited",
+        )
+    body = await file.read()
+    img_svc = NightTableImageService(db)
+    table = await img_svc.set_image(
+        table,
+        current_user.id,
+        body,
+        file.filename or "cover",
+        file.content_type,
+    )
+    await db.commit()
+    await db.refresh(table)
+    system = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service, table, game_system=system, occ=occ, current_user=current_user
+    )
+
+
+@router.delete("/tables/{night_table_id}/image", response_model=NightTableRead)
+async def delete_night_table_image(
+    night_table_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service._get_night_table(night_table_id)
+    assert_can_edit_night_table(current_user, table)
+    img_svc = NightTableImageService(db)
+    table = await img_svc.delete_image(table)
+    await db.commit()
+    await db.refresh(table)
+    system = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service, table, game_system=system, occ=occ, current_user=current_user
+    )
+
+
+@router.patch(
+    "/tables/{night_table_id}/image-url",
+    response_model=NightTableRead,
+)
+async def set_night_table_image_url(
+    night_table_id: UUID,
+    data: GameSystemExternalImageUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service._get_night_table(night_table_id)
+    assert_can_edit_night_table(current_user, table)
+    if table.status not in ("DRAFT", "PUBLISHED"):
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This table can no longer be edited",
+        )
+    img_svc = NightTableImageService(db)
+    table = await img_svc.set_external_url(table, data.image_url)
+    await db.commit()
+    await db.refresh(table)
+    system = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service, table, game_system=system, occ=occ, current_user=current_user
+    )
+
+
 @router.post(
     "/tables/{night_table_id}/publish",
     response_model=NightTableRead,
@@ -656,6 +1117,36 @@ async def cancel_night_table(
     service: NightService = Depends(get_night_service),
 ):
     table = await service.cancel_table(night_table_id, current_user)
+    _dispatch_night_emails(background_tasks, service)
+    system = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service,
+        table,
+        game_system=system,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.post(
+    "/tables/{night_table_id}/restore",
+    response_model=NightTableRead,
+    response_model_exclude_none=True,
+)
+async def restore_night_table(
+    night_table_id: UUID,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_active_user),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service.restore_table(night_table_id, current_user)
     _dispatch_night_emails(background_tasks, service)
     system = None
     if table.game_system_id:
@@ -725,6 +1216,68 @@ async def list_admin_table_bookings(
 
 
 @router.post(
+    "/admin/tables/{night_table_id}/payments",
+    response_model=NightTableRead,
+    response_model_exclude_none=True,
+)
+async def update_night_table_payments(
+    night_table_id: UUID,
+    data: NightTableCloseRequest,
+    current_user: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service.update_table_payments(night_table_id, current_user, data)
+    system = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service,
+        table,
+        game_system=system,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.post(
+    "/admin/tables/{night_table_id}/status",
+    response_model=NightTableRead,
+    response_model_exclude_none=True,
+)
+async def admin_set_night_table_status(
+    night_table_id: UUID,
+    data: NightTableAdminStatusRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service.admin_set_table_status(
+        night_table_id, current_user, data.status
+    )
+    _dispatch_night_emails(background_tasks, service)
+    system = None
+    if table.game_system_id:
+        system = await service._get_game_system(table.game_system_id)
+    occ = (
+        await service._get_occurrence(table.occurrence_id)
+        if table.occurrence_id
+        else None
+    )
+    return await _to_night_table_read(
+        service,
+        table,
+        game_system=system,
+        occ=occ,
+        current_user=current_user,
+    )
+
+
+@router.post(
     "/admin/tables/{night_table_id}/close",
     response_model=NightTableRead,
     response_model_exclude_none=True,
@@ -754,6 +1307,19 @@ async def close_night_table(
 
 
 # --- Player bookings ---------------------------------------------------------------
+
+@router.post(
+    "/admin/bookings/{booking_id}/remove",
+    response_model=NightBookingRead,
+)
+async def admin_remove_booking(
+    booking_id: UUID,
+    current_user: User = Depends(require_admin),
+    service: NightService = Depends(get_night_service),
+):
+    booking = await service.admin_remove_booking(booking_id, current_user)
+    return NightBookingRead.model_validate(booking)
+
 
 @router.get("/my-bookings", response_model=List[MyNightBookingRead])
 async def list_my_night_bookings(

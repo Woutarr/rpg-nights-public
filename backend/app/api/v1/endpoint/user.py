@@ -6,6 +6,7 @@ User profile and account settings.
 import secrets
 from datetime import datetime, timezone, timedelta
 from typing import Optional
+from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from sqlalchemy import select
@@ -30,24 +31,20 @@ from app.services.gdpr import (
     request_account_deletion,
 )
 from app.api.deps import get_current_active_user
+from app.domain.gm_credit.schemas import (
+    GmCreditMyOverviewRead,
+    GmCreditRedemptionCreate,
+    GmCreditRedemptionRead,
+    GmCreditRedemptionUpdate,
+)
+from app.services.gm_credit_service import GmCreditService
+from app.core.i18n import (
+    parse_stored_locale_from_header,
+    resolve_email_locale,
+    resolve_ui_locale,
+)
 
 router = APIRouter()
-
-
-# =============================================================================
-# Helper Functions
-# =============================================================================
-
-
-def _parse_locale_from_header(accept_language: Optional[str]) -> str:
-    """Extract locale from Accept-Language header, defaulting to 'en'."""
-    if not accept_language:
-        return "en"
-    first_lang = accept_language.split(",")[0].split(";")[0].strip()
-    base_lang = first_lang.split("-")[0].lower()
-    if base_lang in ("fr", "en"):
-        return base_lang
-    return "en"
 
 
 # =============================================================================
@@ -83,10 +80,91 @@ async def get_my_organization_memberships(
             organization_name=org.name,
             organization_slug=org.slug,
             role=OrganizationMembershipRole(m.role),
+            can_collect_payments=bool(m.can_collect_payments),
             icon_url=icon_url_for_media_id(org.icon_media_id),
         )
         for m, org in rows
     ]
+
+
+@router.get("/me/gm-credits", response_model=GmCreditMyOverviewRead)
+async def get_my_gm_credits(
+    organization_id: UUID = Query(...),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Host balance, history, and redemption requests for one organisation."""
+    return await GmCreditService(db).get_my_overview(current_user, organization_id)
+
+
+@router.get("/me/gm-credits/visible")
+async def get_my_gm_credits_nav_visible(
+    organization_id: UUID = Query(...),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    """Whether the My credits nav link should show for the active organisation."""
+    from app.domain.organization.entity import Organization
+    from app.domain.shared.entity import GlobalRole
+    from app.services.organization_membership import OrganizationMembershipService
+
+    if current_user.global_role == GlobalRole.SUPER_ADMIN:
+        return {"visible": False}
+
+    svc = GmCreditService(db)
+    membership_svc = OrganizationMembershipService(db)
+    if not await membership_svc.can_host_night_for_org(current_user, organization_id):
+        return {"visible": False}
+    org = await db.get(Organization, organization_id)
+    if org is None:
+        return {"visible": False}
+    if org.gm_credits_enabled:
+        return {"visible": True}
+    has_activity = await svc.user_has_credit_activity(organization_id, current_user.id)
+    return {"visible": has_activity}
+
+
+@router.post("/me/gm-credits/redemptions", response_model=GmCreditRedemptionRead)
+async def create_my_gm_credit_redemption(
+    organization_id: UUID = Query(...),
+    body: GmCreditRedemptionCreate = ...,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await GmCreditService(db).create_redemption(
+        current_user, organization_id, body.store_id, body.amount
+    )
+
+
+@router.patch(
+    "/me/gm-credits/redemptions/{redemption_id}",
+    response_model=GmCreditRedemptionRead,
+)
+async def update_my_gm_credit_redemption(
+    redemption_id: UUID,
+    body: GmCreditRedemptionUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    data = body.model_dump(exclude_unset=True)
+    return await GmCreditService(db).update_redemption(
+        current_user,
+        redemption_id,
+        data.get("store_id"),
+        data.get("amount"),
+    )
+
+
+@router.post(
+    "/me/gm-credits/redemptions/{redemption_id}/cancel",
+    response_model=GmCreditRedemptionRead,
+)
+async def cancel_my_gm_credit_redemption(
+    redemption_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    return await GmCreditService(db).cancel_redemption(current_user, redemption_id)
 
 
 @router.put("/me", response_model=UserRead)
@@ -138,10 +216,12 @@ async def change_password(
 
     # Send notification email
     if settings.EMAIL_ENABLED:
-        locale = _parse_locale_from_header(accept_language)
+        email_locale = resolve_email_locale(
+            current_user.locale or parse_stored_locale_from_header(accept_language)
+        )
         changed_at = datetime.now(timezone.utc)
         subject, html_body = render_password_changed(
-            locale=locale,
+            locale=email_locale,
             changed_at=changed_at,
             user_name=current_user.full_name,
         )
@@ -230,14 +310,14 @@ async def request_email_change(
     current_user.pending_email_sent_at = now
     await db.flush()
 
-    # Build verification URL
-    locale = _parse_locale_from_header(accept_language)
+    header_locale = parse_stored_locale_from_header(accept_language)
+    email_locale = resolve_email_locale(current_user.locale or header_locale)
+    ui_locale = resolve_ui_locale(current_user.locale or header_locale)
     frontend_base_url = settings.FRONTEND_URL
-    verification_url = f"{frontend_base_url}/{locale}/auth/verify-email-change?token={token}"
+    verification_url = f"{frontend_base_url}/{ui_locale}/auth/verify-email-change?token={token}"
 
-    # Render and send email to NEW address
     subject, html_body = render_email_change(
-        locale=locale,
+        locale=email_locale,
         verification_url=verification_url,
         user_name=current_user.full_name,
     )
