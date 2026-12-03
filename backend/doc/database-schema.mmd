@@ -57,6 +57,8 @@ erDiagram
         uuid id PK
         uuid organization_id FK
         string message_type
+        string cadence
+        int send_weekday "nullable ISO weekday"
         time local_send_time
         boolean enabled
         jsonb channels
@@ -64,6 +66,7 @@ erDiagram
         uuid discord_webhook_id FK "nullable"
         string whatsapp_group_jid "nullable"
         string whatsapp_group_name "nullable"
+        uuid telegram_chat_id FK "nullable"
         uuid updated_by_user_id FK "nullable"
         datetime created_at
         datetime updated_at
@@ -74,6 +77,15 @@ erDiagram
         uuid organization_id FK
         string label
         text secret_encrypted
+        datetime created_at
+        datetime updated_at
+    }
+
+    OrgTelegramChat {
+        uuid id PK
+        uuid organization_id FK
+        string label
+        string chat_id
         datetime created_at
         datetime updated_at
     }
@@ -250,6 +262,7 @@ erDiagram
         datetime starts_at
         datetime ends_at
         enum status "SCHEDULED|CANCELLED"
+        datetime cancelled_at "nullable"
         string player_visibility "AUTO|OPEN|HIDDEN"
         datetime created_at
         datetime updated_at
@@ -269,6 +282,7 @@ erDiagram
         int max_players "nullable for drafts"
         int max_waitlist "nullable"
         enum status "DRAFT|PUBLISHED|CANCELLED|..."
+        datetime published_at "nullable"
         datetime cancelled_at "nullable"
         datetime room_table_reserved_at "nullable"
         boolean close_credit_awarded
@@ -328,7 +342,9 @@ erDiagram
     Organization ||--o{ Venue : has
     Organization ||--o{ NightSeries : runs
     Organization ||--o{ OrgDiscordWebhook : discord_webhooks
+    Organization ||--o{ OrgTelegramChat : telegram_chats
     OrgDiscordWebhook ||--o{ OrgMessageSchedule : routes_to
+    OrgTelegramChat ||--o{ OrgMessageSchedule : routes_to
     Organization ||--o{ OrgMessageSchedule : schedules
     Organization ||--o{ OrgMessageRun : message_runs
     Organization ||--o{ OrgChannelIntegration : channel_integrations

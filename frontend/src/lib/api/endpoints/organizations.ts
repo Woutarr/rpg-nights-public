@@ -35,6 +35,30 @@ export interface OrganizationBySlug extends Pick<Organization, 'id' | 'name' | '
   is_public: boolean;
 }
 
+export interface HomePreviewTable {
+  id: string;
+  title: string;
+  game_system_name?: string | null;
+  cover_image_url?: string | null;
+  min_age?: number | null;
+  min_players?: number | null;
+  max_players?: number | null;
+  confirmed_count: number;
+  occurrence_starts_at: string;
+  occurrence_ends_at: string;
+  venue_path?: string | null;
+  description_excerpt?: string | null;
+}
+
+export interface HomePreviewOrgRow {
+  id: string;
+  name: string;
+  slug: string;
+  icon_url?: string | null;
+  timezone: string;
+  tables: HomePreviewTable[];
+}
+
 export interface JoinOrganizationResponse {
   organization_id: string;
   membership_id: string;
@@ -54,6 +78,11 @@ export const organizationsApi = {
 
   listPublic: () =>
     api.get<Pick<Organization, 'id' | 'name' | 'slug'>>('/api/v1/organizations/public'),
+
+  homePreview: (organizationId?: string) => {
+    const qs = organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : '';
+    return api.get<HomePreviewOrgRow[]>(`/api/v1/organizations/home-preview${qs}`);
+  },
 
   listAdmin: () => api.get<Organization[]>('/api/v1/organizations/'),
 

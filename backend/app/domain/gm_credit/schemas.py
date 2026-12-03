@@ -109,3 +109,19 @@ class GmCreditAdminOverviewRead(BaseModel):
     stores: list[GmCreditStoreRead]
     hosts: list[GmCreditHostSummaryRead]
     redemptions: list[GmCreditRedemptionRead]
+
+
+class GmCreditAdminTransactionRead(BaseModel):
+    id: UUID
+    kind: str
+    amount: int
+    created_at: datetime
+    user_name: str
+    user_email: str
+    detail: Optional[str] = None
+    status: Optional[str] = None
+
+
+class PaginatedGmCreditAdminTransactionsResponse(BaseModel):
+    items: list[GmCreditAdminTransactionRead]
+    total: int

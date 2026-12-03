@@ -141,6 +141,9 @@ class NightOccurrence(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(20), default=NightOccurrenceStatus.SCHEDULED.value
     )
+    cancelled_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
     player_visibility: Mapped[str] = mapped_column(String(16), default="AUTO")
 
     series: Mapped["NightSeries"] = relationship(
@@ -190,6 +193,9 @@ class NightTable(Base, UUIDMixin, TimestampMixin):
     max_waitlist: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     status: Mapped[str] = mapped_column(
         String(20), default=NightTableStatus.DRAFT.value
+    )
+    published_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
     cancelled_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True

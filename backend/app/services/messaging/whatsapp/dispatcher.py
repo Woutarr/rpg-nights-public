@@ -6,8 +6,8 @@ from typing import List
 from app.domain.messaging.entity import OrgChannelIntegration
 from app.domain.messaging.enums import IntegrationStatus, MessageChannel
 from app.infrastructure.whatsapp_client import WhatsAppSidecarClient
-from app.services.messaging.digest_renderer import render_open_seat_digest
-from app.services.messaging.digest_types import OpenSeatDigest
+from app.services.messaging.digest_types import OrgMessageDigest
+from app.services.messaging.message_renderer import render_org_message
 from app.services.messaging.dispatch_target import DispatchTarget
 
 WHATSAPP_CHAR_LIMIT = 4096
@@ -23,8 +23,8 @@ class WhatsAppDispatcher:
     def part_delay_seconds(self) -> float:
         return 3.0
 
-    def render(self, digest: OpenSeatDigest, languages: List[str]) -> List[str]:
-        return render_open_seat_digest(
+    def render(self, digest: OrgMessageDigest, languages: List[str]) -> List[str]:
+        return render_org_message(
             digest,
             languages=languages,
             style="whatsapp",

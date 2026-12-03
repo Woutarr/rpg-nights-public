@@ -1,22 +1,34 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   gmCreditsApi,
   type GmCreditAdminOverview,
   type GmCreditRedemption,
+  type GmCreditAdminTransaction,
+  type GmCreditHostSummary,
   type GmCreditStore,
 } from '@/lib/api/endpoints/gmCredits';
+import { formatDate, formatTime } from '@/lib/utils';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { Badge, Button, Card, ConfirmDialog, Input } from '@/components/ui';
+import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
+import {
+  downloadGmCreditHostsCsv,
+  filterGmCreditHostsBySearch,
+  hostDisplayName,
+  paginateGmCreditHosts,
+  sortGmCreditHosts,
+} from '@/lib/gmCreditHosts';
 import { useToast } from '@/contexts/ToastContext';
 import { apiErrorMessage } from '@/lib/api/client';
 
 export default function AdminGmCreditsPage() {
   const t = useTranslations('SuperAdmin.credits');
+  const tc = useTranslations('Common');
   const { showOrgPicker, lockedOrgId } = useAdminOrgScope();
   const { showError, showSuccess } = useToast();
 
@@ -27,6 +39,39 @@ export default function AdminGmCreditsPage() {
   const [storeUrl, setStoreUrl] = useState('');
   const [creditPerSession, setCreditPerSession] = useState('1');
   const [savingCreditAmount, setSavingCreditAmount] = useState(false);
+  const [hostSearch, setHostSearch] = useState('');
+  const [hostSort, setHostSort] = useState('-available');
+  const [hostSkip, setHostSkip] = useState(0);
+  const [hostPageSize, setHostPageSize] = useState(50);
+
+  const [txRows, setTxRows] = useState<GmCreditAdminTransaction[]>([]);
+  const [txTotal, setTxTotal] = useState(0);
+  const [txLoading, setTxLoading] = useState(false);
+  const [txQ, setTxQ] = useState('');
+  const [txAmount, setTxAmount] = useState('');
+  const [txDateFrom, setTxDateFrom] = useState('');
+  const [txDateTo, setTxDateTo] = useState('');
+  const [txAppliedQ, setTxAppliedQ] = useState('');
+  const [txAppliedAmount, setTxAppliedAmount] = useState<number | undefined>();
+  const [txAppliedDateFrom, setTxAppliedDateFrom] = useState('');
+  const [txAppliedDateTo, setTxAppliedDateTo] = useState('');
+  const [txSort, setTxSort] = useState('-created_at');
+  const [txSkip, setTxSkip] = useState(0);
+  const [txPageSize, setTxPageSize] = useState(50);
+
+  useEffect(() => {
+    setHostSearch('');
+    setHostSkip(0);
+    setTxQ('');
+    setTxAmount('');
+    setTxDateFrom('');
+    setTxDateTo('');
+    setTxAppliedQ('');
+    setTxAppliedAmount(undefined);
+    setTxAppliedDateFrom('');
+    setTxAppliedDateTo('');
+    setTxSkip(0);
+  }, [lockedOrgId]);
 
   const load = useCallback(async () => {
     if (!lockedOrgId) {
@@ -51,6 +96,61 @@ export default function AdminGmCreditsPage() {
   useEffect(() => {
     load();
   }, [load]);
+
+  const loadTransactions = useCallback(async () => {
+    if (!lockedOrgId) {
+      setTxRows([]);
+      setTxTotal(0);
+      return;
+    }
+    setTxLoading(true);
+    const res = await gmCreditsApi.listAdminTransactions(lockedOrgId, {
+      q: txAppliedQ || undefined,
+      amount: txAppliedAmount,
+      date_from: txAppliedDateFrom ? `${txAppliedDateFrom}T00:00:00Z` : undefined,
+      date_to: txAppliedDateTo ? `${txAppliedDateTo}T23:59:59Z` : undefined,
+      sort: txSort,
+      skip: txSkip,
+      limit: txPageSize,
+    });
+    setTxLoading(false);
+    if (res.error) {
+      showError(apiErrorMessage(res.error));
+      return;
+    }
+    if (res.data) {
+      setTxRows(res.data.items);
+      setTxTotal(res.data.total);
+    }
+  }, [
+    lockedOrgId,
+    showError,
+    txAppliedQ,
+    txAppliedAmount,
+    txAppliedDateFrom,
+    txAppliedDateTo,
+    txSort,
+    txSkip,
+    txPageSize,
+  ]);
+
+  useEffect(() => {
+    if (lockedOrgId && overview) {
+      void loadTransactions();
+    }
+  }, [lockedOrgId, overview, loadTransactions]);
+
+  const applyTransactionFilters = () => {
+    const parsed = txAmount.trim() === '' ? undefined : Number(txAmount);
+    if (txAmount.trim() !== '' && (!Number.isFinite(parsed) || parsed! < 0)) {
+      return;
+    }
+    setTxAppliedQ(txQ.trim());
+    setTxAppliedAmount(parsed);
+    setTxAppliedDateFrom(txDateFrom);
+    setTxAppliedDateTo(txDateTo);
+    setTxSkip(0);
+  };
 
   const saveCreditPerSession = async () => {
     if (!lockedOrgId) return;
@@ -124,7 +224,119 @@ export default function AdminGmCreditsPage() {
     }
     showSuccess(t(`action_${action}Success`));
     await load();
+    await loadTransactions();
   };
+
+  const filteredSortedHosts = useMemo(() => {
+    const hosts = overview?.hosts ?? [];
+    const filtered = filterGmCreditHostsBySearch(hosts, hostSearch);
+    return sortGmCreditHosts(filtered, hostSort);
+  }, [overview?.hosts, hostSearch, hostSort]);
+
+  const hostRows = useMemo(
+    () => paginateGmCreditHosts(filteredSortedHosts, hostSkip, hostPageSize),
+    [filteredSortedHosts, hostSkip, hostPageSize]
+  );
+
+  const hostColumns = useMemo((): DataGridColumn<GmCreditHostSummary>[] => {
+    return [
+      {
+        id: 'host',
+        header: t('colHost'),
+        sortable: true,
+        sortKey: 'host',
+        cell: (row) => hostDisplayName(row),
+        mobileLabel: t('colHost'),
+      },
+      {
+        id: 'email',
+        header: t('colEmail'),
+        sortable: true,
+        sortKey: 'email',
+        cell: (row) => row.email,
+        hideOnMobile: true,
+      },
+      {
+        id: 'available',
+        header: t('colAvailable'),
+        sortable: true,
+        sortKey: 'available',
+        cell: (row) => row.available,
+      },
+      {
+        id: 'reserved',
+        header: t('colReserved'),
+        sortable: true,
+        sortKey: 'reserved',
+        cell: (row) => row.reserved,
+        hideOnMobile: true,
+      },
+      {
+        id: 'pending',
+        header: t('colPending'),
+        sortable: true,
+        sortKey: 'pending_requested_count',
+        cell: (row) => row.pending_requested_count,
+      },
+    ];
+  }, [t]);
+
+  const txColumns = useMemo((): DataGridColumn<GmCreditAdminTransaction>[] => {
+    return [
+      {
+        id: 'when',
+        header: t('colWhen'),
+        sortable: true,
+        sortKey: 'created_at',
+        cell: (row) => (
+          <span>
+            {formatDate(row.created_at)} {formatTime(row.created_at)}
+          </span>
+        ),
+        mobileLabel: t('colWhen'),
+      },
+      {
+        id: 'user',
+        header: t('colUser'),
+        sortable: true,
+        sortKey: 'user_name',
+        cell: (row) => (
+          <span title={row.user_email}>{row.user_name || row.user_email}</span>
+        ),
+      },
+      {
+        id: 'amount',
+        header: t('colAmount'),
+        sortable: true,
+        sortKey: 'amount',
+        cell: (row) => row.amount,
+      },
+      {
+        id: 'kind',
+        header: t('colKind'),
+        cell: (row) => {
+          const key = `kind_${row.kind}`;
+          if (key === 'kind_EARNED' || key === 'kind_MIGRATION' || key === 'kind_REDEMPTION') {
+            return t(key);
+          }
+          return row.kind;
+        },
+        hideOnMobile: true,
+      },
+      {
+        id: 'detail',
+        header: t('colDetail'),
+        cell: (row) => (
+          <span className="flex flex-wrap items-center gap-2">
+            <span>{row.detail ?? '—'}</span>
+            {row.kind === 'REDEMPTION' && row.status ? (
+              <Badge size="sm">{t(`status_${row.status}`)}</Badge>
+            ) : null}
+          </span>
+        ),
+      },
+    ];
+  }, [t]);
 
   if (showOrgPicker || !lockedOrgId) {
     return (
@@ -247,28 +459,48 @@ export default function AdminGmCreditsPage() {
             </ul>
           </Card>
 
-          <Card className="p-4 space-y-3 overflow-x-auto">
-            <h2 className="font-semibold">{t('hostsTitle')}</h2>
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left border-b" style={{ borderColor: 'var(--color-border)' }}>
-                  <th className="p-2">{t('colHost')}</th>
-                  <th className="p-2">{t('colAvailable')}</th>
-                  <th className="p-2">{t('colReserved')}</th>
-                  <th className="p-2">{t('colPending')}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {overview.hosts.map((host) => (
-                  <tr key={host.user_id} className="border-b" style={{ borderColor: 'var(--color-border)' }}>
-                    <td className="p-2">{host.full_name || host.email}</td>
-                    <td className="p-2">{host.available}</td>
-                    <td className="p-2">{host.reserved}</td>
-                    <td className="p-2">{host.pending_requested_count}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <Card className="p-4 space-y-4 overflow-x-auto">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="font-semibold">{t('hostsTitle')}</h2>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => downloadGmCreditHostsCsv(filteredSortedHosts)}
+              >
+                {t('downloadCsv')}
+              </Button>
+            </div>
+            <Input
+              placeholder={t('searchPlaceholder')}
+              value={hostSearch}
+              onChange={(e) => {
+                setHostSearch(e.target.value);
+                setHostSkip(0);
+              }}
+            />
+            <DataGrid
+              columns={hostColumns}
+              rows={hostRows}
+              rowKey={(row) => row.user_id}
+              sort={hostSort}
+              onSortChange={(s) => {
+                setHostSort(s);
+                setHostSkip(0);
+              }}
+              total={filteredSortedHosts.length}
+              skip={hostSkip}
+              pageSize={hostPageSize}
+              onPageChange={setHostSkip}
+              onPageSizeChange={(size) => {
+                setHostPageSize(size);
+                setHostSkip(0);
+              }}
+              emptyMessage={t('emptyHosts')}
+              previousLabel={tc('previous')}
+              nextLabel={tc('next')}
+              pageSummary={(from, to, total) => t('pageSummary', { from, to, total })}
+            />
           </Card>
 
           {(requested.length > 0 || accepted.length > 0) && (
@@ -322,6 +554,80 @@ export default function AdminGmCreditsPage() {
               ))}
             </Card>
           )}
+
+          <Card className="p-4 space-y-4 overflow-x-auto">
+            <h2 className="font-semibold">{t('historyTitle')}</h2>
+            <div className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[10rem] flex-1 sm:max-w-xs">
+                <Input
+                  label={t('historySearchLabel')}
+                  placeholder={t('historySearchPlaceholder')}
+                  value={txQ}
+                  onChange={(e) => setTxQ(e.target.value)}
+                />
+              </div>
+              <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+                <Input
+                  type="number"
+                  min={0}
+                  label={t('historyAmountLabel')}
+                  placeholder={t('historyAmountPlaceholder')}
+                  value={txAmount}
+                  onChange={(e) => setTxAmount(e.target.value)}
+                />
+              </div>
+              <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+                <Input
+                  type="date"
+                  label={t('historyDateFrom')}
+                  value={txDateFrom}
+                  onChange={(e) => setTxDateFrom(e.target.value)}
+                />
+              </div>
+              <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+                <Input
+                  type="date"
+                  label={t('historyDateTo')}
+                  value={txDateTo}
+                  onChange={(e) => setTxDateTo(e.target.value)}
+                />
+              </div>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="shrink-0"
+                onClick={applyTransactionFilters}
+              >
+                {t('historyApplyFilters')}
+              </Button>
+            </div>
+            {txLoading ? (
+              <p className="text-sm text-muted">{t('loading')}</p>
+            ) : null}
+            <DataGrid
+              columns={txColumns}
+              rows={txRows}
+              rowKey={(row) => row.id}
+              sort={txSort}
+              onSortChange={(s) => {
+                setTxSort(s);
+                setTxSkip(0);
+              }}
+              total={txTotal}
+              skip={txSkip}
+              pageSize={txPageSize}
+              onPageChange={setTxSkip}
+              onPageSizeChange={(size) => {
+                setTxPageSize(size);
+                setTxSkip(0);
+              }}
+              emptyMessage={t('historyEmpty')}
+              previousLabel={tc('previous')}
+              nextLabel={tc('next')}
+              pageSummary={(from, to, total) => t('pageSummary', { from, to, total })}
+            />
+          </Card>
         </>
       ) : null}
 

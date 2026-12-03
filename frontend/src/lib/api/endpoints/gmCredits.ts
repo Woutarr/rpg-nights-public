@@ -43,6 +43,17 @@ export interface GmCreditLedgerEntry {
   occurrence_starts_at?: string | null;
 }
 
+export interface GmCreditAdminTransaction {
+  id: string;
+  kind: string;
+  amount: number;
+  created_at: string;
+  user_name: string;
+  user_email: string;
+  detail?: string | null;
+  status?: string | null;
+}
+
 export interface GmCreditHostSummary {
   user_id: string;
   full_name?: string | null;
@@ -81,6 +92,32 @@ export const gmCreditsApi = {
     api.get<{ pending_requested_count: number }>(
       `/api/v1/organizations/${organizationId}/gm-credits/pending-count`
     ),
+
+  listAdminTransactions: (
+    organizationId: string,
+    params?: {
+      q?: string;
+      amount?: number;
+      date_from?: string;
+      date_to?: string;
+      sort?: string;
+      skip?: number;
+      limit?: number;
+    }
+  ) => {
+    const q = new URLSearchParams();
+    if (params?.q) q.set('q', params.q);
+    if (params?.amount !== undefined) q.set('amount', String(params.amount));
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.sort) q.set('sort', params.sort);
+    if (params?.skip !== undefined) q.set('skip', String(params.skip));
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    const suffix = q.toString() ? `?${q.toString()}` : '';
+    return api.get<{ items: GmCreditAdminTransaction[]; total: number }>(
+      `/api/v1/organizations/${organizationId}/gm-credits/transactions${suffix}`
+    );
+  },
 
   setEnabled: (organizationId: string, gm_credits_enabled: boolean) =>
     api.patch<GmCreditAdminOverview>(

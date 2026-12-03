@@ -4,6 +4,7 @@ import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { Button, Card } from '@/components/ui';
 import { useAuth } from '@/contexts/AuthContext';
+import { PublicOrgRows } from '@/components/home/PublicOrgRows';
 
 export default function HomePage() {
   const t = useTranslations('Home');
@@ -66,6 +67,8 @@ export default function HomePage() {
           </Card>
         </div>
       </section>
+
+      <PublicOrgRows />
     </div>
   );
 }

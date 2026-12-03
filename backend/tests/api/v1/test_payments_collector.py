@@ -7,6 +7,9 @@ import pytest
 from httpx import AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from sqlalchemy import select
+
+from app.domain.media.entity import AuditLog
 from app.domain.organization.entity import OrganizationMembership
 from app.domain.shared.entity import OrganizationMembershipRole
 from app.domain.user.entity import User
@@ -81,6 +84,8 @@ async def test_org_admin_can_list_payments_without_flag(
     body = resp.json()
     assert body["organization_id"] == night_stack["organization_id"]
     assert "date" in body
+    assert "dates" in body
+    assert isinstance(body["dates"], list)
 
 
 @pytest.mark.asyncio
@@ -148,6 +153,18 @@ async def test_collector_marks_player_paid(
     assert pay_resp.json()["paid_count"] == 1
     assert pay_resp.json()["players"][0]["paid"] is True
 
+    audits = (
+        await db_session.execute(
+            select(AuditLog).where(
+                AuditLog.action == "PAYMENT",
+                AuditLog.entity_id == booking.id,
+            )
+        )
+    ).scalars().all()
+    assert len(audits) == 1
+    assert audits[0].new_data["paid"] is True
+    assert audits[0].user_id == gm_host.id
+
 
 @pytest.mark.asyncio
 async def test_collector_set_table_paid(
@@ -200,6 +217,129 @@ async def test_collector_set_table_paid(
     assert pay_resp.status_code == 200
     assert pay_resp.json()["paid_count"] == 2
     assert all(p["paid"] for p in pay_resp.json()["players"])
+
+
+@pytest.mark.asyncio
+async def test_collector_marks_paid_on_draft_table_without_status_change(
+    db_session: AsyncSession,
+    night_stack: dict,
+    second_test_user: dict,
+    client: AsyncClient,
+):
+    from app.domain.shared.entity import NightTableStatus
+
+    service = NightService(db_session)
+    collector = await _collector_user(
+        db_session, night_stack["organization_id"], can_collect=True
+    )
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Draft Pay",
+            title="Draft session",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        collector,
+        now_utc=now_utc,
+    )
+    player = await db_session.get(User, UUID(second_test_user["id"]))
+    booking = await service.book_table(table.id, player)
+    table.status = NightTableStatus.DRAFT.value
+    await db_session.commit()
+
+    client.headers["X-User-ID"] = str(collector.id)
+    pay_resp = await client.post(
+        f"/api/v1/nights/payments/tables/{table.id}",
+        json={"payments": [{"booking_id": str(booking.id), "paid": True}]},
+    )
+    assert pay_resp.status_code == 200
+    body = pay_resp.json()
+    assert body["paid_count"] == 1
+    assert body["players"][0]["paid"] is True
+    assert body["status"] == NightTableStatus.DRAFT.value
+
+
+@pytest.mark.asyncio
+async def test_collector_cannot_access_payment_log(
+    db_session: AsyncSession,
+    night_stack: dict,
+    client: AsyncClient,
+):
+    collector = await _collector_user(
+        db_session, night_stack["organization_id"], can_collect=True
+    )
+    client.headers["X-User-ID"] = str(collector.id)
+    resp = await client.get(
+        "/api/v1/nights/admin/payment-log",
+        params={"organization_id": night_stack["organization_id"]},
+    )
+    assert resp.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_org_admin_payment_log_after_mark_paid(
+    db_session: AsyncSession,
+    night_stack: dict,
+    second_test_user: dict,
+    org_admin_client: AsyncClient,
+    client: AsyncClient,
+):
+    service = NightService(db_session)
+    collector = await _collector_user(
+        db_session, night_stack["organization_id"], can_collect=True
+    )
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Log Test",
+            title="Audit Table",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        collector,
+        now_utc=now_utc,
+    )
+    player = await db_session.get(User, UUID(second_test_user["id"]))
+    booking = await service.book_table(table.id, player)
+
+    client.headers["X-User-ID"] = str(collector.id)
+    pay = await client.post(
+        f"/api/v1/nights/payments/tables/{table.id}",
+        json={"payments": [{"booking_id": str(booking.id), "paid": True}]},
+    )
+    assert pay.status_code == 200
+
+    log_resp = await org_admin_client.get(
+        "/api/v1/nights/admin/payment-log",
+        params={"organization_id": night_stack["organization_id"]},
+    )
+    assert log_resp.status_code == 200
+    body = log_resp.json()
+    assert body["total"] >= 1
+    row = next(r for r in body["items"] if r["booking_id"] == str(booking.id))
+    assert row["paid"] is True
+    assert row["table_title"] == "Audit Table"
+
+    csv_resp = await org_admin_client.get(
+        "/api/v1/nights/admin/payment-log",
+        params={
+            "organization_id": night_stack["organization_id"],
+            "format": "csv",
+        },
+    )
+    assert csv_resp.status_code == 200
+    assert csv_resp.headers["content-type"].startswith("text/csv")
+    assert b"booking_id" in csv_resp.content
+    assert str(booking.id).encode() in csv_resp.content
 
 
 def test_occurrence_local_date_respects_org_timezone():

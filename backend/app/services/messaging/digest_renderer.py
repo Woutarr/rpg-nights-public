@@ -8,10 +8,17 @@ from app.core.config import settings
 from app.services.messaging.digest_text import DIGEST_STRINGS, LANG_SEPARATOR
 from app.services.messaging.digest_types import DigestTableRow, OpenSeatDigest
 
-RenderStyle = Literal["whatsapp", "discord"]
+RenderStyle = Literal["whatsapp", "discord", "telegram"]
 DEFAULT_CHAR_LIMIT = 4096
 DISCORD_CHAR_LIMIT = 2000
 MAX_PARTS = 10
+
+
+def escape_telegram_html(text: str) -> str:
+    """Escape characters for Telegram HTML parse mode."""
+    text = text.replace("&", "&amp;")
+    text = text.replace("<", "&lt;")
+    return text.replace(">", "&gt;")
 
 
 def escape_discord_markdown(text: str) -> str:
@@ -45,6 +52,9 @@ def _format_table_block(
     title = row.title
     if style == "whatsapp":
         return f"*{title}*\n{seats}\n{url}"
+    if style == "telegram":
+        safe_title = escape_telegram_html(title)
+        return f'<a href="{url}">{safe_title}</a>\n{seats}'
     safe_title = escape_discord_markdown(title)
     return f"[{safe_title}]({url})\n{seats}"
 
@@ -52,6 +62,8 @@ def _format_table_block(
 def _venue_header(venue_name: str, style: RenderStyle) -> str:
     if style == "whatsapp":
         return f"*{venue_name}*"
+    if style == "telegram":
+        return f"<b>{escape_telegram_html(venue_name)}</b>"
     return f"**{escape_discord_markdown(venue_name)}**"
 
 

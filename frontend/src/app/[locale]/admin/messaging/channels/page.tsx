@@ -5,6 +5,7 @@ import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { DiscordIntegrationCard } from '@/components/messaging/DiscordIntegrationCard';
+import { TelegramIntegrationCard } from '@/components/messaging/TelegramIntegrationCard';
 import { WhatsAppIntegrationCard } from '@/components/messaging/WhatsAppIntegrationCard';
 import { MessagingAttentionBanner } from '@/components/messaging/MessagingAttentionBanner';
 import { organizationsApi } from '@/lib/api/endpoints/organizations';
@@ -46,6 +47,7 @@ export default function AdminMessagingChannelsPage() {
         </p>
       ) : null}
       <DiscordIntegrationCard organizationId={lockedOrgId} />
+      <TelegramIntegrationCard organizationId={lockedOrgId} />
       <WhatsAppIntegrationCard organizationId={lockedOrgId} />
     </div>
   );

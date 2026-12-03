@@ -55,7 +55,7 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 `frontend/src/app/[locale]/admin/layout.tsx` uses a grouped sidebar:
 
 - **Organisation:** sessions, **session history** (read-only datagrid of past tables), series, venues, members, **GM credits**, organisation settings (display name and derived invite slug, header icon, event timezone; scoped via org switcher in the sidebar).
-- **Messaging → Channels:** Discord and WhatsApp integrations (`/admin/messaging/channels`).
+- **Messaging → Channels:** Discord, WhatsApp, and Telegram integrations (`/admin/messaging/channels`).
 - **Messaging → Messages:** per-message schedules and previews (`/admin/messaging/messages`).
 - **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email), organisations, **game systems catalog** (merge, image URL or upload), messaging overview.
 

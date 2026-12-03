@@ -32,12 +32,14 @@ jest.mock('@/contexts/AuthContext', () => ({
 const mockGet = jest.fn();
 const mockUpdateTimezone = jest.fn();
 const mockUpdateProfile = jest.fn();
+const mockUpdatePublicFlag = jest.fn();
 
 jest.mock('@/lib/api/endpoints/organizations', () => ({
   organizationsApi: {
     get: (...args: unknown[]) => mockGet(...args),
     updateTimezone: (...args: unknown[]) => mockUpdateTimezone(...args),
     updateProfile: (...args: unknown[]) => mockUpdateProfile(...args),
+    updatePublicFlag: (...args: unknown[]) => mockUpdatePublicFlag(...args),
     uploadIcon: jest.fn(),
     deleteIcon: jest.fn(),
   },
@@ -77,6 +79,9 @@ describe('AdminOrganizationSettingsPage', () => {
     mockUpdateProfile.mockResolvedValue({
       data: { ...sampleOrg, name: 'New Name', slug: 'new-name' },
     });
+    mockUpdatePublicFlag.mockResolvedValue({
+      data: { ...sampleOrg, is_public: true },
+    });
   });
 
   it('shows editable name after load', async () => {
@@ -112,11 +117,13 @@ describe('AdminOrganizationSettingsPage', () => {
     });
   });
 
-  it('does not show make public / make private controls', async () => {
+  it('toggles public visibility', async () => {
     render(<AdminOrganizationSettingsPage />);
     await screen.findByDisplayValue('Leiden RPG');
-    expect(screen.queryByRole('button', { name: 'makePublic' })).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'makePrivate' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'makePublic' }));
+    await waitFor(() => {
+      expect(mockUpdatePublicFlag).toHaveBeenCalledWith('org-1', true);
+    });
   });
 
   it('shows empty state when no org is selected', () => {

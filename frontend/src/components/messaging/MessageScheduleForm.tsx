@@ -18,7 +18,23 @@ interface MessageScheduleFormProps {
   messageType: string;
 }
 
-const CHANNEL_OPTIONS = ['DISCORD', 'WHATSAPP'] as const;
+const CHANNEL_OPTIONS = ['DISCORD', 'WHATSAPP', 'TELEGRAM'] as const;
+
+const CHANNEL_LABEL_KEYS: Record<(typeof CHANNEL_OPTIONS)[number], 'channelDiscord' | 'channelWhatsapp' | 'channelTelegram'> = {
+  DISCORD: 'channelDiscord',
+  WHATSAPP: 'channelWhatsapp',
+  TELEGRAM: 'channelTelegram',
+};
+
+const WEEKDAY_KEYS = [
+  'weekdayMonday',
+  'weekdayTuesday',
+  'weekdayWednesday',
+  'weekdayThursday',
+  'weekdayFriday',
+  'weekdaySaturday',
+  'weekdaySunday',
+] as const;
 
 export function MessageScheduleForm({ organizationId, messageType }: MessageScheduleFormProps) {
   const t = useTranslations('Messaging');
@@ -28,10 +44,14 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
   const [langEn, setLangEn] = useState(true);
   const [langNl, setLangNl] = useState(false);
   const [sendTime, setSendTime] = useState('15:00');
+  const [cadence, setCadence] = useState('daily');
+  const [sendWeekday, setSendWeekday] = useState('0');
   const [scheduleEnabled, setScheduleEnabled] = useState(true);
   const [channels, setChannels] = useState<string[]>(['DISCORD', 'WHATSAPP']);
   const [discordWebhookId, setDiscordWebhookId] = useState('');
   const [whatsappGroupJid, setWhatsappGroupJid] = useState('');
+  const [telegramChatId, setTelegramChatId] = useState('');
+  const [tgChats, setTgChats] = useState<{ id: string; label: string; chat_id: string }[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -40,10 +60,11 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
   useEffect(() => {
     async function load() {
       setLoading(true);
-      const [msgRes, hooksRes, groupsRes] = await Promise.all([
+      const [msgRes, hooksRes, groupsRes, tgRes] = await Promise.all([
         messagingApi.getMessage(organizationId, messageType),
         messagingApi.listDiscordWebhooks(organizationId),
         messagingApi.listWhatsAppGroups(organizationId),
+        messagingApi.listTelegramChats(organizationId),
       ]);
       if (msgRes.error) {
         setError(apiErrorMessage(msgRes.error));
@@ -67,6 +88,9 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
           })
         );
       }
+      if (tgRes.data) {
+        setTgChats(tgRes.data);
+      }
       setLoading(false);
     }
     void load();
@@ -77,10 +101,13 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
     setLangEn(data.languages.includes('en'));
     setLangNl(data.languages.includes('nl'));
     setSendTime(data.local_send_time.slice(0, 5));
+    setCadence(data.cadence);
+    setSendWeekday(String(data.send_weekday ?? 0));
     setScheduleEnabled(data.enabled);
     setChannels(data.channels.length ? data.channels : ['DISCORD', 'WHATSAPP']);
     setDiscordWebhookId(data.discord_webhook_id ?? '');
     setWhatsappGroupJid(data.whatsapp_group_jid ?? '');
+    setTelegramChatId(data.telegram_chat_id ?? '');
   };
 
   const toggleChannel = (channel: string) => {
@@ -108,7 +135,18 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
       whatsapp_group_jid: channels.includes('WHATSAPP')
         ? whatsappGroupJid || null
         : null,
+      telegram_chat_id: channels.includes('TELEGRAM')
+        ? telegramChatId || null
+        : null,
     };
+    if (schedule?.cadence_configurable) {
+      payload.cadence = cadence;
+      if (cadence === 'weekly') {
+        payload.send_weekday = Number(sendWeekday);
+      } else {
+        payload.send_weekday = null;
+      }
+    }
     const res = await messagingApi.updateMessage(organizationId, messageType, payload);
     if (res.error) {
       setError(apiErrorMessage(res.error));
@@ -125,6 +163,19 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
 
   const webhookOptions = webhooks.map((w) => ({ value: w.id, label: w.label }));
   const groupOptions = waGroups.map((g) => ({ value: g.jid, label: g.name || g.jid }));
+  const telegramOptions = tgChats.map((c) => ({
+    value: c.id,
+    label: `${c.label} (${c.chat_id})`,
+  }));
+  const weekdayOptions = WEEKDAY_KEYS.map((key, index) => ({
+    value: String(index),
+    label: t(key),
+  }));
+  const cadenceOptions = [
+    { value: 'daily', label: t('cadenceDaily') },
+    { value: 'weekly', label: t('cadenceWeekly') },
+  ];
+  const isDayBefore = schedule?.schedule_kind === 'DAY_BEFORE';
 
   return (
     <Card className="p-4">
@@ -133,6 +184,10 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
           {t('scheduleTitle')}
         </h2>
 
+        {isDayBefore ? (
+          <p className="text-sm text-slate-600 dark:text-slate-300">{t('dayBeforeHint')}</p>
+        ) : null}
+
         <div className="flex flex-col gap-2">
           <p className="text-sm font-medium text-slate-700 dark:text-slate-200">{t('channels')}</p>
           {CHANNEL_OPTIONS.map((channel) => (
@@ -140,7 +195,7 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
               key={channel}
               checked={channels.includes(channel)}
               onChange={() => toggleChannel(channel)}
-              label={channel === 'DISCORD' ? t('channelDiscord') : t('channelWhatsapp')}
+              label={t(CHANNEL_LABEL_KEYS[channel])}
             />
           ))}
           <p className="text-xs text-slate-500">
@@ -170,10 +225,39 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
           />
         ) : null}
 
+        {channels.includes('TELEGRAM') ? (
+          <Select
+            label={t('telegramChatTarget')}
+            value={telegramChatId}
+            onChange={(e) => setTelegramChatId(e.target.value)}
+            options={telegramOptions}
+            placeholder={t('chooseTelegramChat')}
+          />
+        ) : null}
+
         <div className="flex flex-col gap-2">
           <Checkbox checked={langEn} onChange={(e) => setLangEn(e.target.checked)} label={t('languageEn')} />
           <Checkbox checked={langNl} onChange={(e) => setLangNl(e.target.checked)} label={t('languageNl')} />
         </div>
+
+        {schedule?.cadence_configurable ? (
+          <div className="space-y-3">
+            <Select
+              label={t('cadence')}
+              value={cadence}
+              onChange={(e) => setCadence(e.target.value)}
+              options={cadenceOptions}
+            />
+            {cadence === 'weekly' ? (
+              <Select
+                label={t('sendWeekday')}
+                value={sendWeekday}
+                onChange={(e) => setSendWeekday(e.target.value)}
+                options={weekdayOptions}
+              />
+            ) : null}
+          </div>
+        ) : null}
 
         <div className="space-y-1">
           <label className="text-sm font-medium text-slate-700 dark:text-slate-200">{t('sendTime')}</label>

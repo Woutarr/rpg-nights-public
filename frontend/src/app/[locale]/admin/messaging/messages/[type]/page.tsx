@@ -10,6 +10,17 @@ import { MessageScheduleForm } from '@/components/messaging/MessageScheduleForm'
 import { OpenSeatDigestPanel } from '@/components/messaging/OpenSeatDigestPanel';
 import { Button } from '@/components/ui';
 
+function messageTypeToLabelKey(messageType: string): string {
+  const map: Record<string, string> = {
+    OPEN_SEAT_DIGEST: 'openSeatDigest',
+    NEW_TABLES: 'newTables',
+    CANCELLATIONS: 'cancellations',
+    AVAILABLE_SESSIONS: 'availableSessions',
+    DAY_BEFORE_REMINDER: 'dayBeforeReminder',
+  };
+  return map[messageType] ?? 'openSeatDigest';
+}
+
 export default function AdminMessagingMessageDetailPage() {
   const t = useTranslations('Messaging');
   const tNav = useTranslations('SuperAdmin');
@@ -29,7 +40,7 @@ export default function AdminMessagingMessageDetailPage() {
   return (
     <div className="space-y-6 max-w-2xl">
       <AdminPageHeader
-        title={t(`types.${messageType === 'OPEN_SEAT_DIGEST' ? 'openSeatDigest' : 'openSeatDigest'}`)}
+        title={t(`types.${messageTypeToLabelKey(messageType)}`)}
         actions={
           <Link href="/admin/messaging/messages">
             <Button variant="secondary" size="sm">
@@ -39,9 +50,7 @@ export default function AdminMessagingMessageDetailPage() {
         }
       />
       <MessageScheduleForm organizationId={lockedOrgId} messageType={messageType} />
-      {messageType === 'OPEN_SEAT_DIGEST' ? (
-        <OpenSeatDigestPanel organizationId={lockedOrgId} />
-      ) : null}
+      <OpenSeatDigestPanel organizationId={lockedOrgId} messageType={messageType} />
     </div>
   );
 }

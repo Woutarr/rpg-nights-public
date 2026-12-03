@@ -8,11 +8,13 @@ import { apiErrorMessage } from '@/lib/api/client';
 
 interface OpenSeatDigestPanelProps {
   organizationId: string;
+  messageType?: string;
   allowCopy?: boolean;
 }
 
 export function OpenSeatDigestPanel({
   organizationId,
+  messageType = 'OPEN_SEAT_DIGEST',
   allowCopy = true,
 }: OpenSeatDigestPanelProps) {
   const t = useTranslations('Messaging');
@@ -24,7 +26,10 @@ export function OpenSeatDigestPanel({
   const load = useCallback(async () => {
     setLoading(true);
     setError(null);
-    const res = await messagingApi.getDigestPreview(organizationId);
+    const res =
+      messageType === 'OPEN_SEAT_DIGEST'
+        ? await messagingApi.getDigestPreview(organizationId)
+        : await messagingApi.getMessagePreview(organizationId, messageType);
     if (res.error) {
       setError(apiErrorMessage(res.error));
       setPreview(null);
@@ -32,7 +37,7 @@ export function OpenSeatDigestPanel({
       setPreview(res.data ?? null);
     }
     setLoading(false);
-  }, [organizationId]);
+  }, [organizationId, messageType]);
 
   useEffect(() => {
     void load();

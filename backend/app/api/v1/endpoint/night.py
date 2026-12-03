@@ -7,12 +7,16 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user
 from app.api.deps.night_permissions import assert_can_edit_night_table
 from app.api.deps.permissions import assert_same_organization, require_super_admin
+from app.services.audit_service import AuditService
+from app.services.night.payment_log import payment_log_csv_bytes, payment_log_entry_from_audit
+from app.domain.night.payment_log_schemas import PaginatedPaymentLogResponse
 from app.api.v1.endpoint.admin import require_admin
 from app.core.database import get_db
 from app.domain.night.entity import GameSystem
@@ -713,6 +717,42 @@ async def collector_update_table_payments(
 ):
     await night.collector_update_table_payments(night_table_id, current_user, data)
     return await payments.table_update_read(night_table_id)
+
+
+@router.get(
+    "/admin/payment-log",
+    response_model=PaginatedPaymentLogResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+async def list_admin_payment_log(
+    organization_id: UUID = Query(...),
+    skip: int = 0,
+    limit: int = Query(50, le=500),
+    format: Optional[str] = Query(None),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    csv_export = format and format.lower() == "csv"
+    effective_skip = 0 if csv_export else skip
+    effective_limit = 50_000 if csv_export else limit
+    svc = AuditService(db)
+    rows, total = await svc.list_payment_log_for_organization(
+        organization_id,
+        skip=effective_skip,
+        limit=effective_limit,
+    )
+    items = [payment_log_entry_from_audit(log, actor) for log, actor in rows]
+    if csv_export:
+        body = payment_log_csv_bytes(items)
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="payment-log.csv"',
+            },
+        )
+    return PaginatedPaymentLogResponse(items=items, total=total)
 
 
 @router.get("/admin/history", response_model=PaginatedNightHistoryAdminResponse)

@@ -4,7 +4,7 @@ Organization API endpoints.
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -16,6 +16,7 @@ from app.domain.organization import Organization
 from app.domain.organization.schemas import (
     JoinOrganizationResponse,
     OrganizationBySlugRead,
+    HomePreviewOrgRowRead,
     OrganizationCreate,
     OrganizationMemberCreate,
     OrganizationMemberRead,
@@ -29,6 +30,7 @@ from app.domain.organization.schemas import (
 )
 from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.domain.user.entity import User
+from app.services.night_service import NightService
 from app.services.organization import OrganizationService
 from app.services.organization_icon_service import OrganizationIconService
 from app.services.audit_service import AuditService
@@ -47,15 +49,26 @@ async def list_public_organizations(
     skip: int = 0,
     limit: int = 100,
 ):
-    """List organisations for global sign-up (id, name, slug only)."""
+    """List public organisations for global sign-up (id, name, slug only)."""
     query = (
         select(Organization)
+        .where(Organization.is_public.is_(True))
         .order_by(Organization.name)
         .offset(skip)
         .limit(limit)
     )
     result = await db.execute(query)
     return result.scalars().all()
+
+
+@router.get("/home-preview", response_model=list[HomePreviewOrgRowRead])
+async def home_preview(
+    organization_id: Optional[UUID] = Query(None),
+    db: AsyncSession = Depends(get_db),
+    viewer: Optional[User] = Depends(get_current_user_optional),
+):
+    """Upcoming published tables grouped by organisation for the global homepage."""
+    return await NightService(db).list_home_preview(viewer, organization_id)
 
 
 @router.get("/by-slug/{slug}", response_model=OrganizationBySlugRead)

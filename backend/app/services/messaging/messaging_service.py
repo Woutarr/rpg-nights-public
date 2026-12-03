@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.messaging.enums import MessageChannel, MessageType
+from app.domain.messaging.enums import MessageChannel, MessageType, ScheduleCadence
 from app.domain.messaging.schemas import (
     DigestPreviewRead,
     MessageRunRead,
@@ -18,7 +18,7 @@ from app.domain.messaging.schemas import (
 )
 from app.domain.user.entity import User
 from app.infrastructure.messaging_repository import MessagingRepository
-from app.services.messaging.digest_renderer import render_open_seat_digest
+from app.services.messaging.message_renderer import render_org_message
 from app.services.messaging.message_types import (
     MESSAGE_TYPE_REGISTRY,
     get_message_definition,
@@ -61,6 +61,10 @@ class MessagingService:
             message_type=message_type.value,
             label_key=definition.label_key,
             description_key=definition.description_key,
+            schedule_kind=definition.schedule_kind.value,
+            cadence_configurable=definition.cadence_configurable,
+            cadence=schedule.cadence or definition.default_cadence.value,
+            send_weekday=schedule.send_weekday,
             enabled=schedule.enabled,
             local_send_time=schedule.local_send_time,
             channels=list(schedule.channels or []),
@@ -68,6 +72,7 @@ class MessagingService:
             discord_webhook_id=schedule.discord_webhook_id,
             whatsapp_group_jid=schedule.whatsapp_group_jid,
             whatsapp_group_name=schedule.whatsapp_group_name,
+            telegram_chat_id=schedule.telegram_chat_id,
             timezone=org.timezone,
             updated_by_user_id=schedule.updated_by_user_id,
             last_run_outcome=latest.outcome if latest else None,
@@ -98,10 +103,33 @@ class MessagingService:
         payload: MessageScheduleUpdate,
         user: User,
     ) -> MessageScheduleRead:
-        if not get_message_definition(message_type):
+        definition = get_message_definition(message_type)
+        if not definition:
             raise HTTPException(status_code=404, detail="Unknown message type")
         schedule = await self.repo.ensure_schedule(organization_id, message_type)
         data = payload.model_dump(exclude_unset=True)
+
+        if "cadence" in data or "send_weekday" in data:
+            if not definition.cadence_configurable:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Cadence cannot be changed for this message type",
+                )
+        next_cadence = data.get("cadence", schedule.cadence)
+        if next_cadence == ScheduleCadence.WEEKLY.value:
+            if "send_weekday" in data:
+                weekday = data["send_weekday"]
+            else:
+                weekday = schedule.send_weekday
+            if weekday is None:
+                weekday = definition.default_send_weekday
+            if weekday is None or weekday < 0 or weekday > 6:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="send_weekday is required for weekly cadence (0=Monday)",
+                )
+        if data.get("cadence") == ScheduleCadence.DAILY.value:
+            data["send_weekday"] = None
 
         next_languages = list(schedule.languages or [])
         next_channels = list(schedule.channels or [])
@@ -120,6 +148,10 @@ class MessagingService:
             schedule.enabled = data["enabled"]
         if "local_send_time" in data:
             schedule.local_send_time = data["local_send_time"]
+        if "cadence" in data:
+            schedule.cadence = data["cadence"]
+        if "send_weekday" in data:
+            schedule.send_weekday = data["send_weekday"]
         if "languages" in data:
             schedule.languages = data["languages"]
         if "channels" in data:
@@ -164,6 +196,18 @@ class MessagingService:
                     name = groups.auto_selected.name
                 schedule.whatsapp_group_jid = jid
                 schedule.whatsapp_group_name = name
+        if "telegram_chat_id" in data:
+            chat_row_id = data["telegram_chat_id"]
+            if chat_row_id is None:
+                schedule.telegram_chat_id = None
+            else:
+                chat = await self.repo.get_telegram_chat(organization_id, chat_row_id)
+                if not chat:
+                    raise HTTPException(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Telegram chat not found",
+                    )
+                schedule.telegram_chat_id = chat_row_id
         schedule.updated_by_user_id = user.id
         await self.db.commit()
         return await self._to_schedule_read(organization_id, message_type)
@@ -216,8 +260,8 @@ class MessagingService:
         )
         languages = list(schedule.languages or [])
         parts: List[str] = []
-        if message_type == MessageType.OPEN_SEAT_DIGEST and languages:
-            parts = render_open_seat_digest(digest, languages=languages)
+        if languages:
+            parts = render_org_message(digest, languages=languages)
         return DigestPreviewRead(
             target_date=digest.target_date,
             parts=parts,

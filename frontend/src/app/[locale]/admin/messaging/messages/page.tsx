@@ -9,6 +9,33 @@ import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { Badge, Card } from '@/components/ui';
 import { messagingApi, MessageSchedule } from '@/lib/api/endpoints/messaging';
 
+const WEEKDAY_KEYS = [
+  'weekdayMonday',
+  'weekdayTuesday',
+  'weekdayWednesday',
+  'weekdayThursday',
+  'weekdayFriday',
+  'weekdaySaturday',
+  'weekdaySunday',
+] as const;
+
+function formatScheduleSubtitle(
+  item: MessageSchedule,
+  t: ReturnType<typeof import('next-intl').useTranslations<'Messaging'>>
+) {
+  const time = item.local_send_time.slice(0, 5);
+  if (item.schedule_kind === 'DAY_BEFORE') {
+    return t('scheduleDayBefore', { time });
+  }
+  if (item.cadence === 'weekly' && item.send_weekday != null) {
+    return t('scheduleWeekly', {
+      weekday: t(WEEKDAY_KEYS[item.send_weekday] ?? 'weekdayMonday'),
+      time,
+    });
+  }
+  return t('scheduleDaily', { time });
+}
+
 export default function AdminMessagingMessagesPage() {
   const t = useTranslations('Messaging');
   const tNav = useTranslations('SuperAdmin');
@@ -54,7 +81,7 @@ export default function AdminMessagingMessagesPage() {
                         {t(`types.${item.description_key}`)}
                       </p>
                       <p className="text-xs text-slate-500 mt-2">
-                        {t('sendTimeShort', { time: item.local_send_time.slice(0, 5) })}
+                        {formatScheduleSubtitle(item, t)}
                       </p>
                     </div>
                     <div className="flex flex-wrap gap-1">

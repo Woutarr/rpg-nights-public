@@ -1,6 +1,8 @@
 """
 GM credits API: org admin and host self-service.
 """
+from datetime import datetime
+from typing import Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Query
@@ -13,6 +15,7 @@ from app.core.database import get_db
 from app.domain.gm_credit.schemas import (
     GmCreditAdminOverviewRead,
     GmCreditMyOverviewRead,
+    PaginatedGmCreditAdminTransactionsResponse,
     GmCreditRedemptionCreate,
     GmCreditRedemptionRead,
     GmCreditRedemptionUpdate,
@@ -131,6 +134,36 @@ async def get_gm_credits_pending_count(
     await assert_same_organization(current_user, organization_id, db)
     count = await GmCreditService(db).pending_requested_count(organization_id)
     return {"pending_requested_count": count}
+
+
+@router.get(
+    "/{organization_id}/gm-credits/transactions",
+    response_model=PaginatedGmCreditAdminTransactionsResponse,
+)
+async def list_gm_credits_admin_transactions(
+    organization_id: UUID,
+    q: Optional[str] = Query(None),
+    amount: Optional[int] = Query(None, ge=0),
+    date_from: Optional[datetime] = None,
+    date_to: Optional[datetime] = None,
+    sort: str = Query("-created_at"),
+    skip: int = 0,
+    limit: int = Query(50, le=500),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    items, total = await GmCreditService(db).list_admin_transactions(
+        organization_id,
+        q=q,
+        amount=amount,
+        date_from=date_from,
+        date_to=date_to,
+        sort=sort,
+        skip=skip,
+        limit=limit,
+    )
+    return PaginatedGmCreditAdminTransactionsResponse(items=items, total=total)
 
 
 @router.get(

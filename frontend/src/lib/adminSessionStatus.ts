@@ -1,3 +1,17 @@
+/** Night table statuses for admin history status filter (matches `NightTableStatus`). */
+export const ADMIN_TABLE_STATUS_FILTER_VALUES = [
+  '',
+  'DRAFT',
+  'PUBLISHED',
+  'SESSION_COMPLETED',
+  'COMPLETED',
+  'CANCELLED',
+  'ARCHIVED',
+] as const;
+
+/** Backend `attention` query presets (not duplicate status filters). */
+export const ADMIN_SESSION_ATTENTION_PRESETS = ['', 'unpaid', 'started'] as const;
+
 /** Status values that have `admin.sessions.statusChangeHint.*` copy. */
 export const STATUS_CHANGE_HINT_TARGETS = new Set([
   'DRAFT',

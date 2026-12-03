@@ -54,4 +54,11 @@ describe('AdminSidebar', () => {
     expect(screen.queryByText('navGroupPlatform')).not.toBeInTheDocument();
     expect(screen.getByText('messagingChannelsNav')).toBeInTheDocument();
   });
+
+  it('does not link to the public payments page', () => {
+    mockedUseAuth.mockReturnValue({ user: { global_role: 'USER' } });
+    render(<AdminSidebar />);
+    expect(screen.getByText('paymentLogNav').closest('a')).toHaveAttribute('href', '/admin/payment-log');
+    expect(screen.queryByRole('link', { name: 'paymentsNav' })).not.toBeInTheDocument();
+  });
 });

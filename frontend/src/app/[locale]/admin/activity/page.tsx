@@ -12,11 +12,18 @@ import { useRouter } from '@/i18n/routing';
 
 export default function AdminActivityPage() {
   const t = useTranslations('SuperAdmin.activity');
+  const tc = useTranslations('Common');
   const { isSuperAdmin, lockedOrgId, isAllOrganizations } = useAdminOrgScope();
   const router = useRouter();
   const [rows, setRows] = useState<AuditLogEntry[]>([]);
   const [total, setTotal] = useState(0);
+  const [skip, setSkip] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
   const [loading, setLoading] = useState(false);
+
+  useEffect(() => {
+    setSkip(0);
+  }, [lockedOrgId]);
 
   useEffect(() => {
     if (!isSuperAdmin) {
@@ -31,16 +38,16 @@ export default function AdminActivityPage() {
       return;
     }
     setLoading(true);
-    const res = await auditApi.listForOrganization(lockedOrgId);
+    const res = await auditApi.listForOrganization(lockedOrgId, skip, pageSize);
     if (res.data) {
       setRows(res.data.items);
       setTotal(res.data.total);
     }
     setLoading(false);
-  }, [lockedOrgId]);
+  }, [lockedOrgId, skip, pageSize]);
 
   useEffect(() => {
-    load();
+    void load();
   }, [load]);
 
   const columns = useMemo((): DataGridColumn<AuditLogEntry>[] => {
@@ -78,14 +85,30 @@ export default function AdminActivityPage() {
           </Card.Content>
         </Card>
       ) : (
-        <DataGrid
-          columns={columns}
-          rows={rows}
-          rowKey={(row) => row.id}
-          loading={loading}
-          totalCount={total}
-          emptyMessage={t('empty')}
-        />
+        <>
+          {loading && (
+            <p className="text-slate-600 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+              {tc('loading')}
+            </p>
+          )}
+          <DataGrid
+            columns={columns}
+            rows={rows}
+            rowKey={(row) => row.id}
+            total={total}
+            skip={skip}
+            pageSize={pageSize}
+            onPageChange={setSkip}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setSkip(0);
+            }}
+            emptyMessage={t('empty')}
+            previousLabel={tc('previous')}
+            nextLabel={tc('next')}
+            pageSummary={(from, to, tot) => t('pageSummary', { from, to, total: tot })}
+          />
+        </>
       )}
     </div>
   );

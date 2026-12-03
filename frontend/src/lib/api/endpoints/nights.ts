@@ -1,4 +1,15 @@
-import { api } from '../client';
+import { api, getAccessToken } from '../client';
+
+export interface PaymentLogEntry {
+  id: string;
+  created_at: string;
+  accepted_by_name: string;
+  accepted_by_email: string;
+  table_title: string;
+  player_name: string;
+  paid: boolean;
+  booking_id: string;
+}
 
 export interface OrganizationSummary {
   id: string;
@@ -222,12 +233,16 @@ export interface NightPaymentCollectorSession {
   players: NightPaymentCollectorPlayer[];
 }
 
+export interface NightPaymentDateOption {
+  date: string;
+  starts_at: string;
+}
+
 export interface NightPaymentsNight {
   organization_id: string;
   organization_timezone: string;
   date: string;
-  previous_date?: string | null;
-  next_date?: string | null;
+  dates: NightPaymentDateOption[];
   sessions: NightPaymentCollectorSession[];
 }
 
@@ -570,4 +585,37 @@ export const nightsApi = {
     api.post<NightBooking>(`/api/v1/nights/tables/${nightTableId}/bookings`, {}),
   cancelBooking: (bookingId: string) =>
     api.post<NightBooking>(`/api/v1/nights/bookings/${bookingId}/cancel`, {}),
+
+  listAdminPaymentLog: (
+    organizationId: string,
+    params?: { skip?: number; limit?: number }
+  ) => {
+    const q = new URLSearchParams({ organization_id: organizationId });
+    if (params?.skip !== undefined) q.set('skip', String(params.skip));
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    return api.get<{ items: PaymentLogEntry[]; total: number }>(
+      `/api/v1/nights/admin/payment-log?${q.toString()}`
+    );
+  },
+
+  downloadAdminPaymentLogCsv: async (organizationId: string): Promise<void> => {
+    const token = getAccessToken();
+    const q = new URLSearchParams({
+      organization_id: organizationId,
+      format: 'csv',
+    });
+    const res = await fetch(`/api/v1/nights/admin/payment-log?${q.toString()}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    });
+    if (!res.ok) {
+      throw new Error('Failed to download payment log');
+    }
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement('a');
+    anchor.href = url;
+    anchor.download = 'payment-log.csv';
+    anchor.click();
+    URL.revokeObjectURL(url);
+  },
 };

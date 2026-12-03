@@ -476,12 +476,16 @@ class NightPaymentCollectorSessionRead(BaseModel):
     players: list[NightPaymentCollectorPlayerRead] = Field(default_factory=list)
 
 
+class NightPaymentDateOptionRead(BaseModel):
+    date: date
+    starts_at: datetime
+
+
 class NightPaymentsNightRead(BaseModel):
     organization_id: UUID
     organization_timezone: str
     date: date
-    previous_date: Optional[date] = None
-    next_date: Optional[date] = None
+    dates: list[NightPaymentDateOptionRead] = Field(default_factory=list)
     sessions: list[NightPaymentCollectorSessionRead] = Field(default_factory=list)
 
 

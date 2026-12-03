@@ -53,8 +53,13 @@ async def test_messages_list_super_admin(
     assert response.status_code == 200
     body = response.json()
     assert isinstance(body, list)
-    assert body[0]["message_type"] == MessageType.OPEN_SEAT_DIGEST.value
+    types = {item["message_type"] for item in body}
+    assert MessageType.OPEN_SEAT_DIGEST.value in types
+    assert MessageType.NEW_TABLES.value in types
+    assert MessageType.DAY_BEFORE_REMINDER.value in types
+    assert len(body) >= 5
     assert "languages" in body[0]
+    assert "cadence" in body[0]
 
 
 @pytest.mark.asyncio
@@ -65,6 +70,18 @@ async def test_message_schedule_validation(
     response = await org_admin_client.patch(
         f"/api/v1/organizations/{test_organization['id']}/messaging/messages/{MessageType.OPEN_SEAT_DIGEST.value}",
         json={"languages": []},
+    )
+    assert response.status_code == 400
+
+
+@pytest.mark.asyncio
+async def test_weekly_cadence_requires_weekday(
+    org_admin_client: AsyncClient,
+    test_organization: dict,
+):
+    response = await org_admin_client.patch(
+        f"/api/v1/organizations/{test_organization['id']}/messaging/messages/{MessageType.NEW_TABLES.value}",
+        json={"cadence": "weekly", "languages": ["en"]},
     )
     assert response.status_code == 400
 

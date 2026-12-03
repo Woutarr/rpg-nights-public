@@ -5,13 +5,13 @@ from typing import Dict, List, Protocol
 
 from app.domain.messaging.entity import OrgChannelIntegration
 from app.domain.messaging.enums import MessageChannel
-from app.services.messaging.digest_types import OpenSeatDigest
+from app.services.messaging.digest_types import OrgMessageDigest
 
 
 class ChannelDispatcher(Protocol):
     channel: MessageChannel
 
-    def render(self, digest: OpenSeatDigest, languages: List[str]) -> List[str]:
+    def render(self, digest: OrgMessageDigest, languages: List[str]) -> List[str]:
         """Render digest into one or more outbound message parts."""
 
     async def send_part(

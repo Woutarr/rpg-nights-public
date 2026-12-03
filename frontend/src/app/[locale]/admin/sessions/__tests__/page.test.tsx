@@ -1,6 +1,10 @@
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import AdminSessionsPage from '../page';
 import { nightsApi } from '@/lib/api/endpoints/nights';
+import {
+  ADMIN_SESSION_ATTENTION_PRESETS,
+  ADMIN_TABLE_STATUS_FILTER_VALUES,
+} from '@/lib/adminSessionStatus';
 
 const futureStart = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 
@@ -114,6 +118,44 @@ describe('AdminSessionsPage', () => {
     const menuItem = await screen.findByRole('button', { name: 'statuses.SESSION_COMPLETED' });
     fireEvent.click(menuItem);
     expect(screen.getByText('statusChangeTitle')).toBeInTheDocument();
+  });
+
+  it('lists every table status in the status filter', async () => {
+    render(<AdminSessionsPage />);
+    await waitFor(() => expect(mockList).toHaveBeenCalled());
+    const statusSelect = screen.getByLabelText('status');
+    expect(statusSelect.querySelectorAll('option')).toHaveLength(
+      ADMIN_TABLE_STATUS_FILTER_VALUES.length
+    );
+    for (const status of ADMIN_TABLE_STATUS_FILTER_VALUES) {
+      if (!status) continue;
+      expect(screen.getByRole('option', { name: `statuses.${status}` })).toBeInTheDocument();
+    }
+  });
+
+  it('offers quick filter presets without legacy attention options', async () => {
+    render(<AdminSessionsPage />);
+    await waitFor(() => expect(mockList).toHaveBeenCalled());
+    const presetSelect = screen.getByLabelText('presetFilter');
+    expect(presetSelect.querySelectorAll('option')).toHaveLength(
+      ADMIN_SESSION_ATTENTION_PRESETS.length
+    );
+    expect(screen.getByRole('option', { name: 'presetPaymentsOpen' })).toBeInTheDocument();
+    expect(screen.getByRole('option', { name: 'presetNightInProgress' })).toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'attentionCancelled' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('option', { name: 'attentionUnpaid' })).not.toBeInTheDocument();
+  });
+
+  it('clears status when a quick filter preset is selected', async () => {
+    render(<AdminSessionsPage />);
+    await waitFor(() => expect(mockList).toHaveBeenCalled());
+    const statusSelect = screen.getByLabelText('status') as HTMLSelectElement;
+    fireEvent.change(statusSelect, { target: { value: 'PUBLISHED' } });
+    await waitFor(() => expect(statusSelect.value).toBe('PUBLISHED'));
+    const presetSelect = screen.getByLabelText('presetFilter') as HTMLSelectElement;
+    fireEvent.change(presetSelect, { target: { value: 'unpaid' } });
+    expect(statusSelect.value).toBe('');
+    expect(presetSelect.value).toBe('unpaid');
   });
 
   it('does not refetch the grid when toggling a payment pill', async () => {

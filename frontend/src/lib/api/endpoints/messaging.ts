@@ -4,6 +4,10 @@ export interface MessageSchedule {
   message_type: string;
   label_key: string;
   description_key: string;
+  schedule_kind: string;
+  cadence_configurable: boolean;
+  cadence: string;
+  send_weekday?: number | null;
   enabled: boolean;
   local_send_time: string;
   channels: string[];
@@ -11,6 +15,7 @@ export interface MessageSchedule {
   discord_webhook_id?: string | null;
   whatsapp_group_jid?: string | null;
   whatsapp_group_name?: string | null;
+  telegram_chat_id?: string | null;
   timezone: string;
   updated_by_user_id?: string | null;
   last_run_outcome?: string | null;
@@ -20,10 +25,13 @@ export interface MessageSchedule {
 export interface MessageScheduleUpdate {
   enabled?: boolean;
   local_send_time?: string;
+  cadence?: string;
+  send_weekday?: number | null;
   channels?: string[];
   languages?: string[];
   discord_webhook_id?: string | null;
   whatsapp_group_jid?: string | null;
+  telegram_chat_id?: string | null;
 }
 
 export interface DigestPreview {
@@ -78,6 +86,41 @@ export interface DiscordWebhookCreate {
 }
 
 export interface DiscordTestResult {
+  ok: boolean;
+  error?: string | null;
+}
+
+export interface TelegramChat {
+  id: string;
+  label: string;
+  chat_id: string;
+}
+
+export interface TelegramChatCreate {
+  label: string;
+  chat_id: string;
+}
+
+export interface TelegramIntegration {
+  enabled: boolean;
+  status: string;
+  has_bot_token: boolean;
+  chat_count?: number;
+  masked_bot_token?: string | null;
+  last_success_at?: string | null;
+  last_error?: string | null;
+  last_error_at?: string | null;
+  configured_by_user_id?: string | null;
+  configured_by_name?: string | null;
+  configured_at?: string | null;
+}
+
+export interface TelegramIntegrationUpdate {
+  enabled?: boolean;
+  bot_token?: string;
+}
+
+export interface TelegramTestResult {
   ok: boolean;
   error?: string | null;
 }
@@ -150,6 +193,39 @@ export const messagingApi = {
     api.post<DiscordTestResult>(
       `/api/v1/organizations/${organizationId}/messaging/integrations/discord/test`,
       webhookId ? { webhook_id: webhookId } : {}
+    ),
+
+  getTelegramIntegration: (organizationId: string) =>
+    api.get<TelegramIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/telegram`
+    ),
+
+  updateTelegramIntegration: (organizationId: string, data: TelegramIntegrationUpdate) =>
+    api.put<TelegramIntegration>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/telegram`,
+      data
+    ),
+
+  listTelegramChats: (organizationId: string) =>
+    api.get<TelegramChat[]>(
+      `/api/v1/organizations/${organizationId}/messaging/telegram/chats`
+    ),
+
+  createTelegramChat: (organizationId: string, data: TelegramChatCreate) =>
+    api.post<TelegramChat>(
+      `/api/v1/organizations/${organizationId}/messaging/telegram/chats`,
+      data
+    ),
+
+  deleteTelegramChat: (organizationId: string, chatId: string) =>
+    api.delete<void>(
+      `/api/v1/organizations/${organizationId}/messaging/telegram/chats/${chatId}`
+    ),
+
+  testTelegramIntegration: (organizationId: string, chatId?: string) =>
+    api.post<TelegramTestResult>(
+      `/api/v1/organizations/${organizationId}/messaging/integrations/telegram/test`,
+      chatId ? { chat_id: chatId } : {}
     ),
 
   listAttention: () =>

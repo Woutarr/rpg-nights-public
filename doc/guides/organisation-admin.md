@@ -92,6 +92,6 @@ Hosts spend credits from **My credits**. See the [game master guide](gm.md).
 - **Discord**: add a webhook URL and a label, enable the digest, and **Send test message**.
 - **WhatsApp**: read the risk notice and accept it, then link with a QR code or a pairing code from a phone that is an admin of the announcement group. Choose the group and enable the digest. Linking has to be finished by someone who has that phone. Automated WhatsApp uses an unofficial client and can put the number at risk of a ban.
 
-**Messages** chooses what is sent. **Open seats today** is the daily digest of tables that still have free seats. Set the languages, the send time in the club’s timezone, and which Discord webhook or WhatsApp group receives it.
+**Messages** chooses what is sent. Each message type can be **daily or weekly** (weekly also picks a weekday) at a send time in the club’s timezone — except **Day-before reminder**, which only uses a send time and runs the day before each night. Types include open seats, new sessions, cancellations, available sessions (next 7 days), and the day-before lineup. Set languages and which Discord webhook, WhatsApp group, or Telegram chat receives each type.
 
 The club landing page also shows a manual copy of the digest for admins, if you need to paste it yourself.

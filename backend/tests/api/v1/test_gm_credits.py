@@ -266,3 +266,43 @@ async def test_redemption_cancel_restores_balance(
         headers=headers,
     )
     assert overview2.json()["balance"]["available"] == 3
+
+
+@pytest.mark.asyncio
+async def test_admin_gm_credit_transactions_filters(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    admin_client: AsyncClient,
+):
+    org_id = night_stack["organization_id"]
+    user = await db_session.get(User, UUID(test_user["id"]))
+    db_session.add(
+        GmCreditLedgerEntry(
+            organization_id=UUID(org_id),
+            user_id=UUID(test_user["id"]),
+            entry_type="EARNED",
+            amount=3,
+        )
+    )
+    await db_session.commit()
+
+    base = f"/api/v1/organizations/{org_id}/gm-credits/transactions"
+    all_resp = await admin_client.get(base)
+    assert all_resp.status_code == 200
+    assert all_resp.json()["total"] >= 1
+
+    email_part = user.email.split("@")[0]
+    match = await admin_client.get(base, params={"q": email_part})
+    assert match.status_code == 200
+    assert match.json()["total"] >= 1
+
+    wrong_amt = await admin_client.get(base, params={"amount": 99})
+    assert wrong_amt.status_code == 200
+    assert wrong_amt.json()["total"] == 0
+
+    future = await admin_client.get(
+        base, params={"date_from": "2099-01-01T00:00:00+00:00"}
+    )
+    assert future.status_code == 200
+    assert future.json()["total"] == 0

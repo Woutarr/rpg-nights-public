@@ -73,6 +73,14 @@ def test_render_discord_escapes_brackets_in_title():
     assert "[D&D \\[One Shot\\]](" in parts[0] or "\\[One Shot\\]" in parts[0]
 
 
+def test_render_telegram_escapes_html_in_title():
+    digest = _sample_digest()
+    digest.venue_groups[0].tables[0].title = "Tom & <Jerry>"
+    parts = render_open_seat_digest(digest, languages=["en"], style="telegram")
+    assert "Tom &amp; &lt;Jerry&gt;" in parts[0]
+    assert '<a href="' in parts[0]
+
+
 def test_render_discord_uses_link_markdown():
     digest = _sample_digest()
     parts = render_open_seat_digest(

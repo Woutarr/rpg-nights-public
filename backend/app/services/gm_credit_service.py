@@ -23,6 +23,7 @@ from app.domain.shared.entity import OrganizationMembershipRole
 from app.domain.user.entity import User
 from app.domain.gm_credit.schemas import (
     GmCreditAdminOverviewRead,
+    GmCreditAdminTransactionRead,
     GmCreditBalanceRead,
     GmCreditHostSummaryRead,
     GmCreditLedgerEntryRead,
@@ -37,6 +38,10 @@ ACTIVE_RESERVE_STATUSES = (
     GmCreditRedemptionStatus.REQUESTED.value,
     GmCreditRedemptionStatus.ACCEPTED.value,
 )
+
+
+def _user_display_name(user: User) -> str:
+    return (user.full_name or user.email or "").strip()
 
 
 class GmCreditService:
@@ -504,6 +509,89 @@ class GmCreditService:
             )
         )
         return int(result.scalar_one())
+
+    async def list_admin_transactions(
+        self,
+        organization_id: UUID,
+        *,
+        q: Optional[str] = None,
+        amount: Optional[int] = None,
+        date_from: Optional[datetime] = None,
+        date_to: Optional[datetime] = None,
+        sort: str = "-created_at",
+        skip: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[GmCreditAdminTransactionRead], int]:
+        ledger_result = await self.db.execute(
+            select(GmCreditLedgerEntry, User, NightTable)
+            .join(User, User.id == GmCreditLedgerEntry.user_id)
+            .outerjoin(NightTable, NightTable.id == GmCreditLedgerEntry.night_table_id)
+            .where(GmCreditLedgerEntry.organization_id == organization_id)
+        )
+        redemption_result = await self.db.execute(
+            select(GmCreditRedemption, User, GmCreditStore)
+            .join(User, User.id == GmCreditRedemption.user_id)
+            .join(GmCreditStore, GmCreditStore.id == GmCreditRedemption.store_id)
+            .where(GmCreditRedemption.organization_id == organization_id)
+        )
+
+        rows: list[GmCreditAdminTransactionRead] = []
+        for entry, user, table in ledger_result.all():
+            rows.append(
+                GmCreditAdminTransactionRead(
+                    id=entry.id,
+                    kind=entry.entry_type,
+                    amount=entry.amount,
+                    created_at=entry.created_at,
+                    user_name=_user_display_name(user),
+                    user_email=user.email,
+                    detail=table.title if table else None,
+                    status=None,
+                )
+            )
+        for redemption, user, store in redemption_result.all():
+            rows.append(
+                GmCreditAdminTransactionRead(
+                    id=redemption.id,
+                    kind="REDEMPTION",
+                    amount=redemption.amount,
+                    created_at=redemption.created_at,
+                    user_name=_user_display_name(user),
+                    user_email=user.email,
+                    detail=store.name,
+                    status=redemption.status,
+                )
+            )
+
+        needle = q.strip().lower() if q else None
+        if needle:
+            rows = [
+                r
+                for r in rows
+                if needle in r.user_name.lower() or needle in r.user_email.lower()
+            ]
+        if amount is not None:
+            rows = [r for r in rows if r.amount == amount]
+        if date_from is not None:
+            rows = [r for r in rows if r.created_at >= date_from]
+        if date_to is not None:
+            rows = [r for r in rows if r.created_at <= date_to]
+
+        descending = sort.startswith("-")
+        sort_key = sort[1:] if descending else sort
+        if sort_key == "user_name":
+            rows.sort(
+                key=lambda r: r.user_name.lower(),
+                reverse=descending,
+            )
+        elif sort_key == "amount":
+            rows.sort(key=lambda r: r.amount, reverse=descending)
+        else:
+            rows.sort(key=lambda r: r.created_at, reverse=descending)
+
+        total = len(rows)
+        page = rows[skip : skip + limit]
+        return page, total
 
     async def user_has_credit_activity(
         self, organization_id: UUID, user_id: UUID

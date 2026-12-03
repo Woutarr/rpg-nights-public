@@ -13,6 +13,7 @@ from app.domain.messaging.entity import (
     OrgDiscordWebhook,
     OrgMessageRun,
     OrgMessageSchedule,
+    OrgTelegramChat,
     WhatsappAuthKey,
 )
 from app.domain.messaging.enums import MessageChannel, MessageType, RunOutcome
@@ -48,10 +49,22 @@ class MessagingRepository:
         schedule = await self.get_schedule(organization_id, message_type)
         if schedule:
             return schedule
+        from app.services.messaging.message_types import get_message_definition
+
+        definition = get_message_definition(message_type)
+        default_cadence = "daily"
+        default_weekday = None
+        default_time = time(15, 0)
+        if definition:
+            default_cadence = definition.default_cadence.value
+            default_weekday = definition.default_send_weekday
+            default_time = definition.default_send_time
         schedule = OrgMessageSchedule(
             organization_id=organization_id,
             message_type=message_type.value,
-            local_send_time=time(15, 0),
+            cadence=default_cadence,
+            send_weekday=default_weekday,
+            local_send_time=default_time,
             enabled=True,
             channels=[MessageChannel.DISCORD.value, MessageChannel.WHATSAPP.value],
             languages=["en"],
@@ -104,6 +117,9 @@ class MessagingRepository:
                     filtered.append(row)
             elif row.channel == MessageChannel.DISCORD.value:
                 filtered.append(row)
+            elif row.channel == MessageChannel.TELEGRAM.value:
+                if row.secret_encrypted:
+                    filtered.append(row)
         return filtered
 
     async def list_discord_webhooks(
@@ -143,6 +159,45 @@ class MessagingRepository:
         )
         for schedule in result.scalars().all():
             schedule.discord_webhook_id = None
+        await self.db.flush()
+
+    async def list_telegram_chats(
+        self, organization_id: UUID
+    ) -> List[OrgTelegramChat]:
+        result = await self.db.execute(
+            select(OrgTelegramChat)
+            .where(OrgTelegramChat.organization_id == organization_id)
+            .order_by(OrgTelegramChat.label)
+        )
+        return list(result.scalars().all())
+
+    async def count_telegram_chats(self, organization_id: UUID) -> int:
+        result = await self.db.execute(
+            select(OrgTelegramChat).where(
+                OrgTelegramChat.organization_id == organization_id
+            )
+        )
+        return len(list(result.scalars().all()))
+
+    async def get_telegram_chat(
+        self, organization_id: UUID, chat_row_id: UUID
+    ) -> Optional[OrgTelegramChat]:
+        result = await self.db.execute(
+            select(OrgTelegramChat).where(
+                OrgTelegramChat.organization_id == organization_id,
+                OrgTelegramChat.id == chat_row_id,
+            )
+        )
+        return result.scalar_one_or_none()
+
+    async def clear_schedules_telegram_chat(self, chat_row_id: UUID) -> None:
+        result = await self.db.execute(
+            select(OrgMessageSchedule).where(
+                OrgMessageSchedule.telegram_chat_id == chat_row_id
+            )
+        )
+        for schedule in result.scalars().all():
+            schedule.telegram_chat_id = None
         await self.db.flush()
 
     async def list_all_enabled_schedules(self) -> List[OrgMessageSchedule]:

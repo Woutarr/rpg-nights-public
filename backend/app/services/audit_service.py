@@ -6,10 +6,11 @@ import re
 from typing import Any, Optional
 from uuid import UUID
 
-from sqlalchemy import desc, select
+from sqlalchemy import desc, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.media.entity import AuditLog
+from app.domain.user.entity import User
 
 _SENSITIVE_KEY_RE = re.compile(
     r"(password|secret|token|webhook|api_key|credential)",
@@ -122,3 +123,32 @@ class AuditService:
             base.order_by(desc(AuditLog.created_at)).offset(skip).limit(limit)
         )
         return list(result.scalars().all()), total
+
+    async def list_payment_log_for_organization(
+        self,
+        organization_id: UUID,
+        *,
+        skip: int = 0,
+        limit: int = 50,
+    ) -> tuple[list[tuple[AuditLog, User | None]], int]:
+        filters = (
+            AuditLog.organization_id == organization_id,
+            AuditLog.action == "PAYMENT",
+            AuditLog.entity_type == "night_booking",
+        )
+        total_result = await self.db.execute(
+            select(func.count())
+            .select_from(AuditLog)
+            .where(*filters)
+        )
+        total = int(total_result.scalar_one())
+        stmt = (
+            select(AuditLog, User)
+            .outerjoin(User, User.id == AuditLog.user_id)
+            .where(*filters)
+            .order_by(desc(AuditLog.created_at))
+            .offset(skip)
+            .limit(limit)
+        )
+        result = await self.db.execute(stmt)
+        return list(result.all()), total

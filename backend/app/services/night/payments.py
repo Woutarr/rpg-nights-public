@@ -19,6 +19,7 @@ from app.domain.night.entity import (
 from app.domain.night.schemas import (
     NightPaymentCollectorPlayerRead,
     NightPaymentCollectorSessionRead,
+    NightPaymentDateOptionRead,
     NightPaymentsNightRead,
     NightPaymentsTableUpdateRead,
 )
@@ -55,9 +56,9 @@ class NightPaymentCollectorService:
         await mem_svc.assert_can_collect_payments_for_org(user, organization_id)
 
         tz_name = org.timezone
-        session_dates = await self._session_local_dates(organization_id, tz_name)
+        date_options = await self._session_date_options(organization_id, tz_name)
+        session_dates = [opt.date for opt in date_options]
         resolved = self._resolve_date(session_dates, tz_name, requested_date)
-        prev_date, next_date = self._neighbors(session_dates, resolved)
 
         sessions = await self._sessions_for_date(
             organization_id, resolved, tz_name
@@ -66,8 +67,7 @@ class NightPaymentCollectorService:
             organization_id=organization_id,
             organization_timezone=tz_name,
             date=resolved,
-            previous_date=prev_date,
-            next_date=next_date,
+            dates=date_options,
             sessions=sessions,
         )
 
@@ -107,22 +107,29 @@ class NightPaymentCollectorService:
             return max(past)
         return max(session_dates)
 
-    def _neighbors(
-        self, session_dates: list[date], current: date
-    ) -> tuple[Optional[date], Optional[date]]:
-        if not session_dates:
-            return None, None
-        sorted_dates = sorted(session_dates)
-        idx = None
-        for i, d in enumerate(sorted_dates):
-            if d == current:
-                idx = i
-                break
-        if idx is None:
-            return None, None
-        prev_date = sorted_dates[idx - 1] if idx > 0 else None
-        next_date = sorted_dates[idx + 1] if idx < len(sorted_dates) - 1 else None
-        return prev_date, next_date
+    async def _session_date_options(
+        self, organization_id: UUID, tz_name: str
+    ) -> list[NightPaymentDateOptionRead]:
+        result = await self.db.execute(
+            select(NightOccurrence.starts_at)
+            .join(NightTable, NightTable.occurrence_id == NightOccurrence.id)
+            .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
+            .where(
+                NightSeries.organization_id == organization_id,
+                NightTable.status != NightTableStatus.CANCELLED.value,
+                NightOccurrence.starts_at.isnot(None),
+            )
+        )
+        earliest_by_date: dict[date, datetime] = {}
+        for starts_at in result.scalars().all():
+            local = occurrence_local_date(starts_at, tz_name)
+            existing = earliest_by_date.get(local)
+            if existing is None or starts_at < existing:
+                earliest_by_date[local] = starts_at
+        return [
+            NightPaymentDateOptionRead(date=d, starts_at=earliest_by_date[d])
+            for d in sorted(earliest_by_date)
+        ]
 
     async def _session_local_dates(
         self, organization_id: UUID, tz_name: str

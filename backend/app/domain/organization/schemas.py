@@ -143,3 +143,31 @@ class OrganizationMemberRead(BaseModel):
     can_collect_payments: bool = False
 
     model_config = ConfigDict(from_attributes=True)
+
+
+class HomePreviewTableRead(BaseModel):
+    """Published table teaser for the global homepage (no participant data)."""
+
+    id: UUID
+    title: str
+    game_system_name: Optional[str] = None
+    cover_image_url: Optional[str] = None
+    min_age: Optional[int] = None
+    min_players: Optional[int] = None
+    max_players: Optional[int] = None
+    confirmed_count: int = 0
+    occurrence_starts_at: datetime
+    occurrence_ends_at: datetime
+    venue_path: Optional[str] = None
+    description_excerpt: Optional[str] = None
+
+
+class HomePreviewOrgRowRead(BaseModel):
+    """One organisation band on the homepage with upcoming table cards."""
+
+    id: UUID
+    name: str
+    slug: str
+    icon_url: Optional[str] = None
+    timezone: str
+    tables: list[HomePreviewTableRead] = Field(default_factory=list)

@@ -58,10 +58,12 @@ async def _messaging_scheduler_worker() -> None:
 def _register_messaging_dispatchers() -> None:
     from app.services.messaging.discord.dispatcher import DiscordDispatcher
     from app.services.messaging.dispatch import register_dispatcher
+    from app.services.messaging.telegram.dispatcher import TelegramDispatcher
     from app.services.messaging.whatsapp.dispatcher import WhatsAppDispatcher
 
     register_dispatcher(DiscordDispatcher())
     register_dispatcher(WhatsAppDispatcher())
+    register_dispatcher(TelegramDispatcher())
 
 
 @asynccontextmanager

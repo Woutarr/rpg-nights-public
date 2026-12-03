@@ -30,6 +30,7 @@ export default function AdminOrganizationSettingsPage() {
   const [uploading, setUploading] = useState(false);
   const [savingTimezone, setSavingTimezone] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [togglingPublic, setTogglingPublic] = useState(false);
 
   const load = useCallback(async () => {
     if (!lockedOrgId) {
@@ -120,6 +121,22 @@ export default function AdminOrganizationSettingsPage() {
       return;
     }
     if (res.data) setOrg(res.data);
+  };
+
+  const togglePublic = async () => {
+    if (!org) return;
+    setTogglingPublic(true);
+    const next = !org.is_public;
+    const res = await organizationsApi.updatePublicFlag(org.id, next);
+    setTogglingPublic(false);
+    if (res.error) {
+      showError(apiErrorMessage(res.error));
+      return;
+    }
+    if (res.data) {
+      setOrg(res.data);
+      showSuccess(next ? tOrg('public') : tOrg('private'));
+    }
   };
 
   if (showOrgPicker || !lockedOrgId) {
@@ -214,6 +231,25 @@ export default function AdminOrganizationSettingsPage() {
           options={[...TIMEZONE_OPTIONS]}
           disabled={loading || savingTimezone || !org}
         />
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{t('visibilityTitle')}</h2>
+        <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          {t('visibilityHint')}
+        </p>
+        <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+          {org?.is_public ? tOrg('public') : tOrg('private')}
+        </p>
+        <Button
+          type="button"
+          variant={org?.is_public ? 'ghost' : 'primary'}
+          disabled={loading || togglingPublic || !org}
+          isLoading={togglingPublic}
+          onClick={() => void togglePublic()}
+        >
+          {org?.is_public ? tOrg('makePrivate') : tOrg('makePublic')}
+        </Button>
       </Card>
     </div>
   );

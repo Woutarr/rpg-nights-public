@@ -17,6 +17,12 @@ from app.domain.messaging.schemas import (
     DiscordTestResult,
     DiscordWebhookCreate,
     DiscordWebhookRead,
+    TelegramChatCreate,
+    TelegramChatRead,
+    TelegramIntegrationRead,
+    TelegramIntegrationUpdate,
+    TelegramTestRequest,
+    TelegramTestResult,
     MessageRunRead,
     MessageScheduleRead,
     MessageScheduleUpdate,
@@ -32,6 +38,8 @@ from app.domain.user.entity import User
 from app.services.messaging.discord_integration_service import DiscordIntegrationService
 from app.services.messaging.discord_webhook_service import DiscordWebhookService
 from app.services.messaging.messaging_service import MessagingService
+from app.services.messaging.telegram_chat_service import TelegramChatService
+from app.services.messaging.telegram_integration_service import TelegramIntegrationService
 from app.services.messaging.whatsapp_integration_service import WhatsAppIntegrationService
 
 router = APIRouter()
@@ -231,6 +239,97 @@ async def test_discord_integration(
     webhook_id = payload.webhook_id if payload else None
     return await DiscordIntegrationService(db).send_test(
         organization_id, messaging, webhook_id=webhook_id
+    )
+
+
+@router.get(
+    "/{organization_id}/messaging/integrations/telegram",
+    response_model=TelegramIntegrationRead,
+)
+async def get_telegram_integration(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await TelegramIntegrationService(db).get_telegram(organization_id)
+
+
+@router.put(
+    "/{organization_id}/messaging/integrations/telegram",
+    response_model=TelegramIntegrationRead,
+)
+async def update_telegram_integration(
+    organization_id: UUID,
+    payload: TelegramIntegrationUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await TelegramIntegrationService(db).update_telegram(
+        organization_id, payload, current_user
+    )
+
+
+@router.get(
+    "/{organization_id}/messaging/telegram/chats",
+    response_model=List[TelegramChatRead],
+)
+async def list_telegram_chats(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await TelegramChatService(db).list_chats(organization_id)
+
+
+@router.post(
+    "/{organization_id}/messaging/telegram/chats",
+    response_model=TelegramChatRead,
+    status_code=201,
+)
+async def create_telegram_chat(
+    organization_id: UUID,
+    payload: TelegramChatCreate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    return await TelegramChatService(db).add_chat(
+        organization_id, payload, current_user
+    )
+
+
+@router.delete(
+    "/{organization_id}/messaging/telegram/chats/{chat_id}",
+    status_code=204,
+)
+async def delete_telegram_chat_entry(
+    organization_id: UUID,
+    chat_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    await TelegramChatService(db).delete_chat(organization_id, chat_id, current_user)
+
+
+@router.post(
+    "/{organization_id}/messaging/integrations/telegram/test",
+    response_model=TelegramTestResult,
+)
+async def test_telegram_integration(
+    organization_id: UUID,
+    payload: TelegramTestRequest | None = None,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(get_current_active_user),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    messaging = MessagingService(db)
+    chat_row_id = payload.chat_id if payload else None
+    return await TelegramIntegrationService(db).send_test(
+        organization_id, messaging, chat_row_id=chat_row_id
     )
 
 

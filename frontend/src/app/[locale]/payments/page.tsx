@@ -1,18 +1,21 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
-import { Button, Card, Input, Badge } from '@/components/ui';
+import { Button, Card, Select, Badge } from '@/components/ui';
 import {
   nightsApi,
   type NightPaymentCollectorSession,
   type NightPaymentsNight,
 } from '@/lib/api/endpoints/nights';
+import { formatDate, formatTime } from '@/lib/utils';
+
 export default function PaymentsPage() {
   const t = useTranslations('Payments');
+  const tNights = useTranslations('Nights');
   const tc = useTranslations('Common');
   const locale = useLocale();
   const router = useRouter();
@@ -24,10 +27,10 @@ export default function PaymentsPage() {
   } = useActiveOrg();
 
   const [night, setNight] = useState<NightPaymentsNight | null>(null);
-  const [pickDate, setPickDate] = useState('');
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<Record<string, boolean>>({});
+  const [rowErrors, setRowErrors] = useState<Record<string, string>>({});
   const [busyTable, setBusyTable] = useState<string | null>(null);
   const [busyBooking, setBusyBooking] = useState<string | null>(null);
 
@@ -39,14 +42,13 @@ export default function PaymentsPage() {
         return;
       }
       setLoading(true);
-      setError(null);
+      setLoadError(null);
       const res = await nightsApi.getPaymentsNight(activeOrganizationId, date);
       if (res.error) {
-        setError(res.error.message);
+        setLoadError(res.error.message);
         setNight(null);
       } else if (res.data) {
         setNight(res.data);
-        setPickDate(res.data.date);
       }
       setLoading(false);
     },
@@ -78,14 +80,14 @@ export default function PaymentsPage() {
     router,
   ]);
 
-  const formatNightDate = (isoDate: string) =>
-    new Intl.DateTimeFormat(locale === 'nl' ? 'nl-NL' : 'en-US', {
-      weekday: 'long',
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-      timeZone: night?.organization_timezone || undefined,
-    }).format(new Date(`${isoDate}T12:00:00`));
+  const dateOptions = useMemo(() => {
+    if (!night?.dates?.length) return [];
+    const tz = night.organization_timezone;
+    return night.dates.map((opt) => ({
+      value: opt.date,
+      label: `${formatDate(opt.starts_at, locale, tz)} · ${formatTime(opt.starts_at, locale, tz)}`,
+    }));
+  }, [night?.dates, night?.organization_timezone, locale]);
 
   const patchSession = (tableId: string, patch: Partial<NightPaymentCollectorSession>) => {
     setNight((prev) => {
@@ -97,6 +99,37 @@ export default function PaymentsPage() {
         ),
       };
     });
+  };
+
+  const clearRowError = (tableId: string) => {
+    setRowErrors((prev) => {
+      if (!prev[tableId]) return prev;
+      const next = { ...prev };
+      delete next[tableId];
+      return next;
+    });
+  };
+
+  const setRowError = (tableId: string, message: string) => {
+    setRowErrors((prev) => ({ ...prev, [tableId]: message }));
+  };
+
+  const applyPaymentResponse = (
+    tableId: string,
+    res: Awaited<ReturnType<typeof nightsApi.collectorUpdateTablePayments>>
+  ) => {
+    if (res.error) {
+      return res.error.message;
+    }
+    if (res.data) {
+      patchSession(tableId, {
+        players: res.data.players,
+        paid_count: res.data.paid_count,
+        confirmed_count: res.data.confirmed_count,
+        status: res.data.status,
+      });
+    }
+    return null;
   };
 
   const togglePlayerPaid = async (
@@ -114,59 +147,44 @@ export default function PaymentsPage() {
       paid_count: optimisticPaid,
     });
     setBusyBooking(bookingId);
-    setError(null);
+    clearRowError(session.night_table_id);
     const res = await nightsApi.collectorUpdateTablePayments(
       session.night_table_id,
       nextPlayers.map((p) => ({ booking_id: p.booking_id, paid: p.paid }))
     );
     setBusyBooking(null);
-    if (res.error) {
+    const err = applyPaymentResponse(session.night_table_id, res);
+    if (err) {
       patchSession(session.night_table_id, {
         players: prevPlayers,
         paid_count: session.paid_count,
       });
-      setError(res.error.message);
-      return;
-    }
-    if (res.data) {
-      patchSession(session.night_table_id, {
-        players: res.data.players,
-        paid_count: res.data.paid_count,
-        confirmed_count: res.data.confirmed_count,
-        status: res.data.status,
-      });
+      setRowError(session.night_table_id, err);
     }
   };
 
-  const setTablePaid = async (session: NightPaymentCollectorSession) => {
-    if (
-      session.confirmed_count > 0 &&
-      session.paid_count >= session.confirmed_count
-    ) {
+  const setTablePayments = async (session: NightPaymentCollectorSession) => {
+    if (session.confirmed_count === 0) {
       return;
     }
+    const allPaid =
+      session.confirmed_count > 0 &&
+      session.paid_count >= session.confirmed_count;
+    const targetPaid = !allPaid;
     const payments = session.players.map((p) => ({
       booking_id: p.booking_id,
-      paid: true,
+      paid: targetPaid,
     }));
     setBusyTable(session.night_table_id);
-    setError(null);
+    clearRowError(session.night_table_id);
     const res = await nightsApi.collectorUpdateTablePayments(
       session.night_table_id,
       payments
     );
     setBusyTable(null);
-    if (res.error) {
-      setError(res.error.message);
-      return;
-    }
-    if (res.data) {
-      patchSession(session.night_table_id, {
-        players: res.data.players,
-        paid_count: res.data.paid_count,
-        confirmed_count: res.data.confirmed_count,
-        status: res.data.status,
-      });
+    const err = applyPaymentResponse(session.night_table_id, res);
+    if (err) {
+      setRowError(session.night_table_id, err);
     }
   };
 
@@ -183,40 +201,23 @@ export default function PaymentsPage() {
 
   return (
     <div className="mx-auto max-w-3xl px-4 py-6 space-y-4 pb-24">
-      <div>
-        <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">
-          {t('title')}
-        </h1>
-        {night ? (
-          <p className="text-slate-600 dark:text-slate-300 mt-1">
-            {formatNightDate(night.date)}
-          </p>
-        ) : null}
-      </div>
+      <h1 className="text-2xl font-semibold text-slate-900 dark:text-white">
+        {t('title')}
+      </h1>
 
-      <Card className="p-4 flex flex-wrap items-end gap-3">
-        <motionDateNav
-          disabled={loading}
-          previousDate={night?.previous_date}
-          nextDate={night?.next_date}
-          onPrev={() => night?.previous_date && void load(night.previous_date)}
-          onNext={() => night?.next_date && void load(night.next_date)}
-          prevLabel={t('previousNight')}
-          nextLabel={t('nextNight')}
-        />
-        <Input
-          type="date"
-          label={t('jumpToDate')}
-          value={pickDate}
+      {dateOptions.length > 0 ? (
+        <Select
+          label={tNights('selectOccurrence')}
+          value={night?.date ?? ''}
           onChange={(e) => {
-            setPickDate(e.target.value);
             if (e.target.value) void load(e.target.value);
           }}
-          className="min-w-[11rem]"
+          options={dateOptions}
+          disabled={loading}
         />
-      </Card>
+      ) : null}
 
-      {error ? <p className="text-sm text-red-600">{error}</p> : null}
+      {loadError ? <p className="text-sm text-red-600">{loadError}</p> : null}
       {loading ? <p className="text-slate-600">{tc('loading')}</p> : null}
 
       {!loading && night && night.sessions.length === 0 ? (
@@ -229,126 +230,99 @@ export default function PaymentsPage() {
           const allPaid =
             session.confirmed_count > 0 &&
             session.paid_count >= session.confirmed_count;
+          const canToggleTablePayments = session.confirmed_count > 0;
+          const rowError = rowErrors[session.night_table_id];
+
           return (
             <li key={session.night_table_id}>
               <Card className="p-4 space-y-3">
-                <button
-                  type="button"
-                  className="w-full text-left space-y-1"
-                  onClick={() =>
-                    setExpanded((e) => ({
-                      ...e,
-                      [session.night_table_id]: !open,
-                    }))
-                  }
-                >
-                  <div className="flex flex-wrap items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="font-medium text-slate-900 dark:text-white">
-                        {session.title}
-                      </p>
-                      <p className="text-sm text-slate-600 dark:text-slate-400">
-                        {session.host_name}
-                      </p>
-                    </div>
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 text-left"
+                    onClick={() =>
+                      setExpanded((e) => ({
+                        ...e,
+                        [session.night_table_id]: !open,
+                      }))
+                    }
+                  >
+                    <p className="font-medium text-slate-900 dark:text-white">
+                      {session.title}
+                    </p>
+                    <p className="text-sm text-slate-600 dark:text-slate-400">
+                      {session.host_name}
+                    </p>
+                    <p className="text-xs text-ludis-primary mt-1">
+                      {open ? t('collapse') : t('expand')}
+                    </p>
+                  </button>
+                  <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <Badge size="sm" variant={allPaid ? 'success' : 'default'}>
                       {t('paidSummary', {
                         paid: session.paid_count,
                         total: session.confirmed_count,
                       })}
                     </Badge>
-                  </div>
-                  <p className="text-xs text-ludis-primary">{open ? t('collapse') : t('expand')}</p>
-                </button>
-
-                {open ? (
-                  <div className="space-y-3 pt-2 border-t border-slate-200 dark:border-slate-700">
                     <Button
                       size="sm"
                       variant="secondary"
-                      disabled={allPaid || busyTable === session.night_table_id}
-                      onClick={() => void setTablePaid(session)}
+                      disabled={
+                        !canToggleTablePayments ||
+                        busyTable === session.night_table_id
+                      }
+                      onClick={() => void setTablePayments(session)}
                     >
-                      {t('setTablePaid')}
+                      {allPaid ? t('setTableUnpaid') : t('setTablePaid')}
                     </Button>
-                    <ul className="space-y-2">
-                      {session.players.map((player) => (
-                        <li
-                          key={player.booking_id}
-                          className="flex items-center justify-between gap-3"
-                        >
-                          <span className="text-sm text-slate-900 dark:text-white">
-                            {player.display_name}
-                          </span>
-                          <button
-                            type="button"
-                            disabled={busyBooking === player.booking_id}
-                            className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ludis-primary disabled:opacity-50"
-                            onClick={() =>
-                              void togglePlayerPaid(
-                                session,
-                                player.booking_id,
-                                !player.paid
-                              )
-                            }
-                          >
-                            <Badge
-                              variant={player.paid ? 'success' : 'default'}
-                              size="md"
-                              className="cursor-pointer min-w-[4.5rem] justify-center py-1.5"
-                            >
-                              {player.paid ? t('paid') : t('unpaid')}
-                            </Badge>
-                          </button>
-                        </li>
-                      ))}
-                    </ul>
                   </div>
+                </div>
+
+                {rowError ? (
+                  <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+                    {rowError}
+                  </p>
+                ) : null}
+
+                {open ? (
+                  <ul className="space-y-2 pt-2 border-t border-slate-200 dark:border-slate-700">
+                    {session.players.map((player) => (
+                      <li
+                        key={player.booking_id}
+                        className="flex items-center justify-between gap-3"
+                      >
+                        <span className="text-sm text-slate-900 dark:text-white">
+                          {player.display_name}
+                        </span>
+                        <button
+                          type="button"
+                          disabled={busyBooking === player.booking_id}
+                          className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ludis-primary disabled:opacity-50"
+                          onClick={() =>
+                            void togglePlayerPaid(
+                              session,
+                              player.booking_id,
+                              !player.paid
+                            )
+                          }
+                        >
+                          <Badge
+                            variant={player.paid ? 'success' : 'default'}
+                            size="md"
+                            className="cursor-pointer min-w-[4.5rem] justify-center py-1.5"
+                          >
+                            {player.paid ? t('paid') : t('unpaid')}
+                          </Badge>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 ) : null}
               </Card>
             </li>
           );
         })}
       </ul>
-    </div>
-  );
-}
-
-function motionDateNav({
-  previousDate,
-  nextDate,
-  onPrev,
-  onNext,
-  prevLabel,
-  nextLabel,
-  disabled,
-}: {
-  previousDate?: string | null;
-  nextDate?: string | null;
-  onPrev: () => void;
-  onNext: () => void;
-  prevLabel: string;
-  nextLabel: string;
-  disabled: boolean;
-}) {
-  return (
-    <div className="flex gap-2">
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={disabled || !previousDate}
-        onClick={onPrev}
-      >
-        {prevLabel}
-      </Button>
-      <Button
-        variant="secondary"
-        size="sm"
-        disabled={disabled || !nextDate}
-        onClick={onNext}
-      >
-        {nextLabel}
-      </Button>
     </div>
   );
 }

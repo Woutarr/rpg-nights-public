@@ -6,8 +6,12 @@ const nightPayload = {
   organization_id: 'org-1',
   organization_timezone: 'Europe/Amsterdam',
   date: '2026-06-03',
-  previous_date: null,
-  next_date: null,
+  dates: [
+    {
+      date: '2026-06-03',
+      starts_at: '2026-06-03T17:00:00+02:00',
+    },
+  ],
   sessions: [
     {
       night_table_id: 't1',
@@ -72,6 +76,36 @@ describe('PaymentsPage', () => {
         players: [{ booking_id: 'b1', display_name: 'Bob', paid: true }],
       },
     });
+  });
+
+  it('sets a fully paid table back to unpaid', async () => {
+    mockGet.mockResolvedValue({
+      data: {
+        ...nightPayload,
+        sessions: [
+          {
+            ...nightPayload.sessions[0],
+            paid_count: 1,
+            players: [{ booking_id: 'b1', display_name: 'Bob', paid: true }],
+          },
+        ],
+      },
+    });
+    mockPay.mockResolvedValue({
+      data: {
+        night_table_id: 't1',
+        status: 'PUBLISHED',
+        paid_count: 0,
+        confirmed_count: 1,
+        players: [{ booking_id: 'b1', display_name: 'Bob', paid: false }],
+      },
+    });
+    render(<PaymentsPage />);
+    await waitFor(() => expect(screen.getByText('D&D')).toBeInTheDocument());
+    fireEvent.click(screen.getByRole('button', { name: 'setTableUnpaid' }));
+    await waitFor(() =>
+      expect(mockPay).toHaveBeenCalledWith('t1', [{ booking_id: 'b1', paid: false }])
+    );
   });
 
   it('toggles a player paid without refetching the night', async () => {

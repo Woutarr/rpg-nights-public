@@ -25,6 +25,11 @@ from app.infrastructure.messaging_repository import MessagingRepository
 from app.services.messaging.dispatch import get_dispatcher
 from app.services.messaging.dispatch_target import DispatchTarget
 from app.services.messaging.message_types import get_message_definition
+from app.services.messaging.schedule_due import (
+    digest_has_content,
+    digest_run_table_ids,
+    is_schedule_due,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -99,6 +104,15 @@ async def _resolve_dispatch_target(
         if not schedule.whatsapp_group_jid:
             return None
         return DispatchTarget(whatsapp_group_jid=schedule.whatsapp_group_jid)
+    if channel == MessageChannel.TELEGRAM:
+        if not schedule.telegram_chat_id:
+            return None
+        chat = await repo.get_telegram_chat(
+            schedule.organization_id, schedule.telegram_chat_id
+        )
+        if not chat:
+            return None
+        return DispatchTarget(telegram_chat_id=chat.chat_id)
     return None
 
 
@@ -217,7 +231,9 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
                 continue
             tz = ZoneInfo(org.timezone)
             now_local = now_utc.astimezone(tz)
-            if now_local.time() < schedule.local_send_time:
+            if not await is_schedule_due(
+                db, schedule, now_utc=now_utc, tz_name=org.timezone
+            ):
                 continue
 
             run_local_date = now_local.date()
@@ -234,14 +250,11 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
             digest = await builder.build(schedule.organization_id, now_utc=now_utc)
             languages = _schedule_languages(schedule)
             allowed_channels = set(schedule.channels or [])
-            table_ids = [
-                str(row.table_id)
-                for group in digest.venue_groups
-                for row in group.tables
-            ]
+            table_ids = digest_run_table_ids(digest)
+            has_content = digest_has_content(digest, languages)
             outcome = (
                 RunOutcome.PREPARED.value
-                if table_ids and languages
+                if has_content
                 else RunOutcome.SKIPPED_EMPTY.value
             )
             await repo.create_run(
@@ -255,7 +268,7 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
                 outcome=outcome,
             )
 
-            if table_ids and languages:
+            if has_content:
                 await _dispatch_channels_for_org(
                     repo=repo,
                     organization_id=schedule.organization_id,
@@ -304,6 +317,11 @@ async def run_due_retries(db: AsyncSession, now_utc: datetime | None = None) -> 
             if channel == MessageChannel.WHATSAPP and not integration.secret_encrypted:
                 run.outcome = RunOutcome.FAILED.value
                 run.error = "WhatsApp not linked"
+                await db.commit()
+                continue
+            if channel == MessageChannel.TELEGRAM and not integration.secret_encrypted:
+                run.outcome = RunOutcome.FAILED.value
+                run.error = "Telegram bot token not configured"
                 await db.commit()
                 continue
             try:

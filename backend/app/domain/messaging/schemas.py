@@ -12,6 +12,10 @@ class MessageScheduleRead(BaseModel):
     message_type: str
     label_key: str
     description_key: str
+    schedule_kind: str
+    cadence_configurable: bool
+    cadence: str
+    send_weekday: Optional[int] = None
     enabled: bool
     local_send_time: time
     channels: List[str]
@@ -19,6 +23,7 @@ class MessageScheduleRead(BaseModel):
     discord_webhook_id: Optional[UUID] = None
     whatsapp_group_jid: Optional[str] = None
     whatsapp_group_name: Optional[str] = None
+    telegram_chat_id: Optional[UUID] = None
     timezone: str
     updated_by_user_id: Optional[UUID] = None
     last_run_outcome: Optional[str] = None
@@ -28,10 +33,13 @@ class MessageScheduleRead(BaseModel):
 class MessageScheduleUpdate(BaseModel):
     enabled: Optional[bool] = None
     local_send_time: Optional[time] = None
+    cadence: Optional[str] = None
+    send_weekday: Optional[int] = None
     channels: Optional[List[str]] = None
     languages: Optional[List[str]] = None
     discord_webhook_id: Optional[UUID] = None
     whatsapp_group_jid: Optional[str] = None
+    telegram_chat_id: Optional[UUID] = None
 
     @model_validator(mode="after")
     def at_least_one_field(self) -> "MessageScheduleUpdate":
@@ -89,6 +97,51 @@ class DiscordTestRequest(BaseModel):
 
 
 class DiscordTestResult(BaseModel):
+    ok: bool
+    error: Optional[str] = None
+
+
+class TelegramChatRead(BaseModel):
+    id: UUID
+    label: str
+    chat_id: str
+
+
+class TelegramChatCreate(BaseModel):
+    label: str = Field(..., min_length=1, max_length=64)
+    chat_id: str = Field(..., min_length=1, max_length=32)
+
+
+class TelegramIntegrationRead(BaseModel):
+    enabled: bool
+    status: str
+    has_bot_token: bool
+    chat_count: int = 0
+    masked_bot_token: Optional[str] = None
+    last_success_at: Optional[datetime] = None
+    last_error: Optional[str] = None
+    last_error_at: Optional[datetime] = None
+    configured_by_user_id: Optional[UUID] = None
+    configured_by_name: Optional[str] = None
+    configured_at: Optional[datetime] = None
+
+
+class TelegramIntegrationUpdate(BaseModel):
+    enabled: Optional[bool] = None
+    bot_token: Optional[str] = None
+
+    @model_validator(mode="after")
+    def at_least_one_field(self) -> "TelegramIntegrationUpdate":
+        if not self.model_dump(exclude_unset=True):
+            raise ValueError("At least one field must be provided")
+        return self
+
+
+class TelegramTestRequest(BaseModel):
+    chat_id: Optional[UUID] = None
+
+
+class TelegramTestResult(BaseModel):
     ok: bool
     error: Optional[str] = None
 

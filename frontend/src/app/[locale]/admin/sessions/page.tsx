@@ -11,20 +11,15 @@ import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { AdminSessionStatusPill } from '@/components/admin/AdminSessionStatusPill';
-import { STATUS_CHANGE_HINT_TARGETS } from '@/lib/adminSessionStatus';
+import {
+  ADMIN_SESSION_ATTENTION_PRESETS,
+  ADMIN_TABLE_STATUS_FILTER_VALUES,
+  STATUS_CHANGE_HINT_TARGETS,
+  statusBadgeVariant,
+} from '@/lib/adminSessionStatus';
 import { SessionHistoryDetail } from '@/components/nights/SessionHistoryDetail';
 import { formatDate, formatTime } from '@/lib/utils';
 import { useToast } from '@/contexts/ToastContext';
-
-const STATUS_OPTIONS = [
-  '',
-  'DRAFT',
-  'PUBLISHED',
-  'SESSION_COMPLETED',
-  'COMPLETED',
-  'CANCELLED',
-  'ARCHIVED',
-];
 
 function buildPayments(detail: NightHistoryDetail) {
   return detail.confirmed_players
@@ -252,7 +247,9 @@ export default function AdminSessionsPage() {
         id: 'status',
         header: t('colStatus'),
         cell: (row) => (
-          <Badge size="sm">{t(`statuses.${row.status}` as 'statuses.DRAFT')}</Badge>
+          <Badge size="sm" variant={statusBadgeVariant(row.status)}>
+            {t(`statuses.${row.status}` as 'statuses.DRAFT')}
+          </Badge>
         ),
         hideOnMobile: true,
       },
@@ -299,75 +296,93 @@ export default function AdminSessionsPage() {
     <div className="space-y-6">
       <AdminPageHeader title={t('title')} description={t('description')} />
 
-      <Card className="p-4 space-y-3">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-          <Input
-            placeholder={t('searchPlaceholder')}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setSkip(0);
-            }}
-          />
-          <Select
-            value={statusFilter}
-            onChange={(e) => {
-              setStatusFilter(e.target.value);
-              setSkip(0);
-            }}
-            options={STATUS_OPTIONS.map((s) => ({
-              value: s,
-              label: s ? t(`statuses.${s}` as 'statuses.DRAFT') : t('allStatuses'),
-            }))}
-            aria-label={t('status')}
-          />
-          {showOrgPicker && (
-            <Select
-              value={orgFilter}
+      <Card className="p-4">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="min-w-[10rem] flex-1 sm:max-w-xs">
+            <Input
+              label={t('search')}
+              placeholder={t('searchPlaceholder')}
+              value={search}
               onChange={(e) => {
-                setOrgFilter(e.target.value);
+                setSearch(e.target.value);
                 setSkip(0);
               }}
-              options={orgOptions}
-              aria-label={t('organization')}
             />
+          </div>
+          <div className="min-w-[10rem] flex-1 sm:max-w-[12rem]">
+            <Select
+              id="admin-sessions-status-filter"
+              label={t('status')}
+              value={statusFilter}
+              onChange={(e) => {
+                setStatusFilter(e.target.value);
+                if (e.target.value) setAttention('');
+                setSkip(0);
+              }}
+              options={ADMIN_TABLE_STATUS_FILTER_VALUES.map((s) => ({
+                value: s,
+                label: s ? t(`statuses.${s}` as 'statuses.DRAFT') : t('allStatuses'),
+              }))}
+            />
+          </div>
+          {showOrgPicker && (
+            <div className="min-w-[10rem] flex-1 sm:max-w-[12rem]">
+              <Select
+                id="admin-sessions-organization-filter"
+                label={t('organization')}
+                value={orgFilter}
+                onChange={(e) => {
+                  setOrgFilter(e.target.value);
+                  setSkip(0);
+                }}
+                options={orgOptions}
+              />
+            </div>
           )}
-          <Select
-            value={attention}
-            onChange={(e) => {
-              setAttention(e.target.value);
-              setSkip(0);
-            }}
-            options={[
-              { value: '', label: t('attentionAll') },
-              { value: 'unpaid', label: t('attentionUnpaid') },
-              { value: 'started', label: t('attentionStarted') },
-              { value: 'cancelled', label: t('attentionCancelled') },
-            ]}
-            aria-label={t('attention')}
-          />
-          <Input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => {
-              setDateFrom(e.target.value);
-              setSkip(0);
-            }}
-            aria-label={t('dateFrom')}
-          />
-          <Input
-            type="date"
-            value={dateTo}
-            onChange={(e) => {
-              setDateTo(e.target.value);
-              setSkip(0);
-            }}
-            aria-label={t('dateTo')}
-          />
+          <div className="min-w-[10rem] flex-1 sm:max-w-[14rem]">
+            <Select
+              id="admin-sessions-preset-filter"
+              label={t('presetFilter')}
+              value={attention}
+              onChange={(e) => {
+                setAttention(e.target.value);
+                if (e.target.value) setStatusFilter('');
+                setSkip(0);
+              }}
+              options={ADMIN_SESSION_ATTENTION_PRESETS.map((preset) => ({
+                value: preset,
+                label:
+                  preset === ''
+                    ? t('presetAll')
+                    : preset === 'unpaid'
+                      ? t('presetPaymentsOpen')
+                      : t('presetNightInProgress'),
+              }))}
+            />
+          </div>
+          <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+            <Input
+              type="date"
+              label={t('dateFrom')}
+              value={dateFrom}
+              onChange={(e) => {
+                setDateFrom(e.target.value);
+                setSkip(0);
+              }}
+            />
+          </div>
+          <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+            <Input
+              type="date"
+              label={t('dateTo')}
+              value={dateTo}
+              onChange={(e) => {
+                setDateTo(e.target.value);
+                setSkip(0);
+              }}
+            />
+          </div>
         </div>
-        <Button variant="secondary" size="sm" onClick={() => void load()}>
-          {t('applyFilters')}
-        </Button>
       </Card>
 
       {error && <p className="text-red-600 text-sm">{error}</p>}

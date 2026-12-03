@@ -1,6 +1,7 @@
 """Club night business logic."""
 from __future__ import annotations
 
+import re
 from datetime import datetime, timedelta
 from typing import Literal, Optional
 from uuid import UUID
@@ -55,6 +56,9 @@ from app.services.organization_membership import (
 )
 from app.domain.shared.entity import OrganizationMembershipRole
 from app.domain.organization.entity import Organization
+from app.domain.organization.schemas import HomePreviewOrgRowRead, HomePreviewTableRead
+from app.services.media_urls import icon_url_for_media_id
+from app.services.night_table_serialization import resolve_cover_image_url
 from app.domain.user.entity import User
 from app.services.night.game_system_normalize import normalize_game_system_name
 from app.services.night.html_sanitize import sanitize_night_table_description
@@ -249,7 +253,9 @@ class NightService:
 
     async def cancel_occurrence(self, occurrence_id: UUID) -> NightOccurrence:
         occ = await self._get_occurrence(occurrence_id)
+        now_utc = datetime.now(tz=ZoneInfo("UTC"))
         occ.status = NightOccurrenceStatus.CANCELLED.value
+        occ.cancelled_at = now_utc
         tables = await self.db.execute(
             select(NightTable).where(
                 NightTable.occurrence_id == occ.id,
@@ -261,7 +267,6 @@ class NightService:
                 ),
             )
         )
-        now_utc = datetime.now(tz=ZoneInfo("UTC"))
         email_booking_ids: list[str] = []
         for table in tables.scalars().all():
             table.status_before_cancel = table.status
@@ -666,6 +671,145 @@ class NightService:
                 all_occ.append(occ)
         return all_occ
 
+    @staticmethod
+    def _description_excerpt(
+        html: Optional[str], max_len: int = 120
+    ) -> Optional[str]:
+        if not html or not html.strip():
+            return None
+        text = re.sub(r"<[^>]+>", " ", html)
+        text = re.sub(r"\s+", " ", text).strip()
+        if not text:
+            return None
+        if len(text) <= max_len:
+            return text
+        return text[: max_len - 1].rstrip() + "…"
+
+    async def _home_preview_tables_for_org(
+        self,
+        org: Organization,
+        *,
+        now_utc: datetime,
+        limit: int = 6,
+    ) -> list[HomePreviewTableRead]:
+        series_list = await self.list_series(organization_id=org.id)
+        if not series_list:
+            return []
+        org_tz = await self._org_timezones({org.id})
+        tz_name = org_tz.get(org.id, "Europe/Amsterdam")
+        for series in series_list:
+            await self.materialize_open_occurrences(series.id, now_utc=now_utc)
+        occ_result = await self.db.execute(
+            select(NightOccurrence)
+            .options(selectinload(NightOccurrence.series))
+            .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
+            .where(
+                NightSeries.organization_id == org.id,
+                NightOccurrence.status == NightOccurrenceStatus.SCHEDULED.value,
+                NightOccurrence.starts_at > now_utc,
+            )
+            .order_by(NightOccurrence.starts_at)
+        )
+        visible_occ_ids: list[UUID] = []
+        for occ in occ_result.scalars().all():
+            if self.is_occurrence_player_visible(
+                occ.series, occ, now_utc, tz_name
+            ):
+                visible_occ_ids.append(occ.id)
+        if not visible_occ_ids:
+            return []
+        tbl_result = await self.db.execute(
+            select(NightTable, NightOccurrence, GameSystem)
+            .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
+            .outerjoin(GameSystem, NightTable.game_system_id == GameSystem.id)
+            .where(
+                NightTable.occurrence_id.in_(visible_occ_ids),
+                NightTable.status == NightTableStatus.PUBLISHED.value,
+            )
+            .order_by(NightOccurrence.starts_at, NightTable.title)
+            .limit(limit)
+        )
+        rows: list[HomePreviewTableRead] = []
+        for table, occ, system in tbl_result.all():
+            confirmed, _ = await self.booking_counts(table.id)
+            venue_path = await self.venue_path_for_room_table(table.room_table_id)
+            rows.append(
+                HomePreviewTableRead(
+                    id=table.id,
+                    title=table.title,
+                    game_system_name=system.name if system else None,
+                    cover_image_url=resolve_cover_image_url(table, system),
+                    min_age=table.min_age,
+                    min_players=table.min_players,
+                    max_players=table.max_players,
+                    confirmed_count=confirmed,
+                    occurrence_starts_at=occ.starts_at,
+                    occurrence_ends_at=occ.ends_at,
+                    venue_path=venue_path,
+                    description_excerpt=self._description_excerpt(table.description),
+                )
+            )
+        return rows
+
+    async def list_home_preview(
+        self,
+        viewer: Optional[User],
+        organization_id: Optional[UUID] = None,
+        *,
+        now_utc: Optional[datetime] = None,
+        tables_per_org: int = 6,
+    ) -> list[HomePreviewOrgRowRead]:
+        """Organisation rows with published table teasers for the global homepage."""
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        await self.run_archive_sweep(now_utc)
+        membership_svc = OrganizationMembershipService(self.db)
+        orgs: list[Organization]
+        if organization_id is not None:
+            org = await self.db.get(Organization, organization_id)
+            if org is None:
+                raise HTTPException(
+                    status_code=status.HTTP_404_NOT_FOUND,
+                    detail="Organization not found",
+                )
+            if not org.is_public:
+                if viewer is None:
+                    raise HTTPException(
+                        status_code=status.HTTP_404_NOT_FOUND,
+                        detail="Organization not found",
+                    )
+                if viewer.global_role != GlobalRole.SUPER_ADMIN:
+                    member_ids = await membership_svc.user_org_ids(viewer.id)
+                    if organization_id not in member_ids:
+                        raise HTTPException(
+                            status_code=status.HTTP_404_NOT_FOUND,
+                            detail="Organization not found",
+                        )
+            orgs = [org]
+        else:
+            result = await self.db.execute(
+                select(Organization)
+                .where(Organization.is_public.is_(True))
+                .order_by(Organization.name)
+            )
+            orgs = list(result.scalars().all())
+
+        out: list[HomePreviewOrgRowRead] = []
+        for org in orgs:
+            tables = await self._home_preview_tables_for_org(
+                org, now_utc=now_utc, limit=tables_per_org
+            )
+            out.append(
+                HomePreviewOrgRowRead(
+                    id=org.id,
+                    name=org.name,
+                    slug=org.slug,
+                    icon_url=icon_url_for_media_id(org.icon_media_id),
+                    timezone=org.timezone,
+                    tables=tables,
+                )
+            )
+        return out
+
     # ------------------------------------------------------------------ systems
     async def search_game_systems(self, q: str, limit: int = 20) -> list[GameSystem]:
         if not q.strip():
@@ -913,6 +1057,7 @@ class NightService:
                 user_ids=data.draft_roster_user_ids,
             )
             roster_json = roster_ids_to_json(validated)
+        published_at = now_utc if data.publish else None
         table = NightTable(
             occurrence_id=data.occurrence_id,
             room_table_id=data.room_table_id,
@@ -927,6 +1072,7 @@ class NightService:
             max_players=data.max_players,
             max_waitlist=data.max_waitlist,
             status=status_value,
+            published_at=published_at,
             draft_roster_user_ids=roster_json,
         )
         self.db.add(table)
@@ -1196,6 +1342,7 @@ class NightService:
             )
         await self._materialize_draft_roster(table, occ, now_utc=now_utc)
         table.status = NightTableStatus.PUBLISHED.value
+        table.published_at = now_utc
         table.room_table_reserved_at = None
         await self.db.commit()
         await self.db.refresh(table)
@@ -1493,28 +1640,98 @@ class NightService:
         await mem_svc.assert_can_collect_payments_for_org(user, org_id)
         return org_id
 
-    async def _commit_payment_updates(
-        self, table: NightTable, data: NightTableCloseRequest
+    async def _record_payment_audit_rows(
+        self,
+        *,
+        table: NightTable,
+        confirmed_list: list[NightBooking],
+        old_paid: dict[UUID, bool],
+        payment_map: dict[UUID, bool],
+        actor: User,
+        organization_id: UUID,
     ) -> None:
-        if table.status not in (
-            NightTableStatus.PUBLISHED.value,
-            NightTableStatus.SESSION_COMPLETED.value,
-            NightTableStatus.COMPLETED.value,
-        ):
+        from app.services.audit_service import AuditService
+
+        user_ids = {b.user_id for b in confirmed_list if b.id in payment_map}
+        users_by_id: dict[UUID, User] = {}
+        if user_ids:
+            result = await self.db.execute(
+                select(User).where(User.id.in_(user_ids))
+            )
+            users_by_id = {u.id: u for u in result.scalars().all()}
+
+        audit = AuditService(self.db)
+        for booking in confirmed_list:
+            if booking.id not in payment_map:
+                continue
+            new_paid = payment_map[booking.id]
+            old = old_paid.get(booking.id)
+            if old == new_paid:
+                continue
+            user_row = users_by_id.get(booking.user_id)
+            player_name = (
+                (user_row.full_name or user_row.email) if user_row else "Unknown"
+            )
+            shared = {
+                "player_name": player_name,
+                "table_title": table.title,
+                "night_table_id": str(table.id),
+            }
+            await audit.record_org_action(
+                actor_id=actor.id,
+                organization_id=organization_id,
+                action="PAYMENT",
+                entity_type="night_booking",
+                entity_id=booking.id,
+                old_data={**shared, "paid": old},
+                new_data={**shared, "paid": new_paid},
+            )
+
+    async def _commit_payment_updates(
+        self, table: NightTable, data: NightTableCloseRequest, actor: User
+    ) -> None:
+        if table.status == NightTableStatus.CANCELLED.value:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Payments cannot be updated for this table",
             )
-        await self._apply_payment_updates(table, data)
-        from app.services.night.session_close_sweep import reconcile_session_close_status
-
-        now_utc = datetime.now(tz=ZoneInfo("UTC"))
-        await reconcile_session_close_status(
-            self.db,
-            now_utc=now_utc,
-            night_table_id=table.id,
-            commit=False,
+        confirmed = await self.db.execute(
+            select(NightBooking).where(
+                NightBooking.night_table_id == table.id,
+                NightBooking.status == NightBookingStatus.CONFIRMED.value,
+            )
         )
+        confirmed_list = list(confirmed.scalars().all())
+        old_paid = {b.id: b.paid for b in confirmed_list}
+        payment_map = {p.booking_id: p.paid for p in data.payments}
+        org_id = await self._table_organization_id(table)
+
+        await self._apply_payment_updates(table, data)
+        if org_id:
+            await self._record_payment_audit_rows(
+                table=table,
+                confirmed_list=confirmed_list,
+                old_paid=old_paid,
+                payment_map=payment_map,
+                actor=actor,
+                organization_id=org_id,
+            )
+        if table.status in (
+            NightTableStatus.PUBLISHED.value,
+            NightTableStatus.SESSION_COMPLETED.value,
+            NightTableStatus.COMPLETED.value,
+        ):
+            from app.services.night.session_close_sweep import (
+                reconcile_session_close_status,
+            )
+
+            now_utc = datetime.now(tz=ZoneInfo("UTC"))
+            await reconcile_session_close_status(
+                self.db,
+                now_utc=now_utc,
+                night_table_id=table.id,
+                commit=False,
+            )
         await self.db.commit()
         await self.db.refresh(table)
 
@@ -1526,7 +1743,7 @@ class NightService:
     ) -> NightTable:
         table = await self._get_night_table(night_table_id)
         await self._assert_admin_may_manage_table(user, table)
-        await self._commit_payment_updates(table, data)
+        await self._commit_payment_updates(table, data, user)
         return table
 
     async def collector_update_table_payments(
@@ -1537,7 +1754,7 @@ class NightService:
     ) -> NightTable:
         table = await self._get_night_table(night_table_id)
         await self._assert_collector_may_manage_table(user, table)
-        await self._commit_payment_updates(table, data)
+        await self._commit_payment_updates(table, data, user)
         return table
 
     async def admin_set_table_status(
