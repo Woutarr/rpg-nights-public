@@ -58,6 +58,7 @@ export default function AdminGmCreditsPage() {
   const [txSort, setTxSort] = useState('-created_at');
   const [txSkip, setTxSkip] = useState(0);
   const [txPageSize, setTxPageSize] = useState(50);
+  const [txDownloading, setTxDownloading] = useState(false);
 
   useEffect(() => {
     setHostSearch('');
@@ -556,7 +557,32 @@ export default function AdminGmCreditsPage() {
           )}
 
           <Card className="p-4 space-y-4 overflow-x-auto">
-            <h2 className="font-semibold">{t('historyTitle')}</h2>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <h2 className="font-semibold">{t('historyTitle')}</h2>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={txDownloading || !lockedOrgId}
+                onClick={async () => {
+                  if (!lockedOrgId) return;
+                  setTxDownloading(true);
+                  try {
+                    await gmCreditsApi.downloadAdminTransactionsCsv(lockedOrgId, {
+                      q: txAppliedQ || undefined,
+                      amount: txAppliedAmount,
+                      date_from: txAppliedDateFrom ? `${txAppliedDateFrom}T00:00:00Z` : undefined,
+                      date_to: txAppliedDateTo ? `${txAppliedDateTo}T23:59:59Z` : undefined,
+                      sort: txSort,
+                    });
+                  } finally {
+                    setTxDownloading(false);
+                  }
+                }}
+              >
+                {t('downloadCsv')}
+              </Button>
+            </div>
             <div className="flex flex-wrap items-end gap-3">
               <div className="min-w-[10rem] flex-1 sm:max-w-xs">
                 <Input

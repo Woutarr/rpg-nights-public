@@ -1,8 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Card, Input, Select } from '@/components/ui';
+import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
@@ -13,9 +14,12 @@ import {
   OrganizationMember,
   OrganizationMemberRole,
 } from '@/lib/api/endpoints/organizations';
+import { downloadCsvRows } from '@/lib/csv';
+import { filterRowsBySearch, paginateRows, sortRows } from '@/lib/clientList';
 
 export default function AdminMembersPage() {
   const t = useTranslations('SuperAdmin.members');
+  const tc = useTranslations('Common');
   const { activeOrg } = useActiveOrg();
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
   const [organizationId, setOrganizationId] = useState('');
@@ -24,6 +28,11 @@ export default function AdminMembersPage() {
   const [role, setRole] = useState<OrganizationMemberRole>('GM');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [roleFilter, setRoleFilter] = useState('');
+  const [sort, setSort] = useState('name');
+  const [skip, setSkip] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
 
   useEffect(() => {
     if (lockedOrgId) setOrganizationId(lockedOrgId);
@@ -43,6 +52,12 @@ export default function AdminMembersPage() {
   const roleOptions: { value: OrganizationMemberRole; label: string }[] = [
     { value: 'GM', label: t('roleGm') },
     { value: 'MEMBER', label: t('roleMember') },
+  ];
+
+  const roleFilterOptions = [
+    { value: '', label: t('allRoles') },
+    { value: 'ADMIN', label: t('roleAdmin') },
+    ...roleOptions,
   ];
 
   const addMember = async () => {
@@ -82,6 +97,82 @@ export default function AdminMembersPage() {
     if (!res.error) refreshMembers();
   };
 
+  const filteredMembers = useMemo(() => {
+    let rows = filterRowsBySearch(
+      members,
+      search,
+      (m) => `${m.full_name ?? ''} ${m.email} ${m.role}`
+    );
+    if (roleFilter) rows = rows.filter((m) => m.role === roleFilter);
+    return sortRows(rows, sort, (m, key) => {
+      if (key === 'email') return m.email;
+      if (key === 'role') return m.role;
+      return m.full_name || m.email;
+    });
+  }, [members, search, roleFilter, sort]);
+
+  const memberRows = useMemo(
+    () => paginateRows(filteredMembers, skip, pageSize),
+    [filteredMembers, skip, pageSize]
+  );
+
+  const columns = useMemo((): DataGridColumn<OrganizationMember>[] => {
+    return [
+      {
+        id: 'name',
+        header: t('colName'),
+        sortable: true,
+        sortKey: 'name',
+        cell: (m) => (
+          <div>
+            <p className="font-medium text-slate-900 dark:text-white">{m.full_name || m.email}</p>
+            <p className="text-sm text-slate-600 dark:text-slate-400">{m.email}</p>
+          </div>
+        ),
+      },
+      {
+        id: 'role',
+        header: t('role'),
+        sortable: true,
+        sortKey: 'role',
+        cell: (m) =>
+          m.role === 'ADMIN' ? (
+            <span className="text-sm text-slate-600">{t('roleAdmin')}</span>
+          ) : (
+            <Select
+              value={m.role}
+              onChange={(e) => updateRole(m.user_id, e.target.value as OrganizationMemberRole)}
+              options={roleOptions}
+              aria-label={t('role')}
+            />
+          ),
+      },
+      {
+        id: 'actions',
+        header: t('colActions'),
+        cell: (m) => (
+          <div className="flex flex-wrap gap-3 items-center">
+            <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+              <input
+                type="checkbox"
+                checked={m.role === 'ADMIN' || Boolean(m.can_collect_payments)}
+                disabled={m.role === 'ADMIN'}
+                onChange={(e) => void toggleCollectPayments(m.user_id, e.target.checked)}
+                className="h-4 w-4 rounded border-slate-300"
+              />
+              {t('canCollectPayments')}
+            </label>
+            {m.role !== 'ADMIN' ? (
+              <Button variant="ghost" size="sm" onClick={() => void removeMember(m.user_id)}>
+                {t('remove')}
+              </Button>
+            ) : null}
+          </div>
+        ),
+      },
+    ];
+  }, [t, roleOptions]);
+
   return (
     <div className="space-y-6">
       <AdminPageHeader
@@ -115,60 +206,69 @@ export default function AdminMembersPage() {
             {error && <p className="text-red-600 text-sm">{error}</p>}
           </Card>
 
-          <Card className="p-4 space-y-2">
-            <h3 className="font-medium text-slate-900 dark:text-white">{t('listTitle')}</h3>
-            {members.length === 0 ? (
-              <p className="text-slate-600 dark:text-slate-300">{t('empty')}</p>
-            ) : (
-              <ul className="divide-y divide-slate-200 dark:divide-slate-700">
-                {members.map((m) => (
-                  <li
-                    key={m.membership_id}
-                    className="py-2 flex flex-wrap items-center justify-between gap-2"
-                  >
-                    <div>
-                      <p className="font-medium text-slate-900 dark:text-white">
-                        {m.full_name || m.email}
-                      </p>
-                      <p className="text-sm text-slate-600 dark:text-slate-400">{m.email}</p>
-                    </div>
-                    <div className="flex flex-wrap gap-3 items-center">
-                      <label className="flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-                        <input
-                          type="checkbox"
-                          checked={
-                            m.role === 'ADMIN' || Boolean(m.can_collect_payments)
-                          }
-                          disabled={m.role === 'ADMIN'}
-                          onChange={(e) =>
-                            void toggleCollectPayments(m.user_id, e.target.checked)
-                          }
-                          className="h-4 w-4 rounded border-slate-300"
-                        />
-                        {t('canCollectPayments')}
-                      </label>
-                      {m.role === 'ADMIN' ? (
-                        <span className="text-sm text-slate-600">{t('roleAdmin')}</span>
-                      ) : (
-                        <>
-                          <Select
-                            value={m.role}
-                            onChange={(e) =>
-                              updateRole(m.user_id, e.target.value as OrganizationMemberRole)
-                            }
-                            options={roleOptions}
-                            aria-label={t('role')}
-                          />
-                          <Button variant="ghost" size="sm" onClick={() => removeMember(m.user_id)}>
-                            {t('remove')}
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
+          <Card className="p-4 space-y-4">
+            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
+              <h3 className="font-medium text-slate-900 dark:text-white">{t('listTitle')}</h3>
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() =>
+                  downloadCsvRows(
+                    ['name', 'email', 'role', 'can_collect_payments'],
+                    filteredMembers.map((m) => [
+                      m.full_name || '',
+                      m.email,
+                      m.role,
+                      m.role === 'ADMIN' || Boolean(m.can_collect_payments),
+                    ]),
+                    'members.csv'
+                  )
+                }
+              >
+                {t('downloadCsv')}
+              </Button>
+            </div>
+            <div className="flex flex-wrap gap-3">
+              <Input
+                placeholder={t('searchPlaceholder')}
+                value={search}
+                onChange={(e) => {
+                  setSearch(e.target.value);
+                  setSkip(0);
+                }}
+              />
+              <Select
+                value={roleFilter}
+                onChange={(e) => {
+                  setRoleFilter(e.target.value);
+                  setSkip(0);
+                }}
+                options={roleFilterOptions}
+                aria-label={t('role')}
+              />
+            </div>
+            <DataGrid
+              columns={columns}
+              rows={memberRows}
+              rowKey={(m) => m.membership_id}
+              sort={sort}
+              onSortChange={(s) => {
+                setSort(s);
+                setSkip(0);
+              }}
+              total={filteredMembers.length}
+              skip={skip}
+              pageSize={pageSize}
+              onPageChange={setSkip}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setSkip(0);
+              }}
+              emptyMessage={t('empty')}
+              previousLabel={tc('previous')}
+              nextLabel={tc('next')}
+            />
           </Card>
         </>
       )}

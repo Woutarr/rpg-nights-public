@@ -20,14 +20,21 @@ import {
 import { SessionHistoryDetail } from '@/components/nights/SessionHistoryDetail';
 import { formatDate, formatTime } from '@/lib/utils';
 import { useToast } from '@/contexts/ToastContext';
+import {
+  paymentItemFromSettlement,
+  settlementFromFlags,
+  type BookingSettlement,
+} from '@/lib/bookingSettlement';
 
 function buildPayments(detail: NightHistoryDetail) {
   return detail.confirmed_players
     .filter((p) => p.booking_id)
-    .map((p) => ({
-      booking_id: p.booking_id as string,
-      paid: Boolean(p.paid),
-    }));
+    .map((p) =>
+      paymentItemFromSettlement(
+        p.booking_id as string,
+        settlementFromFlags(p.paid, p.no_show)
+      )
+    );
 }
 
 export default function AdminSessionsPage() {
@@ -59,6 +66,7 @@ export default function AdminSessionsPage() {
   const [actionLoading, setActionLoading] = useState(false);
   const [statusChangeTarget, setStatusChangeTarget] = useState<string | null>(null);
   const [removeConfirmBookingId, setRemoveConfirmBookingId] = useState<string | null>(null);
+  const [downloading, setDownloading] = useState(false);
 
   useEffect(() => {
     if (isSuperAdmin) {
@@ -123,12 +131,16 @@ export default function AdminSessionsPage() {
     row.occurrence_starts_at &&
     new Date(row.occurrence_starts_at).getTime() > Date.now();
 
-  const handlePaymentChange = async (bookingId: string, paid: boolean) => {
+  const handlePaymentChange = async (
+    bookingId: string,
+    settlement: BookingSettlement
+  ) => {
     if (!detailId || !currentDetail) return;
     setPaymentBusy(true);
     setDetailActionError(null);
+    const patch = paymentItemFromSettlement(bookingId, settlement);
     const payments = buildPayments(currentDetail).map((p) =>
-      p.booking_id === bookingId ? { ...p, paid } : p
+      p.booking_id === bookingId ? patch : p
     );
     const res = await nightsApi.updateAdminTablePayments(detailId, payments);
     setPaymentBusy(false);
@@ -142,7 +154,9 @@ export default function AdminSessionsPage() {
       ...currentDetail,
       status: nextStatus,
       confirmed_players: currentDetail.confirmed_players.map((p) =>
-        p.booking_id === bookingId ? { ...p, paid } : p
+        p.booking_id === bookingId
+          ? { ...p, paid: patch.paid, no_show: patch.no_show }
+          : p
       ),
     });
     setRows((prev) =>
@@ -292,9 +306,41 @@ export default function AdminSessionsPage() {
       </div>
     ) : null;
 
+  const downloadCsv = async () => {
+    setDownloading(true);
+    try {
+      const orgId = showOrgPicker ? orgFilter || undefined : activeOrganizationId || undefined;
+      await nightsApi.downloadAdminHistoryCsv({
+        search: search || undefined,
+        status: statusFilter || undefined,
+        attention: attention || undefined,
+        organization_id: orgId,
+        date_from: dateFrom ? `${dateFrom}T00:00:00Z` : undefined,
+        date_to: dateTo ? `${dateTo}T23:59:59Z` : undefined,
+        sort,
+      });
+    } finally {
+      setDownloading(false);
+    }
+  };
+
   return (
     <div className="space-y-6">
-      <AdminPageHeader title={t('title')} description={t('description')} />
+      <AdminPageHeader
+        title={t('title')}
+        description={t('description')}
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={downloading}
+            onClick={() => void downloadCsv()}
+          >
+            {t('downloadCsv')}
+          </Button>
+        }
+      />
 
       <Card className="p-4">
         <div className="flex flex-wrap items-end gap-3">

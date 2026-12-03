@@ -1,4 +1,5 @@
 import type { GmCreditHostSummary } from '@/lib/api/endpoints/gmCredits';
+import { downloadCsvContent, rowsToCsvContent } from '@/lib/csv';
 
 export type GmCreditHostSortKey =
   | 'host'
@@ -74,39 +75,19 @@ export function paginateGmCreditHosts<T>(
   return rows.slice(skip, skip + pageSize);
 }
 
-function csvEscape(value: string): string {
-  if (/[",\n\r]/.test(value)) {
-    return `"${value.replace(/"/g, '""')}"`;
-  }
-  return value;
-}
-
 export function gmCreditHostsCsvContent(hosts: GmCreditHostSummary[]): string {
-  const lines = [
-    'host,email,available,reserved,pending_requests',
-    ...hosts.map((host) =>
-      [
-        csvEscape(hostDisplayName(host)),
-        csvEscape(host.email),
-        String(host.available),
-        String(host.reserved),
-        String(host.pending_requested_count),
-      ].join(',')
-    ),
-  ];
-  return '\ufeff' + lines.join('\n');
-}
-
-export function gmCreditHostsCsvBytes(hosts: GmCreditHostSummary[]): Blob {
-  return new Blob([gmCreditHostsCsvContent(hosts)], { type: 'text/csv;charset=utf-8' });
+  return rowsToCsvContent(
+    ['host', 'email', 'available', 'reserved', 'pending_requests'],
+    hosts.map((host) => [
+      hostDisplayName(host),
+      host.email,
+      host.available,
+      host.reserved,
+      host.pending_requested_count,
+    ])
+  );
 }
 
 export function downloadGmCreditHostsCsv(hosts: GmCreditHostSummary[]): void {
-  const blob = gmCreditHostsCsvBytes(hosts);
-  const url = URL.createObjectURL(blob);
-  const anchor = document.createElement('a');
-  anchor.href = url;
-  anchor.download = 'gm-credits.csv';
-  anchor.click();
-  URL.revokeObjectURL(url);
+  downloadCsvContent(gmCreditHostsCsvContent(hosts), 'gm-credits.csv');
 }

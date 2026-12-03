@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { nightsApi, PaymentLogEntry } from '@/lib/api/endpoints/nights';
-import { Button, Card, Badge } from '@/components/ui';
+import { Button, Card, Badge, Input } from '@/components/ui';
 import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
@@ -19,10 +19,19 @@ export default function AdminPaymentLogPage() {
   const [pageSize, setPageSize] = useState(50);
   const [loading, setLoading] = useState(false);
   const [downloading, setDownloading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sort, setSort] = useState('-created_at');
 
   useEffect(() => {
     setSkip(0);
-  }, [lockedOrgId]);
+  }, [lockedOrgId, search, dateFrom, dateTo, sort]);
+
+  const toUtcIso = (dateStr: string, endOfDay: boolean) => {
+    const suffix = endOfDay ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
+    return new Date(`${dateStr}${suffix}`).toISOString();
+  };
 
   const load = useCallback(async () => {
     if (!lockedOrgId) {
@@ -31,13 +40,20 @@ export default function AdminPaymentLogPage() {
       return;
     }
     setLoading(true);
-    const res = await nightsApi.listAdminPaymentLog(lockedOrgId, { skip, limit: pageSize });
+    const res = await nightsApi.listAdminPaymentLog(lockedOrgId, {
+      search: search.trim() || undefined,
+      date_from: dateFrom ? toUtcIso(dateFrom, false) : undefined,
+      date_to: dateTo ? toUtcIso(dateTo, true) : undefined,
+      sort,
+      skip,
+      limit: pageSize,
+    });
     if (res.data) {
       setRows(res.data.items);
       setTotal(res.data.total);
     }
     setLoading(false);
-  }, [lockedOrgId, skip, pageSize]);
+  }, [lockedOrgId, search, dateFrom, dateTo, sort, skip, pageSize]);
 
   useEffect(() => {
     void load();
@@ -48,6 +64,8 @@ export default function AdminPaymentLogPage() {
       {
         id: 'when',
         header: t('colWhen'),
+        sortable: true,
+        sortKey: 'created_at',
         cell: (row) => (
           <span>
             {formatDate(row.created_at)} {formatTime(row.created_at)}
@@ -57,6 +75,8 @@ export default function AdminPaymentLogPage() {
       {
         id: 'acceptedBy',
         header: t('colAcceptedBy'),
+        sortable: true,
+        sortKey: 'accepted_by',
         cell: (row) => row.accepted_by_name,
       },
       {
@@ -67,11 +87,15 @@ export default function AdminPaymentLogPage() {
       {
         id: 'table',
         header: t('colTable'),
+        sortable: true,
+        sortKey: 'table',
         cell: (row) => row.table_title,
       },
       {
         id: 'player',
         header: t('colPlayer'),
+        sortable: true,
+        sortKey: 'player',
         cell: (row) => row.player_name,
       },
       {
@@ -83,6 +107,15 @@ export default function AdminPaymentLogPage() {
           </Badge>
         ),
       },
+      {
+        id: 'no_show',
+        header: t('colNoShow'),
+        cell: (row) => (
+          <Badge size="sm" variant={row.no_show ? 'warning' : 'default'}>
+            {row.no_show ? '✓' : '—'}
+          </Badge>
+        ),
+      },
     ];
   }, [t]);
 
@@ -90,7 +123,12 @@ export default function AdminPaymentLogPage() {
     if (!lockedOrgId) return;
     setDownloading(true);
     try {
-      await nightsApi.downloadAdminPaymentLogCsv(lockedOrgId);
+      await nightsApi.downloadAdminPaymentLogCsv(lockedOrgId, {
+        search: search.trim() || undefined,
+        date_from: dateFrom ? toUtcIso(dateFrom, false) : undefined,
+        date_to: dateTo ? toUtcIso(dateTo, true) : undefined,
+        sort,
+      });
     } finally {
       setDownloading(false);
     }
@@ -126,6 +164,28 @@ export default function AdminPaymentLogPage() {
         </Card>
       ) : (
         <>
+          <Card className="p-4">
+            <div className="flex flex-wrap gap-3">
+              <Input
+                type="date"
+                label={t('dateFrom')}
+                value={dateFrom}
+                onChange={(e) => setDateFrom(e.target.value)}
+              />
+              <Input
+                type="date"
+                label={t('dateTo')}
+                value={dateTo}
+                onChange={(e) => setDateTo(e.target.value)}
+              />
+              <Input
+                label={t('search')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder={t('searchPlaceholder')}
+              />
+            </div>
+          </Card>
           {loading && (
             <p className="text-slate-600 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
               {tc('loading')}
@@ -135,6 +195,11 @@ export default function AdminPaymentLogPage() {
             columns={columns}
             rows={rows}
             rowKey={(row) => row.id}
+            sort={sort}
+            onSortChange={(s) => {
+              setSort(s);
+              setSkip(0);
+            }}
             total={total}
             skip={skip}
             pageSize={pageSize}

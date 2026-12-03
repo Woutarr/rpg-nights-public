@@ -15,8 +15,17 @@ from app.api.deps import get_current_active_user
 from app.api.deps.night_permissions import assert_can_edit_night_table
 from app.api.deps.permissions import assert_same_organization, require_super_admin
 from app.services.audit_service import AuditService
+from app.services.night.history_export import night_history_admin_csv_bytes
 from app.services.night.payment_log import payment_log_csv_bytes, payment_log_entry_from_audit
 from app.domain.night.payment_log_schemas import PaginatedPaymentLogResponse
+from app.domain.night.session_event_schemas import (
+    PaginatedSessionEventsResponse,
+    SessionEventSummaryRead,
+)
+from app.services.night.session_events import (
+    SessionEventLogService,
+    session_events_csv_bytes,
+)
 from app.api.v1.endpoint.admin import require_admin
 from app.core.database import get_db
 from app.domain.night.entity import GameSystem
@@ -726,6 +735,10 @@ async def collector_update_table_payments(
 )
 async def list_admin_payment_log(
     organization_id: UUID = Query(...),
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    search: Optional[str] = None,
+    sort: str = Query("-created_at"),
     skip: int = 0,
     limit: int = Query(50, le=500),
     format: Optional[str] = Query(None),
@@ -739,6 +752,10 @@ async def list_admin_payment_log(
     svc = AuditService(db)
     rows, total = await svc.list_payment_log_for_organization(
         organization_id,
+        date_from=date_from,
+        date_to=date_to,
+        search=search,
+        sort=sort,
         skip=effective_skip,
         limit=effective_limit,
     )
@@ -755,7 +772,76 @@ async def list_admin_payment_log(
     return PaginatedPaymentLogResponse(items=items, total=total)
 
 
-@router.get("/admin/history", response_model=PaginatedNightHistoryAdminResponse)
+@router.get(
+    "/admin/session-events",
+    response_model=PaginatedSessionEventsResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+async def list_admin_session_events(
+    organization_id: UUID = Query(...),
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    action: Optional[str] = Query(None),
+    search: Optional[str] = None,
+    sort: str = Query("-created_at"),
+    skip: int = 0,
+    limit: int = Query(50, le=500),
+    format: Optional[str] = Query(None),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    csv_export = format and format.lower() == "csv"
+    effective_skip = 0 if csv_export else skip
+    effective_limit = 50_000 if csv_export else limit
+    svc = SessionEventLogService(db)
+    items, total = await svc.list_for_organization(
+        organization_id,
+        date_from=date_from,
+        date_to=date_to,
+        action=action,
+        search=search,
+        sort=sort,
+        skip=effective_skip,
+        limit=effective_limit,
+    )
+    if csv_export:
+        body = session_events_csv_bytes(items)
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="session-events.csv"',
+            },
+        )
+    return PaginatedSessionEventsResponse(items=items, total=total)
+
+
+@router.get(
+    "/admin/session-events/summary",
+    response_model=SessionEventSummaryRead,
+)
+async def admin_session_events_summary(
+    organization_id: UUID = Query(...),
+    date_from: datetime = Query(...),
+    date_to: datetime = Query(...),
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    await assert_same_organization(current_user, organization_id, db)
+    svc = SessionEventLogService(db)
+    return await svc.summary_for_organization(
+        organization_id,
+        date_from=date_from,
+        date_to=date_to,
+    )
+
+
+@router.get(
+    "/admin/history",
+    response_model=PaginatedNightHistoryAdminResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
 async def list_admin_session_history(
     search: Optional[str] = None,
     organization_id: Optional[UUID] = None,
@@ -768,12 +854,16 @@ async def list_admin_session_history(
     skip: int = 0,
     limit: int = 50,
     sort: str = "-starts_at",
+    format: Optional[str] = Query(None),
     current_user: User = Depends(require_admin),
     history: NightHistoryService = Depends(get_history_service),
 ):
     att: Optional[str] = None
     if attention in ("unpaid", "started", "cancelled"):
         att = attention
+    csv_export = format and format.lower() == "csv"
+    effective_skip = 0 if csv_export else skip
+    effective_limit = 50_000 if csv_export else _history_limit(limit, 50)
     items, total = await history.list_admin(
         current_user,
         organization_id=organization_id,
@@ -785,9 +875,16 @@ async def list_admin_session_history(
         status_filter=status,
         attention=att,
         sort=sort,
-        skip=skip,
-        limit=_history_limit(limit, 50),
+        skip=effective_skip,
+        limit=effective_limit,
     )
+    if csv_export:
+        body = night_history_admin_csv_bytes(items)
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="sessions.csv"'},
+        )
     return PaginatedNightHistoryAdminResponse(items=items, total=total)
 
 

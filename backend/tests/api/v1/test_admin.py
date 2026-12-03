@@ -59,6 +59,17 @@ class TestListUsers:
         assert test_user["email"] in emails
         assert "organizations" in data["items"][0]
 
+    async def test_list_users_csv_export(self, admin_client: AsyncClient):
+        response = await admin_client.get(
+            "/api/v1/admin/users",
+            params={"format": "csv", "limit": 10},
+        )
+        assert response.status_code == 200
+        assert "text/csv" in response.headers.get("content-type", "")
+        body = response.content.decode("utf-8-sig")
+        assert body.startswith("name,email,global_role")
+        assert "@" in body
+
     async def test_list_users_filter_by_organization(
         self,
         admin_client: AsyncClient,

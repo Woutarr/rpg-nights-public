@@ -4,10 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/routing';
 import { auditApi, AuditLogEntry } from '@/lib/api/endpoints/audit';
+import { Button, Card, Input } from '@/components/ui';
 import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { formatDate, formatTime } from '@/lib/utils';
+
+function toUtcIso(dateStr: string, endOfDay: boolean) {
+  const suffix = endOfDay ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
+  return new Date(`${dateStr}${suffix}`).toISOString();
+}
 
 export default function PlatformActivityPage() {
   const t = useTranslations('SuperAdmin.platformActivity');
@@ -19,6 +25,17 @@ export default function PlatformActivityPage() {
   const [skip, setSkip] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   const [loading, setLoading] = useState(true);
+  const [downloading, setDownloading] = useState(false);
+  const [search, setSearch] = useState('');
+  const [actionFilter, setActionFilter] = useState('');
+  const [entityFilter, setEntityFilter] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [sort, setSort] = useState('-created_at');
+
+  useEffect(() => {
+    setSkip(0);
+  }, [search, actionFilter, entityFilter, dateFrom, dateTo, sort]);
 
   useEffect(() => {
     if (!isSuperAdmin) {
@@ -26,15 +43,29 @@ export default function PlatformActivityPage() {
     }
   }, [isSuperAdmin, router]);
 
+  const listParams = useMemo(
+    () => ({
+      q: search.trim() || undefined,
+      action: actionFilter || undefined,
+      entity_type: entityFilter || undefined,
+      date_from: dateFrom ? toUtcIso(dateFrom, false) : undefined,
+      date_to: dateTo ? toUtcIso(dateTo, true) : undefined,
+      sort,
+      skip,
+      limit: pageSize,
+    }),
+    [search, actionFilter, entityFilter, dateFrom, dateTo, sort, skip, pageSize]
+  );
+
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await auditApi.listPlatform(skip, pageSize);
+    const res = await auditApi.listPlatform(listParams);
     if (res.data) {
       setRows(res.data.items);
       setTotal(res.data.total);
     }
     setLoading(false);
-  }, [skip, pageSize]);
+  }, [listParams]);
 
   useEffect(() => {
     if (isSuperAdmin) {
@@ -47,6 +78,8 @@ export default function PlatformActivityPage() {
       {
         id: 'when',
         header: t('colWhen'),
+        sortable: true,
+        sortKey: 'created_at',
         cell: (row) => (
           <span>
             {formatDate(row.created_at)} {formatTime(row.created_at)}
@@ -56,15 +89,29 @@ export default function PlatformActivityPage() {
       {
         id: 'action',
         header: t('colAction'),
+        sortable: true,
+        sortKey: 'action',
         cell: (row) => row.action,
       },
       {
         id: 'entity',
         header: t('colEntity'),
+        sortable: true,
+        sortKey: 'entity_type',
         cell: (row) => row.entity_type,
       },
     ];
   }, [t]);
+
+  const downloadCsv = async () => {
+    setDownloading(true);
+    try {
+      const { skip: _s, limit: _l, ...rest } = listParams;
+      await auditApi.downloadPlatform(rest);
+    } finally {
+      setDownloading(false);
+    }
+  };
 
   if (!isSuperAdmin) {
     return null;
@@ -72,7 +119,55 @@ export default function PlatformActivityPage() {
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader title={t('title')} description={t('description')} />
+      <AdminPageHeader
+        title={t('title')}
+        description={t('description')}
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            disabled={downloading}
+            onClick={() => void downloadCsv()}
+          >
+            {t('downloadCsv')}
+          </Button>
+        }
+      />
+      <Card className="p-4">
+        <div className="flex flex-wrap gap-3">
+          <Input
+            type="date"
+            label={t('dateFrom')}
+            value={dateFrom}
+            onChange={(e) => setDateFrom(e.target.value)}
+          />
+          <Input
+            type="date"
+            label={t('dateTo')}
+            value={dateTo}
+            onChange={(e) => setDateTo(e.target.value)}
+          />
+          <Input
+            label={t('search')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder={t('searchPlaceholder')}
+          />
+          <Input
+            label={t('filterAction')}
+            value={actionFilter}
+            onChange={(e) => setActionFilter(e.target.value)}
+            placeholder={t('filterAll')}
+          />
+          <Input
+            label={t('filterEntityType')}
+            value={entityFilter}
+            onChange={(e) => setEntityFilter(e.target.value)}
+            placeholder={t('filterAll')}
+          />
+        </div>
+      </Card>
       {loading && (
         <p className="text-slate-600 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           {tc('loading')}
@@ -82,6 +177,11 @@ export default function PlatformActivityPage() {
         columns={columns}
         rows={rows}
         rowKey={(row) => row.id}
+        sort={sort}
+        onSortChange={(s) => {
+          setSort(s);
+          setSkip(0);
+        }}
         total={total}
         skip={skip}
         pageSize={pageSize}

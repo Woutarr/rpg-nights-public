@@ -1,4 +1,5 @@
-import { api, getAccessToken } from '../client';
+import { downloadApiCsv } from '@/lib/downloadApiCsv';
+import { api } from '../client';
 
 export interface PaymentLogEntry {
   id: string;
@@ -8,7 +9,42 @@ export interface PaymentLogEntry {
   table_title: string;
   player_name: string;
   paid: boolean;
+  no_show: boolean;
   booking_id: string;
+}
+
+export interface SessionEventEntry {
+  id: string;
+  created_at: string;
+  action: string;
+  entity_type: string;
+  entity_id: string;
+  actor_name: string;
+  actor_user_id?: string | null;
+  player_name?: string | null;
+  table_title?: string | null;
+  occurrence_starts_at?: string | null;
+  status_before?: string | null;
+  status_after?: string | null;
+  cancel_cause?: string | null;
+}
+
+export interface SessionEventSummary {
+  totals: Record<string, number>;
+  weekly: {
+    week_start: string;
+    signups: number;
+    cancellations: number;
+    no_shows: number;
+    status_changes: number;
+  }[];
+  players: {
+    player_user_id: string;
+    player_name: string;
+    signups: number;
+    cancellations: number;
+    no_shows: number;
+  }[];
 }
 
 export interface OrganizationSummary {
@@ -196,6 +232,7 @@ export interface NightHistoryParticipant {
   user_id: string;
   display_name: string;
   paid?: boolean | null;
+  no_show?: boolean | null;
   booking_id?: string | null;
 }
 
@@ -221,6 +258,7 @@ export interface NightPaymentCollectorPlayer {
   booking_id: string;
   display_name: string;
   paid: boolean;
+  no_show: boolean;
 }
 
 export interface NightPaymentCollectorSession {
@@ -489,7 +527,7 @@ export const nightsApi = {
 
   closeAdminTable: (
     nightTableId: string,
-    payments: { booking_id: string; paid: boolean }[]
+    payments: { booking_id: string; paid: boolean; no_show: boolean }[]
   ) =>
     api.post<NightTable>(`/api/v1/nights/admin/tables/${nightTableId}/close`, {
       payments,
@@ -497,7 +535,7 @@ export const nightsApi = {
 
   updateAdminTablePayments: (
     nightTableId: string,
-    payments: { booking_id: string; paid: boolean }[]
+    payments: { booking_id: string; paid: boolean; no_show: boolean }[]
   ) =>
     api.post<NightTable>(`/api/v1/nights/admin/tables/${nightTableId}/payments`, {
       payments,
@@ -543,7 +581,7 @@ export const nightsApi = {
 
   collectorUpdateTablePayments: (
     nightTableId: string,
-    payments: { booking_id: string; paid: boolean }[]
+    payments: { booking_id: string; paid: boolean; no_show: boolean }[]
   ) =>
     api.post<NightPaymentsTableUpdate>(
       `/api/v1/nights/payments/tables/${nightTableId}`,
@@ -581,6 +619,30 @@ export const nightsApi = {
     );
   },
 
+  downloadAdminHistoryCsv: async (params?: {
+    search?: string;
+    organization_id?: string;
+    game_system_id?: string;
+    host_user_id?: string;
+    date_from?: string;
+    date_to?: string;
+    status?: string;
+    attention?: string;
+    sort?: string;
+  }): Promise<void> => {
+    const q = new URLSearchParams({ format: 'csv' });
+    if (params?.search) q.set('search', params.search);
+    if (params?.organization_id) q.set('organization_id', params.organization_id);
+    if (params?.game_system_id) q.set('game_system_id', params.game_system_id);
+    if (params?.host_user_id) q.set('host_user_id', params.host_user_id);
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.status) q.set('status', params.status);
+    if (params?.attention) q.set('attention', params.attention);
+    if (params?.sort) q.set('sort', params.sort);
+    await downloadApiCsv(`/api/v1/nights/admin/history?${q.toString()}`, 'sessions.csv');
+  },
+
   bookTable: (nightTableId: string) =>
     api.post<NightBooking>(`/api/v1/nights/tables/${nightTableId}/bookings`, {}),
   cancelBooking: (bookingId: string) =>
@@ -588,9 +650,20 @@ export const nightsApi = {
 
   listAdminPaymentLog: (
     organizationId: string,
-    params?: { skip?: number; limit?: number }
+    params?: {
+      date_from?: string;
+      date_to?: string;
+      search?: string;
+      sort?: string;
+      skip?: number;
+      limit?: number;
+    }
   ) => {
     const q = new URLSearchParams({ organization_id: organizationId });
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.search) q.set('search', params.search);
+    if (params?.sort) q.set('sort', params.sort);
     if (params?.skip !== undefined) q.set('skip', String(params.skip));
     if (params?.limit !== undefined) q.set('limit', String(params.limit));
     return api.get<{ items: PaymentLogEntry[]; total: number }>(
@@ -598,24 +671,82 @@ export const nightsApi = {
     );
   },
 
-  downloadAdminPaymentLogCsv: async (organizationId: string): Promise<void> => {
-    const token = getAccessToken();
+  downloadAdminPaymentLogCsv: async (
+    organizationId: string,
+    params?: {
+      date_from?: string;
+      date_to?: string;
+      search?: string;
+      sort?: string;
+    }
+  ): Promise<void> => {
+    const q = new URLSearchParams({ organization_id: organizationId, format: 'csv' });
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.search) q.set('search', params.search);
+    if (params?.sort) q.set('sort', params.sort);
+    await downloadApiCsv(`/api/v1/nights/admin/payment-log?${q.toString()}`, 'payment-log.csv');
+  },
+
+  listAdminSessionEvents: (
+    organizationId: string,
+    params?: {
+      date_from?: string;
+      date_to?: string;
+      action?: string;
+      search?: string;
+      sort?: string;
+      skip?: number;
+      limit?: number;
+    }
+  ) => {
+    const q = new URLSearchParams({ organization_id: organizationId });
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.action) q.set('action', params.action);
+    if (params?.search) q.set('search', params.search);
+    if (params?.sort) q.set('sort', params.sort);
+    if (params?.skip !== undefined) q.set('skip', String(params.skip));
+    if (params?.limit !== undefined) q.set('limit', String(params.limit));
+    return api.get<{ items: SessionEventEntry[]; total: number }>(
+      `/api/v1/nights/admin/session-events?${q.toString()}`
+    );
+  },
+
+  getAdminSessionEventSummary: (
+    organizationId: string,
+    dateFrom: string,
+    dateTo: string
+  ) => {
     const q = new URLSearchParams({
       organization_id: organizationId,
-      format: 'csv',
+      date_from: dateFrom,
+      date_to: dateTo,
     });
-    const res = await fetch(`/api/v1/nights/admin/payment-log?${q.toString()}`, {
-      headers: token ? { Authorization: `Bearer ${token}` } : {},
-    });
-    if (!res.ok) {
-      throw new Error('Failed to download payment log');
+    return api.get<SessionEventSummary>(
+      `/api/v1/nights/admin/session-events/summary?${q.toString()}`
+    );
+  },
+
+  downloadAdminSessionEventsCsv: async (
+    organizationId: string,
+    params?: {
+      date_from?: string;
+      date_to?: string;
+      action?: string;
+      search?: string;
+      sort?: string;
     }
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = 'payment-log.csv';
-    anchor.click();
-    URL.revokeObjectURL(url);
+  ): Promise<void> => {
+    const q = new URLSearchParams({ organization_id: organizationId, format: 'csv' });
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.action) q.set('action', params.action);
+    if (params?.search) q.set('search', params.search);
+    if (params?.sort) q.set('sort', params.sort);
+    await downloadApiCsv(
+      `/api/v1/nights/admin/session-events?${q.toString()}`,
+      'session-events.csv'
+    );
   },
 };

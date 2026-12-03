@@ -3,10 +3,12 @@ Admin API endpoints.
 
 Platform management: SUPER_ADMIN for global user ops; org staff use memberships.
 """
+from datetime import datetime
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.responses import Response
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -27,6 +29,7 @@ from app.api.deps.permissions import require_super_admin, require_org_platform_a
 from app.services.organization_membership import OrganizationMembershipService
 from app.domain.organization.entity import OrganizationMembership
 from app.api.deps.permissions import assert_same_organization
+from app.services.admin_exports import admin_users_csv_bytes, audit_logs_csv_bytes
 from app.services.admin_org_stats import get_organization_admin_stats
 from app.services.admin_user_service import AdminUserService
 from app.services.audit_service import AuditService
@@ -38,7 +41,11 @@ router = APIRouter()
 require_admin = require_org_platform_admin
 
 
-@router.get("/users", response_model=PaginatedAdminUsersResponse)
+@router.get(
+    "/users",
+    response_model=PaginatedAdminUsersResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
 async def list_users(
     role: Optional[str] = None,
     is_active: Optional[bool] = None,
@@ -47,19 +54,30 @@ async def list_users(
     skip: int = 0,
     limit: int = 50,
     sort: str = "name",
+    format: Optional[str] = Query(None),
     _: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    csv_export = format and format.lower() == "csv"
+    effective_skip = 0 if csv_export else skip
+    effective_limit = 50_000 if csv_export else limit
     svc = AdminUserService(db)
     items, total = await svc.list_users(
         role=role,
         is_active=is_active,
         q=q,
         organization_id=organization_id,
-        skip=skip,
-        limit=limit,
+        skip=effective_skip,
+        limit=effective_limit,
         sort=sort,
     )
+    if csv_export:
+        body = admin_users_csv_bytes(items)
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={"Content-Disposition": 'attachment; filename="users.csv"'},
+        )
     return PaginatedAdminUsersResponse(items=items, total=total)
 
 
@@ -159,35 +177,93 @@ async def reset_user_mfa(
 @router.get(
     "/audit/organization/{organization_id}",
     response_model=PaginatedAuditLogsResponse,
+    responses={200: {"content": {"text/csv": {}}}},
 )
 async def list_organization_audit_logs(
     organization_id: UUID,
+    q: Optional[str] = None,
+    action: Optional[str] = None,
+    entity_type: Optional[str] = None,
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    sort: str = Query("-created_at"),
     skip: int = 0,
     limit: int = 50,
+    format: Optional[str] = Query(None),
     _: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    csv_export = format and format.lower() == "csv"
+    effective_skip = 0 if csv_export else skip
+    effective_limit = 50_000 if csv_export else limit
     svc = AuditService(db)
-    rows, total = await svc.list_for_organization(organization_id, skip=skip, limit=limit)
-    return PaginatedAuditLogsResponse(
-        items=[AuditLogRead.model_validate(r) for r in rows],
-        total=total,
+    rows, total = await svc.list_for_organization(
+        organization_id,
+        q=q,
+        action=action,
+        entity_type=entity_type,
+        date_from=date_from,
+        date_to=date_to,
+        sort=sort,
+        skip=effective_skip,
+        limit=effective_limit,
     )
+    items = [AuditLogRead.model_validate(r) for r in rows]
+    if csv_export:
+        body = audit_logs_csv_bytes(items)
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="org-activity.csv"',
+            },
+        )
+    return PaginatedAuditLogsResponse(items=items, total=total)
 
 
-@router.get("/audit/platform", response_model=PaginatedAuditLogsResponse)
+@router.get(
+    "/audit/platform",
+    response_model=PaginatedAuditLogsResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
 async def list_platform_audit_logs(
+    q: Optional[str] = None,
+    action: Optional[str] = None,
+    entity_type: Optional[str] = None,
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    sort: str = Query("-created_at"),
     skip: int = 0,
     limit: int = 50,
+    format: Optional[str] = Query(None),
     _: User = Depends(require_super_admin),
     db: AsyncSession = Depends(get_db),
 ):
+    csv_export = format and format.lower() == "csv"
+    effective_skip = 0 if csv_export else skip
+    effective_limit = 50_000 if csv_export else limit
     svc = AuditService(db)
-    rows, total = await svc.list_platform(skip=skip, limit=limit)
-    return PaginatedAuditLogsResponse(
-        items=[AuditLogRead.model_validate(r) for r in rows],
-        total=total,
+    rows, total = await svc.list_platform(
+        q=q,
+        action=action,
+        entity_type=entity_type,
+        date_from=date_from,
+        date_to=date_to,
+        sort=sort,
+        skip=effective_skip,
+        limit=effective_limit,
     )
+    items = [AuditLogRead.model_validate(r) for r in rows]
+    if csv_export:
+        body = audit_logs_csv_bytes(items)
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="platform-activity.csv"',
+            },
+        )
+    return PaginatedAuditLogsResponse(items=items, total=total)
 
 
 @router.get(

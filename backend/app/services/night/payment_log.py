@@ -1,12 +1,11 @@
 """Payment log read models and CSV export."""
 from __future__ import annotations
 
-import csv
-import io
 from datetime import timezone
 from typing import Optional
 
 from app.domain.media.entity import AuditLog
+from app.services.csv_export import rows_to_csv_bytes
 from app.domain.night.payment_log_schemas import PaymentLogEntryRead
 from app.domain.user.entity import User
 
@@ -19,6 +18,12 @@ def payment_log_entry_from_audit(
     paid = new_data.get("paid")
     if paid is None:
         paid = old_data.get("paid", False)
+    no_show = new_data.get("no_show")
+    if no_show is None:
+        no_show = old_data.get("no_show", False)
+    if log.action == "booking.no_show":
+        no_show = True
+        paid = False
     actor_name = "—"
     actor_email = ""
     if actor is not None:
@@ -36,37 +41,33 @@ def payment_log_entry_from_audit(
             new_data.get("player_name") or old_data.get("player_name") or ""
         ),
         paid=bool(paid),
+        no_show=bool(no_show),
         booking_id=log.entity_id,
     )
 
 
 def payment_log_csv_bytes(items: list[PaymentLogEntryRead]) -> bytes:
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(
+    header = [
+        "time_utc",
+        "accepted_by",
+        "email",
+        "table",
+        "player",
+        "paid",
+        "no_show",
+        "booking_id",
+    ]
+    rows = (
         [
-            "time_utc",
-            "accepted_by",
-            "email",
-            "table",
-            "player",
-            "paid",
-            "booking_id",
+            row.created_at.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S UTC"),
+            row.accepted_by_name,
+            row.accepted_by_email,
+            row.table_title,
+            row.player_name,
+            row.paid,
+            row.no_show,
+            str(row.booking_id),
         ]
+        for row in items
     )
-    for row in items:
-        writer.writerow(
-            [
-                row.created_at.astimezone(timezone.utc).strftime(
-                    "%Y-%m-%d %H:%M:%S UTC"
-                ),
-                row.accepted_by_name,
-                row.accepted_by_email,
-                row.table_title,
-                row.player_name,
-                "true" if row.paid else "false",
-                str(row.booking_id),
-            ]
-        )
-    # Excel-friendly UTF-8 BOM
-    return "\ufeff".encode("utf-8") + buf.getvalue().encode("utf-8")
+    return rows_to_csv_bytes(header, rows)

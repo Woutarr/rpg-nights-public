@@ -54,6 +54,8 @@ export default function AdminUsersPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [orgFilter, setOrgFilter] = useState('');
   const [showAddUser, setShowAddUser] = useState(false);
+  const [userSort, setUserSort] = useState('name');
+  const [downloadingCsv, setDownloadingCsv] = useState(false);
 
   const [roleChangeUser, setRoleChangeUser] = useState<AdminUser | null>(null);
   const [newRole, setNewRole] = useState<GlobalRole | null>(null);
@@ -80,7 +82,7 @@ export default function AdminUsersPage() {
 
   useEffect(() => {
     setUserPage(0);
-  }, [debouncedSearch, roleFilter, statusFilter, orgFilter]);
+  }, [debouncedSearch, roleFilter, statusFilter, orgFilter, userSort]);
 
   const loadUsers = useCallback(async () => {
     setIsLoading(true);
@@ -93,9 +95,11 @@ export default function AdminUsersPage() {
       organization_id?: string;
       skip: number;
       limit: number;
+      sort: string;
     } = {
       skip: userPage * pageSize,
       limit: pageSize,
+      sort: userSort,
     };
     if (roleFilter) params.role = roleFilter as GlobalRole;
     if (statusFilter === 'active') params.is_active = true;
@@ -113,7 +117,31 @@ export default function AdminUsersPage() {
     }
 
     setIsLoading(false);
-  }, [roleFilter, statusFilter, debouncedSearch, orgFilter, userPage]);
+  }, [roleFilter, statusFilter, debouncedSearch, orgFilter, userPage, userSort]);
+
+  const toggleUserSort = (key: 'name' | 'email') => {
+    setUserSort((current) => {
+      if (current === key) return `-${key}`;
+      if (current === `-${key}`) return key;
+      return key;
+    });
+  };
+
+  const downloadCsv = async () => {
+    setDownloadingCsv(true);
+    try {
+      await adminApi.downloadUsersCsv({
+        role: roleFilter ? (roleFilter as GlobalRole) : undefined,
+        is_active:
+          statusFilter === 'active' ? true : statusFilter === 'inactive' ? false : undefined,
+        q: debouncedSearch || undefined,
+        organization_id: orgFilter || undefined,
+        sort: userSort,
+      });
+    } finally {
+      setDownloadingCsv(false);
+    }
+  };
 
   useEffect(() => {
     loadUsers();
@@ -259,9 +287,20 @@ export default function AdminUsersPage() {
       <AdminPageHeader
         title={t('title')}
         actions={
-          <Button variant="primary" onClick={() => setShowAddUser(true)}>
-            {t('addUser')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={downloadingCsv}
+              onClick={() => void downloadCsv()}
+            >
+              {t('downloadCsv')}
+            </Button>
+            <Button variant="primary" onClick={() => setShowAddUser(true)}>
+              {t('addUser')}
+            </Button>
+          </div>
         }
       />
 
@@ -322,10 +361,20 @@ export default function AdminUsersPage() {
                     style={{ borderColor: 'var(--color-border)' }}
                   >
                     <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('name')}
+                      <button type="button" className="hover:underline" onClick={() => toggleUserSort('name')}>
+                        {t('name')}
+                        {userSort === 'name' || userSort === '-name' ? (
+                          <span className="ml-1">{userSort.startsWith('-') ? '↓' : '↑'}</span>
+                        ) : null}
+                      </button>
                     </th>
                     <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('email')}
+                      <button type="button" className="hover:underline" onClick={() => toggleUserSort('email')}>
+                        {t('email')}
+                        {userSort === 'email' || userSort === '-email' ? (
+                          <span className="ml-1">{userSort.startsWith('-') ? '↓' : '↑'}</span>
+                        ) : null}
+                      </button>
                     </th>
                     <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
                       {t('role')}

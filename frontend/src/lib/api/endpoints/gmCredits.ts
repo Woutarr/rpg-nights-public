@@ -1,3 +1,4 @@
+import { downloadApiCsv } from '@/lib/downloadApiCsv';
 import { api } from '../client';
 
 export interface GmCreditStore {
@@ -116,6 +117,28 @@ export const gmCreditsApi = {
     const suffix = q.toString() ? `?${q.toString()}` : '';
     return api.get<{ items: GmCreditAdminTransaction[]; total: number }>(
       `/api/v1/organizations/${organizationId}/gm-credits/transactions${suffix}`
+    );
+  },
+
+  downloadAdminTransactionsCsv: async (
+    organizationId: string,
+    params?: {
+      q?: string;
+      amount?: number;
+      date_from?: string;
+      date_to?: string;
+      sort?: string;
+    }
+  ) => {
+    const q = new URLSearchParams({ format: 'csv' });
+    if (params?.q) q.set('q', params.q);
+    if (params?.amount !== undefined) q.set('amount', String(params.amount));
+    if (params?.date_from) q.set('date_from', params.date_from);
+    if (params?.date_to) q.set('date_to', params.date_to);
+    if (params?.sort) q.set('sort', params.sort);
+    await downloadApiCsv(
+      `/api/v1/organizations/${organizationId}/gm-credits/transactions?${q.toString()}`,
+      'gm-credit-transactions.csv'
     );
   },
 

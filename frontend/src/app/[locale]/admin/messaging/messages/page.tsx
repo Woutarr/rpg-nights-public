@@ -1,12 +1,14 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
-import { Badge, Card } from '@/components/ui';
+import { Badge, Button, Card, Input, Select } from '@/components/ui';
+import { downloadCsvRows } from '@/lib/csv';
+import { filterRowsBySearch, sortRows } from '@/lib/clientList';
 import { messagingApi, MessageSchedule } from '@/lib/api/endpoints/messaging';
 
 const WEEKDAY_KEYS = [
@@ -42,6 +44,8 @@ export default function AdminMessagingMessagesPage() {
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
   const [messages, setMessages] = useState<MessageSchedule[]>([]);
   const [loading, setLoading] = useState(true);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('type');
 
   useEffect(() => {
     if (!lockedOrgId) return;
@@ -51,6 +55,18 @@ export default function AdminMessagingMessagesPage() {
       setLoading(false);
     });
   }, [lockedOrgId]);
+
+  const visibleMessages = useMemo(() => {
+    const filtered = filterRowsBySearch(messages, search, (item) => {
+      const label = t(`types.${item.label_key}`);
+      return `${label} ${item.message_type} ${item.schedule_kind}`;
+    });
+    return sortRows(filtered, sort, (item, key) => {
+      if (key === 'enabled') return item.enabled ? 1 : 0;
+      if (key === 'time') return item.local_send_time;
+      return t(`types.${item.label_key}`);
+    });
+  }, [messages, search, sort, t]);
 
   if (showOrgPicker || !lockedOrgId) {
     return (
@@ -63,12 +79,54 @@ export default function AdminMessagingMessagesPage() {
 
   return (
     <div className="space-y-6 max-w-3xl">
-      <AdminPageHeader title={tNav('messagingMessagesNav')} description={t('messagesListDescription')} />
+      <AdminPageHeader
+        title={tNav('messagingMessagesNav')}
+        description={t('messagesListDescription')}
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              downloadCsvRows(
+                ['type', 'schedule', 'enabled', 'channels'],
+                visibleMessages.map((item) => [
+                  t(`types.${item.label_key}`),
+                  formatScheduleSubtitle(item, t),
+                  item.enabled,
+                  (item.channels ?? []).join('; '),
+                ]),
+                'message-schedules.csv'
+              )
+            }
+          >
+            {t('downloadCsv')}
+          </Button>
+        }
+      />
+      <div className="flex flex-wrap gap-3">
+        <Input
+          placeholder={t('messagesSearchPlaceholder')}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
+        <Select
+          value={sort}
+          onChange={(e) => setSort(e.target.value)}
+          options={[
+            { value: 'type', label: t('messagesSortType') },
+            { value: '-type', label: t('messagesSortTypeDesc') },
+            { value: 'time', label: t('messagesSortTime') },
+            { value: '-enabled', label: t('messagesSortEnabled') },
+          ]}
+          aria-label={t('messagesSortLabel')}
+        />
+      </div>
       {loading ? (
         <p className="text-sm text-slate-600 dark:text-slate-300">{t('loading')}</p>
       ) : (
         <ul className="space-y-3">
-          {messages.map((item) => (
+          {visibleMessages.map((item) => (
             <li key={item.message_type}>
               <Link href={`/admin/messaging/messages/${item.message_type}`}>
                 <Card className="p-4 hover:opacity-90 transition-opacity">

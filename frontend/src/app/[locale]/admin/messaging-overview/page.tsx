@@ -1,10 +1,12 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
-import { Badge, Button, Card, Modal } from '@/components/ui';
+import { Badge, Button, Card, Input, Modal } from '@/components/ui';
+import { downloadCsvRows } from '@/lib/csv';
+import { filterRowsBySearch, sortRows } from '@/lib/clientList';
 import {
   messagingAdminApi,
   MessagingOverviewRow,
@@ -24,6 +26,30 @@ export default function MessagingOverviewPage() {
   const [previewOrgId, setPreviewOrgId] = useState<string | null>(null);
   const [targetOrg, setTargetOrg] = useState<MessagingOverviewRow | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('organization_name');
+
+  const toggleSort = (key: string) => {
+    setSort((current) => {
+      if (current === key) return `-${key}`;
+      if (current === `-${key}`) return key;
+      return key;
+    });
+  };
+
+  const visibleRows = useMemo(() => {
+    const filtered = filterRowsBySearch(
+      rows,
+      search,
+      (row) =>
+        `${row.organization_name} ${row.organization_slug} ${row.whatsapp_ui_status} ${row.discord_status}`
+    );
+    return sortRows(filtered, sort, (row, key) => {
+      if (key === 'whatsapp_ui_status') return row.whatsapp_ui_status;
+      if (key === 'last_digest') return row.last_digest_date ?? '';
+      return row.organization_name;
+    });
+  }, [rows, search, sort]);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -44,23 +70,66 @@ export default function MessagingOverviewPage() {
 
   return (
     <div className="space-y-6 max-w-5xl">
-      <AdminPageHeader title={t('title')} />
-      <Card className="p-4 overflow-x-auto">
+      <AdminPageHeader
+        title={t('title')}
+        actions={
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              downloadCsvRows(
+                ['organization', 'slug', 'whatsapp', 'discord', 'last_digest'],
+                visibleRows.map((row) => [
+                  row.organization_name,
+                  row.organization_slug,
+                  row.whatsapp_ui_status,
+                  row.discord_enabled ? row.discord_status : t('discordOff'),
+                  row.last_digest_date
+                    ? `${row.last_digest_date} (${row.last_digest_outcome})`
+                    : '',
+                ]),
+                'messaging-overview.csv'
+              )
+            }
+          >
+            {t('downloadCsv')}
+          </Button>
+        }
+      />
+      <Card className="p-4 overflow-x-auto space-y-3">
+        <Input
+          placeholder={t('searchPlaceholder')}
+          value={search}
+          onChange={(e) => setSearch(e.target.value)}
+        />
         {loading ? (
           <p>{t('loading')}</p>
         ) : (
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left border-b">
-                <th className="py-2">{t('org')}</th>
-                <th>{t('whatsapp')}</th>
+                <th className="py-2">
+                  <button type="button" className="hover:underline" onClick={() => toggleSort('organization_name')}>
+                    {t('org')}
+                  </button>
+                </th>
+                <th>
+                  <button type="button" className="hover:underline" onClick={() => toggleSort('whatsapp_ui_status')}>
+                    {t('whatsapp')}
+                  </button>
+                </th>
                 <th>{t('discord')}</th>
-                <th>{t('lastDigest')}</th>
+                <th>
+                  <button type="button" className="hover:underline" onClick={() => toggleSort('last_digest')}>
+                    {t('lastDigest')}
+                  </button>
+                </th>
                 <th>{t('actions')}</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map((row) => (
+              {visibleRows.map((row) => (
                 <tr key={row.organization_id} className="border-b align-top">
                   <td className="py-2">
                     <p className="font-medium">{row.organization_name}</p>

@@ -4,6 +4,7 @@
  * SuperAdmin operations for user and platform management.
  */
 
+import { downloadApiCsv } from '@/lib/downloadApiCsv';
 import { api } from '../client';
 import {
   ApiResponse,
@@ -63,6 +64,18 @@ export const adminApi = {
     return api.get<{ items: AdminUser[]; total: number }>(
       `/api/v1/admin/users${query ? `?${query}` : ''}`
     );
+  },
+
+  downloadUsersCsv: async (
+    params?: ListUsersParams & { sort?: string }
+  ): Promise<void> => {
+    const searchParams = new URLSearchParams({ format: 'csv' });
+    if (params?.role) searchParams.set('role', params.role);
+    if (params?.is_active !== undefined) searchParams.set('is_active', String(params.is_active));
+    if (params?.q) searchParams.set('q', params.q);
+    if (params?.organization_id) searchParams.set('organization_id', params.organization_id);
+    if (params?.sort) searchParams.set('sort', params.sort);
+    await downloadApiCsv(`/api/v1/admin/users?${searchParams.toString()}`, 'users.csv');
   },
 
   /**

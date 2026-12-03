@@ -62,6 +62,14 @@ describe('AdminPaymentLogPage', () => {
 
     expect(screen.getByText('Previous')).toBeInTheDocument();
     expect(screen.getByText('Next')).toBeInTheDocument();
-    expect(mockedListAdminPaymentLog).toHaveBeenCalledWith('org-1', { skip: 0, limit: 50 });
+    expect(mockedListAdminPaymentLog).toHaveBeenCalledWith('org-1', {
+      search: undefined,
+      date_from: undefined,
+      date_to: undefined,
+      sort: '-created_at',
+      skip: 0,
+      limit: 50,
+    });
+    expect(screen.getByText('downloadCsv')).toBeInTheDocument();
   });
 });

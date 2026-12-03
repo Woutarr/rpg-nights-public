@@ -1,12 +1,14 @@
 'use client';
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from '@/i18n/routing';
 import { Button, Card, Input, Select } from '@/components/ui';
 import { nightsApi, GameSystem } from '@/lib/api';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { downloadCsvRows } from '@/lib/csv';
+import { filterRowsBySearch, sortRows } from '@/lib/clientList';
 
 function isUploadedMediaUrl(url: string | null | undefined): boolean {
   return Boolean(url?.includes('/api/v1/media/'));
@@ -24,6 +26,8 @@ export default function AdminGameSystemsPage() {
   const [sourceId, setSourceId] = useState('');
   const [targetId, setTargetId] = useState('');
   const [uploadingId, setUploadingId] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('name');
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const load = useCallback(
@@ -57,6 +61,11 @@ export default function AdminGameSystemsPage() {
   }
 
   const systemOptions = systems.map((s) => ({ value: s.id, label: s.name }));
+
+  const visibleSystems = useMemo(() => {
+    const filtered = filterRowsBySearch(systems, search, (s) => s.name);
+    return sortRows(filtered, sort, (s, key) => (key === 'name' ? s.name : s.name));
+  }, [systems, search, sort]);
 
   const merge = async () => {
     if (!sourceId || !targetId) return;
@@ -131,8 +140,43 @@ export default function AdminGameSystemsPage() {
         <Button onClick={() => void merge()}>Merge into target</Button>
       </Card>
 
+      <Card className="p-4 space-y-3">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Input
+            placeholder={tGs('searchPlaceholder')}
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <div className="flex gap-2 items-center">
+            <Select
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              options={[
+                { value: 'name', label: tGs('sortNameAsc') },
+                { value: '-name', label: tGs('sortNameDesc') },
+              ]}
+              aria-label={tGs('sortLabel')}
+            />
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={() =>
+                downloadCsvRows(
+                  ['name', 'image_url'],
+                  visibleSystems.map((s) => [s.name, s.image_url ?? '']),
+                  'game-systems.csv'
+                )
+              }
+            >
+              {tGs('downloadCsv')}
+            </Button>
+          </div>
+        </div>
+      </Card>
+
       <ul className="space-y-4">
-        {systems.map((s) => {
+        {visibleSystems.map((s) => {
           const busy = uploadingId === s.id;
           const hasUpload = isUploadedMediaUrl(s.image_url);
           return (

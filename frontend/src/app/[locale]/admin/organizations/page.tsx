@@ -1,12 +1,15 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { organizationsApi, Organization, OrganizationCreate } from '@/lib/api/endpoints/organizations';
 import { Button, Card, Input, Modal, Select } from '@/components/ui';
+import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
+import { downloadCsvRows } from '@/lib/csv';
+import { filterRowsBySearch, paginateRows, sortRows } from '@/lib/clientList';
 import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { useToast } from '@/contexts/ToastContext';
@@ -25,6 +28,11 @@ export default function AdminOrganizationsPage() {
   const [loading, setLoading] = useState(true);
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [search, setSearch] = useState('');
+  const [sort, setSort] = useState('name');
+  const [skip, setSkip] = useState(0);
+  const [pageSize, setPageSize] = useState(25);
+
   const [form, setForm] = useState<OrganizationCreate>({
     name: '',
     slug: '',
@@ -68,6 +76,57 @@ export default function AdminOrganizationsPage() {
     load();
   };
 
+  const filteredOrgs = useMemo(() => {
+    const needle = filterRowsBySearch(
+      organizations,
+      search,
+      (org) => `${org.name} ${org.slug} ${org.timezone}`
+    );
+    return sortRows(needle, sort, (org, key) => {
+      if (key === 'slug') return org.slug;
+      if (key === 'timezone') return org.timezone;
+      return org.name;
+    });
+  }, [organizations, search, sort]);
+
+  const orgRows = useMemo(
+    () => paginateRows(filteredOrgs, skip, pageSize),
+    [filteredOrgs, skip, pageSize]
+  );
+
+  const columns = useMemo((): DataGridColumn<Organization>[] => {
+    return [
+      {
+        id: 'name',
+        header: t('colName'),
+        sortable: true,
+        sortKey: 'name',
+        cell: (org) => (
+          <div>
+            <p className="font-medium text-slate-900 dark:text-white">{org.name}</p>
+            <p className="text-sm text-slate-500">
+              {org.slug} · {org.timezone}
+            </p>
+          </div>
+        ),
+      },
+      {
+        id: 'actions',
+        header: t('colActions'),
+        cell: (org) => (
+          <div className="flex items-center gap-2 flex-wrap">
+            <InviteLinkButton slug={org.slug} />
+            <Link href="/admin/messaging" onClick={() => setActiveOrgBySlug(org.slug)}>
+              <Button type="button" variant="secondary" size="sm">
+                {tMsg('orgSettingsWhatsappLink')}
+              </Button>
+            </Link>
+          </div>
+        ),
+      },
+    ];
+  }, [t, tMsg, setActiveOrgBySlug]);
+
   if (user?.global_role !== 'SUPER_ADMIN') {
     return null;
   }
@@ -79,35 +138,55 @@ export default function AdminOrganizationsPage() {
         actions={<Button onClick={() => setShowCreateModal(true)}>{t('create')}</Button>}
       />
 
-      <Card className="p-4">
+      <Card className="p-4 space-y-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+          <Input
+            placeholder={t('searchPlaceholder')}
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setSkip(0);
+            }}
+          />
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() =>
+              downloadCsvRows(
+                ['name', 'slug', 'timezone'],
+                filteredOrgs.map((org) => [org.name, org.slug, org.timezone]),
+                'organizations.csv'
+              )
+            }
+          >
+            {t('downloadCsv')}
+          </Button>
+        </div>
         {loading ? (
           <p className="text-slate-600 dark:text-slate-300">{tc('loading')}</p>
-        ) : organizations.length === 0 ? (
-          <p className="text-slate-600 dark:text-slate-300">{t('empty')}</p>
         ) : (
-          <ul className="divide-y divide-slate-200 dark:divide-slate-700">
-            {organizations.map((org) => (
-              <li key={org.id} className="py-3 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <p className="font-medium text-slate-900 dark:text-white">{org.name}</p>
-                  <p className="text-sm text-slate-500">
-                    {org.slug} · {org.timezone}
-                  </p>
-                </div>
-                <div className="flex items-center gap-2">
-                  <InviteLinkButton slug={org.slug} />
-                  <Link
-                    href="/admin/messaging"
-                    onClick={() => setActiveOrgBySlug(org.slug)}
-                  >
-                    <Button variant="secondary" size="sm" type="button">
-                      {tMsg('orgSettingsWhatsappLink')}
-                    </Button>
-                  </Link>
-                </div>
-              </li>
-            ))}
-          </ul>
+          <DataGrid
+            columns={columns}
+            rows={orgRows}
+            rowKey={(org) => org.id}
+            sort={sort}
+            onSortChange={(s) => {
+              setSort(s);
+              setSkip(0);
+            }}
+            total={filteredOrgs.length}
+            skip={skip}
+            pageSize={pageSize}
+            onPageChange={setSkip}
+            onPageSizeChange={(size) => {
+              setPageSize(size);
+              setSkip(0);
+            }}
+            emptyMessage={t('empty')}
+            previousLabel={tc('previous')}
+            nextLabel={tc('next')}
+          />
         )}
       </Card>
 
