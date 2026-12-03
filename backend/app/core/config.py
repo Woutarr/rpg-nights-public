@@ -26,7 +26,8 @@ class Settings(BaseSettings):
     # Database
     DATABASE_URL: str = "postgresql+asyncpg://sl_admin:sl_password@localhost:5432/structura_ludis"
 
-    # Security / JWT
+    # Security / JWT (enforced in production when DEBUG is false)
+    SUPERADMIN_MFA_REQUIRED: bool = False
     SECRET_KEY: str = "change-me-in-production"
     JWT_ALGORITHM: str = "HS256"
     ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours
@@ -71,6 +72,11 @@ class Settings(BaseSettings):
 
     MEDIA_ROOT: str = "/app/media"
     MEDIA_MAX_ICON_BYTES: int = 512_000
+    MEDIA_MAX_IMAGE_DIMENSION: int = 4096
+
+    def superadmin_mfa_enforced(self) -> bool:
+        """Super-admin TOTP is required only when explicitly enabled and not in debug/local mode."""
+        return self.SUPERADMIN_MFA_REQUIRED and not self.DEBUG
 
 
 # Singleton instance

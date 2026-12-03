@@ -11,6 +11,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
+from app.services.image_upload_validation import validate_and_reencode_image
 from app.domain.media.entity import Media
 from app.domain.organization.entity import Organization
 
@@ -34,19 +35,6 @@ class OrganizationIconService:
         self._db = db
         self._root = Path(settings.MEDIA_ROOT)
 
-    def _validate_upload(self, content_type: str | None, size: int) -> str:
-        if not content_type or content_type not in ALLOWED_ICON_MIMES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Icon must be PNG, JPEG, or WebP",
-            )
-        if size <= 0 or size > settings.MEDIA_MAX_ICON_BYTES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Icon must be at most {settings.MEDIA_MAX_ICON_BYTES} bytes",
-            )
-        return content_type
-
     async def set_icon(
         self,
         organization: Organization,
@@ -55,7 +43,7 @@ class OrganizationIconService:
         file_name: str,
         content_type: str | None,
     ) -> Organization:
-        mime = self._validate_upload(content_type, len(file_bytes))
+        body, mime = validate_and_reencode_image(file_bytes)
         await self._remove_icon_media(organization, delete_files=True)
 
         media_id = uuid.uuid4()
@@ -63,7 +51,7 @@ class OrganizationIconService:
         rel_path = Path("orgs") / str(organization.id) / f"{media_id}{ext}"
         abs_path = self._root / rel_path
         abs_path.parent.mkdir(parents=True, exist_ok=True)
-        abs_path.write_bytes(file_bytes)
+        abs_path.write_bytes(body)
 
         media = Media(
             id=media_id,
@@ -73,7 +61,7 @@ class OrganizationIconService:
             storage_key=str(rel_path),
             file_name=file_name or f"icon{ext}",
             mime_type=mime,
-            file_size=len(file_bytes),
+            file_size=len(body),
             purpose=ORG_ICON_PURPOSE,
         )
         self._db.add(media)

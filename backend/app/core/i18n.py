@@ -4,7 +4,9 @@ Internationalization (i18n) utilities.
 Provides helpers for resolving translated content from JSONB fields
 based on user locale with appropriate fallbacks.
 """
-from typing import Any, Optional
+from typing import Optional
+
+UI_LOCALES = frozenset({"en", "nl"})
 
 
 def resolve_translation(
@@ -80,6 +82,41 @@ def parse_accept_language(header: Optional[str]) -> str:
     if first_lang:
         return first_lang.split("-")[0].split("_")[0].lower()
 
+    return "en"
+
+
+def parse_stored_locale_from_header(accept_language: Optional[str]) -> str:
+    """
+    Locale to persist on user profile from Accept-Language (supported UI locales only).
+    """
+    if not accept_language:
+        return "en"
+    first_lang = accept_language.split(",")[0].split(";")[0].strip()
+    base_lang = first_lang.split("-")[0].split("_")[0].lower()
+    if base_lang in UI_LOCALES:
+        return base_lang
+    return "en"
+
+
+def resolve_ui_locale(locale: Optional[str]) -> str:
+    """Map any stored locale to a frontend route prefix (en or nl)."""
+    if not locale:
+        return "en"
+    lang = locale.split("-")[0].split("_")[0].lower()
+    if lang == "nl":
+        return "nl"
+    return "en"
+
+
+def resolve_email_locale(locale: Optional[str]) -> str:
+    """Locale for outbound email copy (en, nl, or fr)."""
+    if not locale:
+        return "en"
+    loc = locale.lower()
+    if loc.startswith("nl"):
+        return "nl"
+    if loc.startswith("fr"):
+        return "fr"
     return "en"
 
 

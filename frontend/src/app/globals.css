@@ -98,4 +98,13 @@
   .text-gradient {
     @apply bg-clip-text text-transparent bg-gradient-to-r from-ludis-primary to-ludis-accent;
   }
+
+  /* TipTap Placeholder extension */
+  .ProseMirror p.is-editor-empty:first-child::before {
+    @apply text-slate-400 dark:text-slate-500;
+    content: attr(data-placeholder);
+    float: left;
+    height: 0;
+    pointer-events: none;
+  }
 }

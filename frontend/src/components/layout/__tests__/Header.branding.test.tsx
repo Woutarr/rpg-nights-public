@@ -10,7 +10,7 @@ jest.mock('@/i18n/routing', () => ({
     <a href={href}>{children}</a>
   ),
   useRouter: () => ({ push: jest.fn() }),
-  usePathname: () => '/my/bookings',
+  usePathname: () => '/my/history',
 }));
 
 jest.mock('@/contexts/AuthContext', () => ({

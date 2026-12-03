@@ -8,6 +8,7 @@ from app.domain.shared.entity import Base
 
 from app.domain.organization.entity import Organization, OrganizationMembership
 from app.domain.user.entity import User
+from app.domain.user.totp_backup_code import UserTotpBackupCode
 from app.domain.game.entity import GameCategory, Game
 from app.domain.media.entity import Media, AuditLog
 from app.domain.messaging.entity import (
@@ -15,6 +16,11 @@ from app.domain.messaging.entity import (
     OrgMessageRun,
     OrgMessageSchedule,
     WhatsappAuthKey,
+)
+from app.domain.gm_credit.entity import (
+    GmCreditLedgerEntry,
+    GmCreditRedemption,
+    GmCreditStore,
 )
 from app.domain.night.entity import (
     GameSystem,
@@ -33,6 +39,7 @@ __all__ = [
     "Organization",
     "OrganizationMembership",
     "User",
+    "UserTotpBackupCode",
     "GameCategory",
     "Game",
     "Media",
@@ -50,4 +57,7 @@ __all__ = [
     "OrgMessageRun",
     "OrgChannelIntegration",
     "WhatsappAuthKey",
+    "GmCreditStore",
+    "GmCreditLedgerEntry",
+    "GmCreditRedemption",
 ]

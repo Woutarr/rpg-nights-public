@@ -34,6 +34,28 @@ describe('DataGrid', () => {
     expect(onPageChange).toHaveBeenCalledWith(5);
   });
 
+  it('marks selected row when selectedKey is set', () => {
+    render(
+      <DataGrid
+        rows={[
+          { id: '1', name: 'Alpha' },
+          { id: '2', name: 'Beta' },
+        ]}
+        columns={columns}
+        rowKey={(r) => r.id}
+        total={2}
+        skip={0}
+        pageSize={25}
+        onPageChange={jest.fn()}
+        selectedKey="1"
+        previousLabel="Prev"
+        nextLabel="Next"
+      />
+    );
+    const selected = screen.getByText('Alpha').closest('tr');
+    expect(selected).toHaveAttribute('aria-selected', 'true');
+  });
+
   it('renders mobile cards', () => {
     render(
       <DataGrid

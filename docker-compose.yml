@@ -67,6 +67,8 @@ services:
     env_file:
       - .env
     environment:
+      DEBUG: ${DEBUG:-true}
+      SUPERADMIN_MFA_REQUIRED: ${SUPERADMIN_MFA_REQUIRED:-false}
       MEDIA_ROOT: /app/media
       WHATSAPP_SIDECAR_URL: http://sl-whatsapp:3001
       WHATSAPP_INTERNAL_TOKEN: ${WHATSAPP_INTERNAL_TOKEN:-change-me-whatsapp-internal}

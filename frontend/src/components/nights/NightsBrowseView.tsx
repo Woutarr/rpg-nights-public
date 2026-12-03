@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { NightTableCard } from '@/components/nights/NightTableCard';
 import type { NightTable } from '@/lib/api/endpoints/nights';
 import { scopedPath } from '@/lib/orgPaths';
+import { isSuperAdmin } from '@/lib/auth/roles';
 
 export interface NightsBrowseViewProps {
   fixedOrganizationId?: string;
@@ -54,7 +55,7 @@ export function NightsBrowseView({
   }, [isAuthenticated, fixedOrganizationId]);
 
   useEffect(() => {
-    if (!isAuthenticated) {
+    if (!isAuthenticated || isSuperAdmin(user)) {
       setCanHost(false);
       return;
     }
@@ -66,7 +67,7 @@ export function NightsBrowseView({
         setCanHost(hosts.length > 0);
       }
     });
-  }, [isAuthenticated, fixedOrganizationId]);
+  }, [isAuthenticated, user, fixedOrganizationId]);
 
   useEffect(() => {
     if (!organizationId) {

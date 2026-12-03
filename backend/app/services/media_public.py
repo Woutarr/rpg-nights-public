@@ -7,7 +7,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.media.entity import Media
 
-PUBLIC_MEDIA_PURPOSES = frozenset({"ORG_ICON", "GAME_SYSTEM_IMAGE"})
+PUBLIC_MEDIA_PURPOSES = frozenset(
+    {"ORG_ICON", "GAME_SYSTEM_IMAGE", "NIGHT_TABLE_IMAGE"}
+)
 
 
 async def get_public_media(db: AsyncSession, media_id: UUID) -> Media:

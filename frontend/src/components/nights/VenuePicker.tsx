@@ -17,6 +17,10 @@ export function VenuePicker({ organizationId, occurrenceId, onSelect }: VenuePic
   const [rooms, setRooms] = useState<Room[]>([]);
   const [tables, setTables] = useState<RoomTable[]>([]);
   const [takenIds, setTakenIds] = useState<Set<string>>(new Set());
+  const [blockedVenueIds, setBlockedVenueIds] = useState<Set<string>>(new Set());
+  const [blockedRoomIds, setBlockedRoomIds] = useState<Set<string>>(new Set());
+  const [blockedTableIds, setBlockedTableIds] = useState<Set<string>>(new Set());
+  const [occurrenceConstraintsLoaded, setOccurrenceConstraintsLoaded] = useState(false);
 
   const [venueId, setVenueId] = useState('');
   const [roomId, setRoomId] = useState('');
@@ -30,15 +34,71 @@ export function VenuePicker({ organizationId, occurrenceId, onSelect }: VenuePic
   }, [organizationId]);
 
   useEffect(() => {
-    if (!occurrenceId) return;
-    nightsApi.takenTablesForOccurrence(occurrenceId).then((res) => {
-      if (res.data) setTakenIds(new Set(res.data.room_table_ids));
+    if (!occurrenceId) {
+      setTakenIds(new Set());
+      setBlockedVenueIds(new Set());
+      setBlockedRoomIds(new Set());
+      setBlockedTableIds(new Set());
+      setOccurrenceConstraintsLoaded(false);
+      return;
+    }
+    setOccurrenceConstraintsLoaded(false);
+    Promise.all([
+      nightsApi.takenTablesForOccurrence(occurrenceId),
+      nightsApi.blockedResourcesForOccurrence(occurrenceId),
+    ]).then(([takenRes, blockedRes]) => {
+      if (takenRes.data) {
+        setTakenIds(new Set(takenRes.data.room_table_ids));
+      }
+      if (blockedRes.data) {
+        setBlockedVenueIds(new Set(blockedRes.data.venue_ids));
+        setBlockedRoomIds(new Set(blockedRes.data.room_ids));
+        setBlockedTableIds(new Set(blockedRes.data.room_table_ids));
+      }
+      setOccurrenceConstraintsLoaded(true);
     });
   }, [occurrenceId]);
 
   useEffect(() => {
-    if (venues.length === 1 && organizationId && !venueId) setVenueId(venues[0].id);
-  }, [venues, organizationId, venueId]);
+    if (!occurrenceConstraintsLoaded) return;
+    if (venueId && blockedVenueIds.has(venueId)) {
+      setVenueId('');
+      setRoomId('');
+      setTableId('');
+      return;
+    }
+    if (roomId && blockedRoomIds.has(roomId)) {
+      setRoomId('');
+      setTableId('');
+      return;
+    }
+    if (
+      tableId &&
+      (blockedTableIds.has(tableId) || takenIds.has(tableId))
+    ) {
+      setTableId('');
+    }
+  }, [
+    occurrenceConstraintsLoaded,
+    venueId,
+    roomId,
+    tableId,
+    blockedVenueIds,
+    blockedRoomIds,
+    blockedTableIds,
+    takenIds,
+  ]);
+
+  const isTableUnavailable = (id: string) =>
+    takenIds.has(id) || blockedTableIds.has(id);
+
+  useEffect(() => {
+    if (!occurrenceConstraintsLoaded) return;
+    if (venues.length === 1 && organizationId && !venueId) {
+      const only = venues[0];
+      if (!blockedVenueIds.has(only.id)) setVenueId(only.id);
+    }
+  }, [venues, organizationId, venueId, blockedVenueIds, occurrenceConstraintsLoaded]);
 
   useEffect(() => {
     if (!venueId) {
@@ -51,8 +111,12 @@ export function VenuePicker({ organizationId, occurrenceId, onSelect }: VenuePic
   }, [venueId]);
 
   useEffect(() => {
-    if (rooms.length === 1 && venueId && !roomId) setRoomId(rooms[0].id);
-  }, [rooms, venueId, roomId]);
+    if (!occurrenceConstraintsLoaded) return;
+    if (rooms.length === 1 && venueId && !roomId) {
+      const only = rooms[0];
+      if (!blockedRoomIds.has(only.id)) setRoomId(only.id);
+    }
+  }, [rooms, venueId, roomId, blockedRoomIds, occurrenceConstraintsLoaded]);
 
   useEffect(() => {
     if (!roomId) {
@@ -65,11 +129,12 @@ export function VenuePicker({ organizationId, occurrenceId, onSelect }: VenuePic
   }, [roomId]);
 
   useEffect(() => {
+    if (!occurrenceConstraintsLoaded) return;
     if (tables.length === 1 && roomId && !tableId) {
       const only = tables[0];
-      if (!takenIds.has(only.id)) setTableId(only.id);
+      if (!isTableUnavailable(only.id)) setTableId(only.id);
     }
-  }, [tables, roomId, tableId, takenIds]);
+  }, [tables, roomId, tableId, takenIds, blockedTableIds, occurrenceConstraintsLoaded]);
 
   const pathLabel = useMemo(() => {
     const venue = venues.find((v) => v.id === venueId);
@@ -80,14 +145,33 @@ export function VenuePicker({ organizationId, occurrenceId, onSelect }: VenuePic
   }, [venues, rooms, tables, venueId, roomId, tableId]);
 
   useEffect(() => {
-    if (tableId && pathLabel) onSelect(tableId, pathLabel);
-  }, [tableId, pathLabel, onSelect]);
+    if (tableId && pathLabel && !isTableUnavailable(tableId)) {
+      onSelect(tableId, pathLabel);
+    }
+  }, [tableId, pathLabel, onSelect, takenIds, blockedTableIds]);
 
-  const tableOptions = tables.map((tb) => ({
-    value: tb.id,
-    label: takenIds.has(tb.id) ? `${tb.label} (${t('taken')})` : tb.label,
-    disabled: takenIds.has(tb.id),
+  const venueOptions = venues.map((v) => ({
+    value: v.id,
+    label: blockedVenueIds.has(v.id) ? `${v.name} (${t('closed')})` : v.name,
+    disabled: blockedVenueIds.has(v.id),
   }));
+
+  const roomOptions = rooms.map((r) => ({
+    value: r.id,
+    label: blockedRoomIds.has(r.id) ? `${r.name} (${t('closed')})` : r.name,
+    disabled: blockedRoomIds.has(r.id),
+  }));
+
+  const tableOptions = tables.map((tb) => {
+    const closed = blockedTableIds.has(tb.id);
+    const taken = takenIds.has(tb.id);
+    const suffix = closed ? t('closed') : taken ? t('taken') : null;
+    return {
+      value: tb.id,
+      label: suffix ? `${tb.label} (${suffix})` : tb.label,
+      disabled: closed || taken,
+    };
+  });
 
   return (
     <div className="rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-2">
@@ -108,7 +192,7 @@ export function VenuePicker({ organizationId, occurrenceId, onSelect }: VenuePic
             setRoomId('');
             setTableId('');
           }}
-          options={venues.map((v) => ({ value: v.id, label: v.name }))}
+          options={venueOptions}
           placeholder="—"
           disabled={!organizationId}
         />
@@ -119,7 +203,7 @@ export function VenuePicker({ organizationId, occurrenceId, onSelect }: VenuePic
             setRoomId(e.target.value);
             setTableId('');
           }}
-          options={rooms.map((r) => ({ value: r.id, label: r.name }))}
+          options={roomOptions}
           placeholder="—"
           disabled={!venueId}
         />

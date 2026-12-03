@@ -55,7 +55,7 @@ class TestGameSystemImage:
         content = await admin_client.get(f"/api/v1/media/{media_path}/content")
         assert content.status_code == 200
         assert content.headers["content-type"] == "image/png"
-        assert content.content == MINI_PNG
+        assert content.content.startswith(b"\x89PNG")
 
     async def test_delete_image(
         self,

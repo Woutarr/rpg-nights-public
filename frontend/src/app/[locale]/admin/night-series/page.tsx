@@ -2,13 +2,26 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Button, Input, Card, Select, Modal, Checkbox } from '@/components/ui';
-import { TIMEZONE_OPTIONS } from '@/lib/timezones';
+import { Button, Input, Card, Select, Modal, Checkbox, ConfirmDialog, Badge } from '@/components/ui';
+import { cn, formatDate, formatTime } from '@/lib/utils';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
-import { nightsApi, NightSeries, NightSeriesFrequency, OrganizationSummary } from '@/lib/api';
-import { organizationsApi, Organization } from '@/lib/api/endpoints/organizations';
+import {
+  OccurrenceResourceTree,
+  type ResourceBlockTarget,
+  type ResourceReopenTarget,
+  type VenueTreeNode,
+} from '@/components/admin/OccurrenceResourceTree';
+import {
+  nightsApi,
+  NightOccurrence,
+  NightOccurrencePlayerVisibility,
+  NightResourceBlock,
+  NightSeries,
+  NightSeriesFrequency,
+  OrganizationSummary,
+} from '@/lib/api';
 import { useToast } from '@/contexts/ToastContext';
 
 const WEEKDAYS = [
@@ -26,6 +39,13 @@ const DAYS_OF_MONTH = Array.from({ length: 31 }, (_, i) => ({
   label: String(i + 1),
 }));
 
+const HORIZON_OPTIONS = [
+  { value: '1', label: '1' },
+  { value: '2', label: '2' },
+  { value: '3', label: '3' },
+  { value: '4', label: '4' },
+];
+
 function defaultOccursOn(): string {
   const d = new Date();
   d.setDate(d.getDate() + 7);
@@ -36,11 +56,21 @@ export default function AdminNightSeriesPage() {
   const t = useTranslations('Nights');
   const tNav = useTranslations('SuperAdmin');
   const tCommon = useTranslations('Common');
-  const tAdmin = useTranslations('SuperAdmin.organizations');
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
-  const { showError } = useToast();
+  const { showError, showSuccess } = useToast();
+  const [anchorDate, setAnchorDate] = useState(defaultOccursOn);
+  const [monthlyMode, setMonthlyMode] = useState<'day' | 'nth'>('day');
+  const [weekOfMonth, setWeekOfMonth] = useState('1');
+  const [occurrencesBySeries, setOccurrencesBySeries] = useState<Record<string, NightOccurrence[]>>({});
+  const [blocksByOccurrence, setBlocksByOccurrence] = useState<Record<string, NightResourceBlock[]>>({});
+  const [occurrenceAction, setOccurrenceAction] = useState<{
+    id: string;
+    action: 'cancel' | 'restore';
+  } | null>(null);
+  const [blockTarget, setBlockTarget] = useState<ResourceBlockTarget | null>(null);
+  const [reopenTarget, setReopenTarget] = useState<ResourceReopenTarget | null>(null);
+  const [venueTree, setVenueTree] = useState<VenueTreeNode[]>([]);
   const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
-  const [myOrg, setMyOrg] = useState<Organization | null>(null);
   const [series, setSeries] = useState<NightSeries[]>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -51,8 +81,22 @@ export default function AdminNightSeriesPage() {
   const [dayOfMonth, setDayOfMonth] = useState('15');
   const [occursOn, setOccursOn] = useState(defaultOccursOn);
   const [waitlistEnabled, setWaitlistEnabled] = useState(true);
+  const [createVisibleCount, setCreateVisibleCount] = useState('1');
+  const [seriesVisibleCounts, setSeriesVisibleCounts] = useState<Record<string, string>>({});
+  const [savingSeriesId, setSavingSeriesId] = useState<string | null>(null);
+  const [expandedSeriesId, setExpandedSeriesId] = useState<string | null>(null);
 
-  const load = () => nightsApi.listSeries().then((r) => r.data && setSeries(r.data));
+  const load = () =>
+    nightsApi.listSeries().then((r) => {
+      if (r.data) {
+        setSeries(r.data);
+        setSeriesVisibleCounts(
+          Object.fromEntries(
+            r.data.map((s) => [s.id, String(s.visible_occurrence_count ?? 1)])
+          )
+        );
+      }
+    });
 
   useEffect(() => {
     load();
@@ -62,30 +106,7 @@ export default function AdminNightSeriesPage() {
   useEffect(() => {
     if (!lockedOrgId) return;
     setOrganizationId(lockedOrgId);
-    organizationsApi.listAdmin().then((r) => {
-      const org = r.data?.find((o) => o.id === lockedOrgId);
-      if (org) setMyOrg(org);
-    });
   }, [lockedOrgId]);
-
-  const togglePublic = async () => {
-    if (!myOrg) return;
-    const res = await organizationsApi.updatePublicFlag(myOrg.id, !myOrg.is_public);
-    if (res.error) showError(res.error.message);
-    else if (res.data) setMyOrg(res.data);
-  };
-
-  const saveTimezone = async (timezone: string) => {
-    if (!myOrg) return;
-    const res = await organizationsApi.updateTimezone(myOrg.id, timezone);
-    if (res.error) showError(res.error.message);
-    else if (res.data) setMyOrg(res.data);
-  };
-
-  const orgOptions = useMemo(
-    () => organizations.map((o) => ({ value: o.id, label: o.name })),
-    [organizations]
-  );
 
   const visibleSeries = useMemo(() => {
     if (!organizationId) return series;
@@ -103,10 +124,18 @@ export default function AdminNightSeriesPage() {
       local_start_time: '19:00:00',
       local_end_time: '23:00:00',
       frequency,
-      weekday: frequency === 'WEEKLY' ? Number(weekday) : undefined,
-      day_of_month: frequency === 'MONTHLY' ? Number(dayOfMonth) : undefined,
+      weekday:
+        frequency === 'WEEKLY' || frequency === 'BIWEEKLY' || (frequency === 'MONTHLY' && monthlyMode === 'nth')
+          ? Number(weekday)
+          : undefined,
+      anchor_date: frequency === 'BIWEEKLY' ? anchorDate : undefined,
+      day_of_month:
+        frequency === 'MONTHLY' && monthlyMode === 'day' ? Number(dayOfMonth) : undefined,
+      week_of_month:
+        frequency === 'MONTHLY' && monthlyMode === 'nth' ? Number(weekOfMonth) : undefined,
       occurs_on: frequency === 'ONCE' ? occursOn : undefined,
       waitlist_enabled: waitlistEnabled,
+      visible_occurrence_count: Number(createVisibleCount),
     });
     setIsSubmitting(false);
     if (res.error) {
@@ -115,6 +144,208 @@ export default function AdminNightSeriesPage() {
     }
     closeModal();
     load();
+  };
+
+  const changeSeriesVisibleCount = async (seriesId: string, value: string) => {
+    const current = seriesVisibleCounts[seriesId] ?? '1';
+    if (current === value) return;
+    setSeriesVisibleCounts((prev) => ({ ...prev, [seriesId]: value }));
+    setSavingSeriesId(seriesId);
+    const res = await nightsApi.updateSeries(seriesId, {
+      visible_occurrence_count: Number(value),
+    });
+    setSavingSeriesId(null);
+    if (res.error) {
+      showError(res.error.message);
+      setSeriesVisibleCounts((prev) => ({ ...prev, [seriesId]: current }));
+      return;
+    }
+    showSuccess(t('visibleDatesSaved'));
+    void load();
+  };
+
+  const toggleManageDates = async (seriesId: string) => {
+    if (expandedSeriesId === seriesId) {
+      setExpandedSeriesId(null);
+      return;
+    }
+    setExpandedSeriesId(seriesId);
+    await loadOccurrences(seriesId);
+  };
+
+  const loadOccurrences = async (seriesId: string) => {
+    const res = await nightsApi.listSeriesOccurrences(seriesId);
+    if (res.data) {
+      setOccurrencesBySeries((prev) => ({ ...prev, [seriesId]: res.data! }));
+      const blockEntries = await Promise.all(
+        res.data.map(async (occ) => {
+          const blocks = await nightsApi.listResourceBlocks(occ.id);
+          return [occ.id, blocks.data ?? []] as const;
+        })
+      );
+      setBlocksByOccurrence((prev) => ({
+        ...prev,
+        ...Object.fromEntries(blockEntries),
+      }));
+    }
+    const orgId = lockedOrgId || organizationId;
+    if (orgId) {
+      const v = await nightsApi.listVenues(orgId);
+      if (!v.data) {
+        setVenueTree([]);
+        return;
+      }
+      const tree: VenueTreeNode[] = await Promise.all(
+        v.data.map(async (venue) => {
+          const roomsRes = await nightsApi.listRooms(venue.id);
+          const rooms = await Promise.all(
+            (roomsRes.data ?? []).map(async (room) => {
+              const tablesRes = await nightsApi.listRoomTables(room.id);
+              return {
+                id: room.id,
+                venue_id: venue.id,
+                name: room.name,
+                tables: (tablesRes.data ?? []).map((table) => ({
+                  id: table.id,
+                  room_id: room.id,
+                  label: table.label,
+                })),
+              };
+            })
+          );
+          return { id: venue.id, name: venue.name, rooms };
+        })
+      );
+      setVenueTree(tree);
+    }
+  };
+
+  const reloadSeriesOccurrence = async (occurrenceId: string, seriesId: string) => {
+    await loadOccurrences(seriesId);
+    void occurrenceId;
+  };
+
+  const blockConfirmCopy = (target: ResourceBlockTarget) => {
+    if (target.kind === 'venue') {
+      return { title: t('blockVenueConfirmTitle'), message: t('blockVenueConfirmMessage') };
+    }
+    if (target.kind === 'room') {
+      return {
+        title: t('blockRoomConfirmTitle', { name: target.label }),
+        message: t('blockRoomConfirmMessage'),
+      };
+    }
+    return {
+      title: t('blockTableConfirmTitle', { name: target.label }),
+      message: t('blockTableConfirmMessage'),
+    };
+  };
+
+  const applyResourceBlock = async () => {
+    if (!blockTarget) return;
+    const { occurrenceId, kind, resourceId } = blockTarget;
+    const seriesId = Object.entries(occurrencesBySeries).find(([, rows]) =>
+      rows.some((o) => o.id === occurrenceId)
+    )?.[0];
+    const body =
+      kind === 'venue'
+        ? { venue_id: resourceId }
+        : kind === 'room'
+          ? { room_id: resourceId }
+          : { room_table_id: resourceId };
+    const res = await nightsApi.createResourceBlock(occurrenceId, body);
+    setBlockTarget(null);
+    if (res.error) {
+      showError(res.error.message);
+      return;
+    }
+    showSuccess(t('venueBlocked', { count: res.data?.tables_cancelled ?? 0 }));
+    if (seriesId) await reloadSeriesOccurrence(occurrenceId, seriesId);
+  };
+
+  const applyResourceReopen = async () => {
+    if (!reopenTarget) return;
+    const { occurrenceId, blockId } = reopenTarget;
+    const seriesId = Object.entries(occurrencesBySeries).find(([, rows]) =>
+      rows.some((o) => o.id === occurrenceId)
+    )?.[0];
+    const res = await nightsApi.deleteResourceBlock(occurrenceId, blockId);
+    setReopenTarget(null);
+    if (res.error) {
+      showError(res.error.message);
+      return;
+    }
+    showSuccess(
+      t('venueReopened', {
+        tables: res.data?.tables_restored ?? 0,
+        bookings: res.data?.restored_booking_count ?? 0,
+      })
+    );
+    if (seriesId) await reloadSeriesOccurrence(occurrenceId, seriesId);
+  };
+
+  const setVisibility = async (
+    occurrenceId: string,
+    player_visibility: NightOccurrencePlayerVisibility
+  ) => {
+    const seriesId = Object.entries(occurrencesBySeries).find(([, rows]) =>
+      rows.some((o) => o.id === occurrenceId)
+    )?.[0];
+    const res = await nightsApi.updateOccurrencePlayerVisibility(occurrenceId, player_visibility);
+    if (res.error) {
+      showError(res.error.message);
+      return;
+    }
+    showSuccess(t('visibilityUpdated'));
+    if (seriesId && res.data) {
+      setOccurrencesBySeries((prev) => ({
+        ...prev,
+        [seriesId]: (prev[seriesId] ?? []).map((o) =>
+          o.id === occurrenceId ? { ...o, ...res.data! } : o
+        ),
+      }));
+    }
+  };
+
+  const runOccurrenceAction = async () => {
+    if (!occurrenceAction) return;
+    const { id, action } = occurrenceAction;
+    const res =
+      action === 'cancel'
+        ? await nightsApi.cancelOccurrence(id)
+        : await nightsApi.restoreOccurrence(id);
+    setOccurrenceAction(null);
+    if (res.error) {
+      showError(res.error.message);
+      return;
+    }
+    showSuccess(action === 'cancel' ? t('occurrenceCancelled') : t('occurrenceRestored'));
+    const seriesId = Object.entries(occurrencesBySeries).find(([, rows]) =>
+      rows.some((o) => o.id === id)
+    )?.[0];
+    if (seriesId) await loadOccurrences(seriesId);
+  };
+
+  const occurrenceVisibilityOptions = useMemo(
+    () => [
+      { value: 'AUTO', label: t('followSeries') },
+      { value: 'OPEN', label: t('showToPlayers') },
+      { value: 'HIDDEN', label: t('hideFromPlayers') },
+    ],
+    [t]
+  );
+
+  const occurrenceStatusBadge = (occ: NightOccurrence) => {
+    if (occ.status === 'CANCELLED') {
+      return <Badge variant="default">{occ.status}</Badge>;
+    }
+    if (occ.player_visibility === 'HIDDEN') {
+      return <Badge variant="default">{t('dateHidden')}</Badge>;
+    }
+    if (occ.bookable !== false) {
+      return <Badge variant="success">{t('dateOpen')}</Badge>;
+    }
+    return <Badge variant="warning">{t('dateNotOpenYet')}</Badge>;
   };
 
   return (
@@ -128,41 +359,173 @@ export default function AdminNightSeriesPage() {
         }
       />
 
-      {myOrg && (
-        <Card className="p-4 flex flex-wrap items-center justify-between gap-3">
-          <div>
-            <p className="font-medium text-slate-900 dark:text-white">{myOrg.name}</p>
-            <p className="text-sm text-slate-600 dark:text-slate-300">
-              {myOrg.is_public ? tAdmin('public') : tAdmin('private')}
-            </p>
-          </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <Select
-              label={tAdmin('timezone')}
-              value={myOrg.timezone}
-              onChange={(e) => void saveTimezone(e.target.value)}
-              options={[...TIMEZONE_OPTIONS]}
-            />
-            <Button variant="secondary" onClick={togglePublic}>
-              {myOrg.is_public ? tAdmin('makePrivate') : tAdmin('makePublic')}
-            </Button>
-          </div>
-        </Card>
-      )}
-
       {showOrgPicker && !organizationId ? <OrgScopeEmptyState /> : null}
 
-      <ul className="space-y-2">
-        {visibleSeries.map((s) => (
-          <li
-            key={s.id}
-            className="border border-slate-200 dark:border-slate-700 rounded p-3 text-sm text-slate-700 dark:text-slate-200"
-          >
-            <strong>{s.name}</strong> · {s.frequency.toLowerCase()}
-            {s.frequency === 'ONCE' && s.occurs_on ? <> · {s.occurs_on}</> : null}
-          </li>
-        ))}
-      </ul>
+      <div className="space-y-3">
+        {visibleSeries.map((s) => {
+          const isExpanded = expandedSeriesId === s.id;
+          const visibleCount = seriesVisibleCounts[s.id] ?? '1';
+          return (
+            <Card key={s.id}>
+              <Card.Header className="space-y-3">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                  <div className="min-w-0">
+                    <Card.Title className="text-base">
+                      {s.name}
+                      <span className="ml-2 font-normal text-slate-500 dark:text-slate-400">
+                        {s.frequency.toLowerCase()}
+                        {s.frequency === 'ONCE' && s.occurs_on ? ` · ${s.occurs_on}` : ''}
+                      </span>
+                    </Card.Title>
+                    <Card.Description className="mt-2">{t('visibleDatesHint')}</Card.Description>
+                  </div>
+                  <div className="flex flex-col gap-1 sm:items-end shrink-0">
+                    <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
+                      {t('visibleDatesLabel')}
+                    </span>
+                    <div
+                      className="inline-flex rounded-lg border border-slate-200 dark:border-slate-600 p-0.5"
+                      role="group"
+                      aria-label={t('visibleDatesLabel')}
+                    >
+                      {HORIZON_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          disabled={savingSeriesId === s.id}
+                          className={cn(
+                            'min-w-9 px-2.5 py-1 text-sm font-medium rounded-md transition-colors',
+                            visibleCount === opt.value
+                              ? 'bg-ludis-primary text-white shadow-sm'
+                              : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800',
+                            savingSeriesId === s.id && 'opacity-60'
+                          )}
+                          onClick={() => void changeSeriesVisibleCount(s.id, opt.value)}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => void toggleManageDates(s.id)}
+                >
+                  {isExpanded ? t('hideDates') : t('manageDates')}
+                </Button>
+              </Card.Header>
+              {isExpanded && occurrencesBySeries[s.id]?.length ? (
+                <Card.Content className="pt-0 space-y-3 border-t border-slate-200 dark:border-slate-700">
+                  {occurrencesBySeries[s.id].map((occ) => (
+                    <div
+                      key={occ.id}
+                      className="rounded-md bg-slate-50 dark:bg-slate-900/50 px-3 py-3 space-y-3 text-sm text-slate-700 dark:text-slate-200"
+                    >
+                      <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
+                        <div className="flex flex-wrap items-center gap-2 font-medium text-slate-900 dark:text-white">
+                          {formatDate(occ.starts_at, occ.organization_timezone)} ·{' '}
+                          {formatTime(occ.starts_at, occ.organization_timezone)}
+                          {occurrenceStatusBadge(occ)}
+                        </div>
+                        {occ.status === 'SCHEDULED' ? (
+                          <div className="flex flex-col gap-2 sm:flex-row sm:items-end sm:gap-3 w-full lg:w-auto lg:max-w-md">
+                            <div className="flex-1 min-w-[12rem]">
+                              <Select
+                                id={`occurrence-visibility-${occ.id}`}
+                                name={`occurrence-visibility-${occ.id}`}
+                                label={t('dateVisibilityLabel')}
+                                value={occ.player_visibility ?? 'AUTO'}
+                                onChange={(e) =>
+                                  void setVisibility(
+                                    occ.id,
+                                    e.target.value as NightOccurrencePlayerVisibility
+                                  )
+                                }
+                                options={occurrenceVisibilityOptions}
+                              />
+                            </div>
+                            <Button
+                              type="button"
+                              size="sm"
+                              variant="ghost"
+                              className="shrink-0"
+                              onClick={() => setOccurrenceAction({ id: occ.id, action: 'cancel' })}
+                            >
+                              {t('cancelDate')}
+                            </Button>
+                          </div>
+                        ) : (
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="ghost"
+                            className="self-start"
+                            onClick={() => setOccurrenceAction({ id: occ.id, action: 'restore' })}
+                          >
+                            {t('restoreDate')}
+                          </Button>
+                        )}
+                      </div>
+                      {occ.status === 'SCHEDULED' && venueTree.length > 0 ? (
+                        <OccurrenceResourceTree
+                          occurrenceId={occ.id}
+                          venueTree={venueTree}
+                          blocks={blocksByOccurrence[occ.id]}
+                          onRequestBlock={setBlockTarget}
+                          onRequestReopen={setReopenTarget}
+                        />
+                      ) : null}
+                    </div>
+                  ))}
+                </Card.Content>
+              ) : null}
+            </Card>
+          );
+        })}
+      </div>
+
+      <ConfirmDialog
+        isOpen={blockTarget !== null}
+        title={blockTarget ? blockConfirmCopy(blockTarget).title : ''}
+        message={blockTarget ? blockConfirmCopy(blockTarget).message : ''}
+        confirmLabel={tCommon('confirm')}
+        cancelLabel={tCommon('cancel')}
+        variant="warning"
+        onConfirm={() => void applyResourceBlock()}
+        onClose={() => setBlockTarget(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={reopenTarget !== null}
+        title={
+          reopenTarget
+            ? t('reopenResourceConfirmTitle', { name: reopenTarget.label })
+            : ''
+        }
+        message={t('reopenVenueConfirmMessage')}
+        confirmLabel={tCommon('confirm')}
+        cancelLabel={tCommon('cancel')}
+        variant="warning"
+        onConfirm={() => void applyResourceReopen()}
+        onClose={() => setReopenTarget(null)}
+      />
+
+      <ConfirmDialog
+        isOpen={occurrenceAction !== null}
+        title={occurrenceAction?.action === 'cancel' ? t('cancelDateConfirmTitle') : t('restoreDateConfirmTitle')}
+        message={
+          occurrenceAction?.action === 'cancel'
+            ? t('cancelDateConfirmMessage')
+            : t('restoreDateConfirmMessage')
+        }
+        confirmLabel={tCommon('confirm')}
+        cancelLabel={tCommon('cancel')}
+        onConfirm={() => void runOccurrenceAction()}
+        onClose={() => setOccurrenceAction(null)}
+      />
 
       <Modal
         isOpen={showCreateModal}
@@ -186,17 +549,45 @@ export default function AdminNightSeriesPage() {
       >
         <div className="space-y-3">
           <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} />
+          <div className="space-y-1">
+            <span className="text-sm font-medium text-slate-600 dark:text-slate-300">
+              {t('visibleDatesLabel')}
+            </span>
+            <p className="text-xs text-slate-500 dark:text-slate-400">{t('visibleDatesHint')}</p>
+            <div
+              className="inline-flex rounded-lg border border-slate-200 dark:border-slate-600 p-0.5 mt-2"
+              role="group"
+              aria-label={t('visibleDatesLabel')}
+            >
+              {HORIZON_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  className={cn(
+                    'min-w-9 px-2.5 py-1 text-sm font-medium rounded-md transition-colors',
+                    createVisibleCount === opt.value
+                      ? 'bg-ludis-primary text-white shadow-sm'
+                      : 'text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800'
+                  )}
+                  onClick={() => setCreateVisibleCount(opt.value)}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
           <Select
             label={t('frequency')}
             value={frequency}
             onChange={(e) => setFrequency(e.target.value as NightSeriesFrequency)}
             options={[
               { value: 'WEEKLY', label: t('frequencyWeekly') },
+              { value: 'BIWEEKLY', label: t('frequencyBiweekly') },
               { value: 'MONTHLY', label: t('frequencyMonthly') },
               { value: 'ONCE', label: t('frequencyOnce') },
             ]}
           />
-          {frequency === 'WEEKLY' && (
+          {(frequency === 'WEEKLY' || frequency === 'BIWEEKLY') && (
             <Select
               label={t('weekday')}
               value={weekday}
@@ -204,13 +595,55 @@ export default function AdminNightSeriesPage() {
               options={WEEKDAYS}
             />
           )}
-          {frequency === 'MONTHLY' && (
-            <Select
-              label={t('dayOfMonth')}
-              value={dayOfMonth}
-              onChange={(e) => setDayOfMonth(e.target.value)}
-              options={DAYS_OF_MONTH}
+          {frequency === 'BIWEEKLY' && (
+            <Input
+              label={t('anchorDate')}
+              type="date"
+              value={anchorDate}
+              onChange={(e) => setAnchorDate(e.target.value)}
             />
+          )}
+          {frequency === 'MONTHLY' && (
+            <>
+              <Select
+                label={t('monthlyMode')}
+                value={monthlyMode}
+                onChange={(e) => setMonthlyMode(e.target.value as 'day' | 'nth')}
+                options={[
+                  { value: 'day', label: t('monthlyByDay') },
+                  { value: 'nth', label: t('monthlyByWeekday') },
+                ]}
+              />
+              {monthlyMode === 'day' ? (
+                <Select
+                  label={t('dayOfMonth')}
+                  value={dayOfMonth}
+                  onChange={(e) => setDayOfMonth(e.target.value)}
+                  options={DAYS_OF_MONTH}
+                />
+              ) : (
+                <>
+                  <Select
+                    label={t('weekday')}
+                    value={weekday}
+                    onChange={(e) => setWeekday(e.target.value)}
+                    options={WEEKDAYS}
+                  />
+                  <Select
+                    label={t('weekOfMonth')}
+                    value={weekOfMonth}
+                    onChange={(e) => setWeekOfMonth(e.target.value)}
+                    options={[
+                      { value: '1', label: t('weekFirst') },
+                      { value: '2', label: t('weekSecond') },
+                      { value: '3', label: t('weekThird') },
+                      { value: '4', label: t('weekFourth') },
+                      { value: '-1', label: t('weekLast') },
+                    ]}
+                  />
+                </>
+              )}
+            </>
           )}
           {frequency === 'ONCE' && (
             <Input

@@ -82,18 +82,22 @@ class DiscordIntegrationService:
     async def _write_audit(
         self,
         user: User,
+        organization_id: UUID,
         integration_id: UUID,
         old_data: dict,
         new_data: dict,
     ) -> None:
+        from app.services.audit_service import sanitize_audit_data
+
         self.db.add(
             AuditLog(
                 user_id=user.id,
+                organization_id=organization_id,
                 action="UPDATE",
                 entity_type="org_channel_integration",
                 entity_id=integration_id,
-                old_data=old_data,
-                new_data=new_data,
+                old_data=sanitize_audit_data(old_data),
+                new_data=sanitize_audit_data(new_data),
             )
         )
 
@@ -129,7 +133,7 @@ class DiscordIntegrationService:
         }
         integration.configured_by_user_id = user.id
         integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
-        await self._write_audit(user, integration.id, old_audit, new_audit)
+        await self._write_audit(user, organization_id, integration.id, old_audit, new_audit)
         await self.db.commit()
         await self.db.refresh(integration)
         return await self._to_read(organization_id, integration)

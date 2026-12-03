@@ -1,57 +1,20 @@
 """Occurrence date generation for night series."""
+from __future__ import annotations
+
 from calendar import monthrange
 from datetime import date, datetime, timedelta, time
-from typing import Iterator
+from typing import Iterator, TYPE_CHECKING
+
 from zoneinfo import ZoneInfo
 
 from app.domain.shared.entity import NightSeriesFrequency
 
+if TYPE_CHECKING:
+    from app.domain.night.entity import NightSeries
+
 
 def _combine_local(tz: ZoneInfo, day: date, t: time) -> datetime:
     return datetime(day.year, day.month, day.day, t.hour, t.minute, t.second, tzinfo=tz)
-
-
-def iter_recurrence_dates(
-    frequency: str,
-    weekday: int | None,
-    day_of_month: int | None,
-    tz_name: str,
-    range_start: date,
-    range_end: date,
-    occurs_on: date | None = None,
-) -> Iterator[date]:
-    """Yield local calendar dates matching series recurrence within [range_start, range_end]."""
-    if frequency == NightSeriesFrequency.WEEKLY.value:
-        if weekday is None:
-            raise ValueError("weekday is required for weekly series")
-        current = range_start
-        while current <= range_end:
-            if current.weekday() == weekday:
-                yield current
-            current += timedelta(days=1)
-    elif frequency == NightSeriesFrequency.MONTHLY.value:
-        if day_of_month is None:
-            raise ValueError("day_of_month is required for monthly series")
-        year, month = range_start.year, range_start.month
-        end_year, end_month = range_end.year, range_end.month
-        while (year, month) <= (end_year, end_month):
-            last_day = monthrange(year, month)[1]
-            dom = min(day_of_month, last_day)
-            candidate = date(year, month, dom)
-            if range_start <= candidate <= range_end:
-                yield candidate
-            if month == 12:
-                year += 1
-                month = 1
-            else:
-                month += 1
-    elif frequency == NightSeriesFrequency.ONCE.value:
-        if occurs_on is None:
-            raise ValueError("occurs_on is required for one-off series")
-        if range_start <= occurs_on <= range_end:
-            yield occurs_on
-    else:
-        raise ValueError(f"Unknown frequency: {frequency}")
 
 
 def _monthly_occurrence_date(year: int, month: int, day_of_month: int) -> date:
@@ -59,32 +22,144 @@ def _monthly_occurrence_date(year: int, month: int, day_of_month: int) -> date:
     return date(year, month, min(day_of_month, last_day))
 
 
-def current_open_date(
-    frequency: str,
-    weekday: int | None,
-    day_of_month: int | None,
-    today: date,
-) -> date:
-    """The single local date that should be the open night.
+def _nth_weekday_in_month(year: int, month: int, weekday: int, week_of_month: int) -> date:
+    """week_of_month: 1-4 for nth occurrence, -1 for last."""
+    if week_of_month == -1:
+        last_day = monthrange(year, month)[1]
+        d = date(year, month, last_day)
+        while d.weekday() != weekday:
+            d -= timedelta(days=1)
+        return d
+    first = date(year, month, 1)
+    shift = (weekday - first.weekday()) % 7
+    candidate = first + timedelta(days=shift + 7 * (week_of_month - 1))
+    if candidate.month != month:
+        raise ValueError("week_of_month is out of range for this month")
+    return candidate
 
-    On a recurrence day, that day. Otherwise the next recurrence day.
-    One-off series are not handled here.
-    """
+
+def _monthly_by_nth_weekday(year: int, month: int, weekday: int, week_of_month: int) -> date:
+    try:
+        return _nth_weekday_in_month(year, month, weekday, week_of_month)
+    except ValueError:
+        return _nth_weekday_in_month(year, month, weekday, -1)
+
+
+def _biweekly_dates_from_anchor(
+    anchor: date,
+    weekday: int,
+    range_start: date,
+    range_end: date,
+) -> Iterator[date]:
+    if anchor.weekday() != weekday:
+        raise ValueError("anchor_date must fall on the series weekday")
+    d = anchor
+    if d < range_start:
+        delta_days = (range_start - d).days
+        steps = (delta_days + 13) // 14
+        d = d + timedelta(days=14 * steps)
+    while d <= range_end:
+        if d.weekday() == weekday:
+            yield d
+        d += timedelta(days=14)
+
+
+def iter_recurrence_dates_for_series(
+    series: "NightSeries",
+    range_start: date,
+    range_end: date,
+) -> Iterator[date]:
+    """Yield local calendar dates matching series recurrence within [range_start, range_end]."""
+    frequency = series.frequency
     if frequency == NightSeriesFrequency.WEEKLY.value:
-        if weekday is None:
+        if series.weekday is None:
             raise ValueError("weekday is required for weekly series")
-        days_ahead = (weekday - today.weekday()) % 7
-        return today + timedelta(days=days_ahead)
-    if frequency == NightSeriesFrequency.MONTHLY.value:
-        if day_of_month is None:
-            raise ValueError("day_of_month is required for monthly series")
-        this_month = _monthly_occurrence_date(today.year, today.month, day_of_month)
-        if today <= this_month:
-            return this_month
-        if today.month == 12:
-            return _monthly_occurrence_date(today.year + 1, 1, day_of_month)
-        return _monthly_occurrence_date(today.year, today.month + 1, day_of_month)
-    raise ValueError(f"current_open_date does not apply to frequency {frequency}")
+        current = range_start
+        while current <= range_end:
+            if current.weekday() == series.weekday:
+                yield current
+            current += timedelta(days=1)
+    elif frequency == NightSeriesFrequency.BIWEEKLY.value:
+        if series.weekday is None or series.anchor_date is None:
+            raise ValueError("weekday and anchor_date are required for biweekly series")
+        yield from _biweekly_dates_from_anchor(
+            series.anchor_date, series.weekday, range_start, range_end
+        )
+    elif frequency == NightSeriesFrequency.MONTHLY.value:
+        if series.week_of_month is not None:
+            if series.weekday is None:
+                raise ValueError("weekday is required for monthly nth-weekday series")
+            year, month = range_start.year, range_start.month
+            end_year, end_month = range_end.year, range_end.month
+            while (year, month) <= (end_year, end_month):
+                candidate = _monthly_by_nth_weekday(
+                    year, month, series.weekday, series.week_of_month
+                )
+                if range_start <= candidate <= range_end:
+                    yield candidate
+                if month == 12:
+                    year += 1
+                    month = 1
+                else:
+                    month += 1
+        elif series.day_of_month is not None:
+            year, month = range_start.year, range_start.month
+            end_year, end_month = range_end.year, range_end.month
+            while (year, month) <= (end_year, end_month):
+                candidate = _monthly_occurrence_date(year, month, series.day_of_month)
+                if range_start <= candidate <= range_end:
+                    yield candidate
+                if month == 12:
+                    year += 1
+                    month = 1
+                else:
+                    month += 1
+        else:
+            raise ValueError("day_of_month or week_of_month is required for monthly series")
+    elif frequency == NightSeriesFrequency.ONCE.value:
+        if series.occurs_on is None:
+            raise ValueError("occurs_on is required for one-off series")
+        if range_start <= series.occurs_on <= range_end:
+            yield series.occurs_on
+    else:
+        raise ValueError(f"Unknown frequency: {frequency}")
+
+
+def next_open_occurrence_local_dates(
+    series: "NightSeries",
+    today: date,
+    count: int,
+    now_local: datetime | None = None,
+) -> list[date]:
+    """Next `count` recurrence local dates that have not started yet (by calendar day).
+
+    For same-day nights that already started, that date is skipped.
+    """
+    if count < 1:
+        return []
+    if series.frequency == NightSeriesFrequency.ONCE.value:
+        if series.occurs_on is None:
+            return []
+        if series.occurs_on < today:
+            return []
+        if series.occurs_on == today and now_local is not None:
+            return [series.occurs_on] if count >= 1 else []
+        return [series.occurs_on][:count]
+
+    horizon_end = today + timedelta(days=366 * 3)
+    candidates = list(
+        iter_recurrence_dates_for_series(series, today, horizon_end)
+    )
+    if now_local is not None:
+        filtered: list[date] = []
+        for d in candidates:
+            if d < today:
+                continue
+            if d == today and now_local.time() >= series.local_start_time:
+                continue
+            filtered.append(d)
+        candidates = filtered
+    return candidates[:count]
 
 
 def occurrence_bounds_for_date(

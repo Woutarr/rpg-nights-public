@@ -66,63 +66,62 @@ const ERROR_TRANSLATIONS: Record<string, Record<string, string>> = {
   // Authentication errors
   'account deactivated': {
     en: 'Your account has been deactivated. Contact the administrator.',
-    fr: 'Votre compte a été désactivé. Contactez l\'administrateur.',
+    nl: 'Je account is gedeactiveerd. Neem contact op met de beheerder.',
   },
   'user not found': {
     en: 'Your session is no longer valid (often after a database reset). Please sign in again.',
     nl: 'Je sessie is niet meer geldig (vaak na een database-reset). Log opnieuw in.',
-    fr: 'Votre session n\'est plus valide (souvent après une réinitialisation de la base). Reconnectez-vous.',
   },
   // Time slot validations
   'start_time must be before end_time': {
     en: 'Start time must be before end time',
-    fr: 'L\'heure de début doit être avant l\'heure de fin',
+    nl: 'Starttijd moet vóór de eindtijd liggen',
   },
   'end_time must be after start_time': {
     en: 'End time must be after start time',
-    fr: 'L\'heure de fin doit être après l\'heure de début',
+    nl: 'Eindtijd moet na de starttijd liggen',
   },
   // Zone/table validations
   'already exists in this zone': {
     en: 'A table with this label already exists in this zone',
-    fr: 'Une table avec ce label existe déjà dans cette zone',
+    nl: 'Er bestaat al een tafel met dit label in deze zone',
   },
   'physical table not found': {
     en: 'Table not found',
-    fr: 'Table non trouvée',
+    nl: 'Tafel niet gevonden',
   },
   'zone not found': {
     en: 'Zone not found',
-    fr: 'Zone non trouvée',
+    nl: 'Zone niet gevonden',
   },
   // UUID/identifier validation errors (multiple patterns for different Pydantic/FastAPI versions)
   'string does not match regex': {
     en: 'Invalid identifier format',
-    fr: 'Format d\'identifiant invalide',
+    nl: 'Ongeldig identificatieformaat',
   },
   'the string did not match the expected pattern': {
     en: 'Invalid identifier format',
-    fr: 'Format d\'identifiant invalide',
+    nl: 'Ongeldig identificatieformaat',
   },
   'did not match the expected pattern': {
     en: 'Invalid identifier format',
-    fr: 'Format d\'identifiant invalide',
+    nl: 'Ongeldig identificatieformaat',
   },
   'not a valid uuid': {
     en: 'Invalid identifier format',
-    fr: 'Format d\'identifiant invalide',
+    nl: 'Ongeldig identificatieformaat',
   },
   'input should be a valid uuid': {
     en: 'Invalid identifier format',
-    fr: 'Format d\'identifiant invalide',
+    nl: 'Ongeldig identificatieformaat',
   },
   'invalid character': {
     en: 'Invalid identifier format',
-    fr: 'Format d\'identifiant invalide',
+    nl: 'Ongeldig identificatieformaat',
   },
   'uuid_parsing': {
     en: 'Invalid identifier format',
-    fr: 'Format d\'identifiant invalide',
+    nl: 'Ongeldig identificatieformaat',
   },
 };
 

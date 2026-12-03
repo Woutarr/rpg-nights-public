@@ -581,10 +581,10 @@ class TestEmailVerification:
 class TestLocale:
     """Tests for user locale handling."""
 
-    async def test_register_with_french_accept_language_saves_locale(
+    async def test_register_with_french_accept_language_defaults_to_english(
         self, client: AsyncClient, db_session: AsyncSession
     ):
-        """Register with Accept-Language: fr saves locale='fr' to user profile."""
+        """Register with Accept-Language: fr stores locale='en' (no French UI)."""
         payload = {
             "email": "french@example.com",
             "password": "securepassword123",
@@ -601,7 +601,29 @@ class TestLocale:
 
         assert response.status_code == 201
         data = response.json()
-        assert data["locale"] == "fr"
+        assert data["locale"] == "en"
+
+    async def test_register_with_dutch_accept_language_saves_locale(
+        self, client: AsyncClient, db_session: AsyncSession
+    ):
+        """Register with Accept-Language: nl saves locale='nl' to user profile."""
+        payload = {
+            "email": "dutch@example.com",
+            "password": "securepassword123",
+            "full_name": "Dutch User",
+            "organization_slug": REGISTER_ORG_SLUG,
+            "accept_privacy_policy": True,
+        }
+
+        response = await client.post(
+            "/api/v1/auth/register",
+            json=payload,
+            headers={"Accept-Language": "nl-NL,nl;q=0.9,en;q=0.8"},
+        )
+
+        assert response.status_code == 201
+        data = response.json()
+        assert data["locale"] == "nl"
 
     async def test_register_with_english_accept_language_saves_locale(
         self, client: AsyncClient, db_session: AsyncSession

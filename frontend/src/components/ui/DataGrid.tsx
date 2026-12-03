@@ -11,6 +11,8 @@ export type DataGridColumn<T> = {
   sortKey?: string;
   className?: string;
   hideOnMobile?: boolean;
+  /** Hidden between md and xl; shown in card list on mobile unless hideOnMobile */
+  hideUntilXl?: boolean;
   cell: (row: T) => ReactNode;
   mobileLabel?: string;
 };
@@ -28,6 +30,7 @@ interface DataGridProps<T> {
   onPageSizeChange?: (size: number) => void;
   pageSizeOptions?: number[];
   onRowClick?: (row: T) => void;
+  selectedKey?: string | null;
   emptyMessage?: string;
   previousLabel: string;
   nextLabel: string;
@@ -53,6 +56,7 @@ export function DataGrid<T>({
   onPageSizeChange,
   pageSizeOptions = [25, 50, 100],
   onRowClick,
+  selectedKey,
   emptyMessage,
   previousLabel,
   nextLabel,
@@ -63,8 +67,8 @@ export function DataGrid<T>({
 
   return (
     <div className="space-y-4">
-      <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700">
-        <table className="min-w-full text-sm">
+      <div className="hidden md:block overflow-x-auto rounded-lg border border-slate-200 dark:border-slate-700 max-w-full">
+        <table className="w-full max-w-full text-sm">
           <thead className="bg-slate-50 dark:bg-slate-800/80">
             <tr>
               {columns.map((col) => (
@@ -72,6 +76,7 @@ export function DataGrid<T>({
                   key={col.id}
                   className={cn(
                     'px-3 py-2 text-left font-medium text-slate-700 dark:text-slate-200',
+                    col.hideUntilXl && 'hidden xl:table-cell',
                     col.className
                   )}
                 >
@@ -104,22 +109,35 @@ export function DataGrid<T>({
                 </td>
               </tr>
             ) : (
-              rows.map((row) => (
+              rows.map((row) => {
+                const key = rowKey(row);
+                const isSelected = selectedKey != null && selectedKey === key;
+                return (
                 <tr
-                  key={rowKey(row)}
+                  key={key}
                   className={cn(
                     'border-t border-slate-100 dark:border-slate-800',
-                    onRowClick && 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40'
+                    onRowClick && 'cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/40',
+                    isSelected && 'bg-ludis-primary/10 hover:bg-ludis-primary/15'
                   )}
+                  aria-selected={isSelected}
                   onClick={() => onRowClick?.(row)}
                 >
                   {columns.map((col) => (
-                    <td key={col.id} className={cn('px-3 py-2', col.className)}>
+                    <td
+                      key={col.id}
+                      className={cn(
+                        'px-3 py-2',
+                        col.hideUntilXl && 'hidden xl:table-cell',
+                        col.className
+                      )}
+                    >
                       {col.cell(row)}
                     </td>
                   ))}
                 </tr>
-              ))
+              );
+              })
             )}
           </tbody>
         </table>
@@ -129,13 +147,18 @@ export function DataGrid<T>({
         {rows.length === 0 ? (
           <li className="text-center text-slate-500 py-6">{emptyMessage}</li>
         ) : (
-          rows.map((row) => (
+          rows.map((row) => {
+            const key = rowKey(row);
+            const isSelected = selectedKey != null && selectedKey === key;
+            return (
             <li
-              key={rowKey(row)}
+              key={key}
               className={cn(
                 'rounded-lg border border-slate-200 dark:border-slate-700 p-3 space-y-1',
-                onRowClick && 'cursor-pointer active:bg-slate-50 dark:active:bg-slate-800'
+                onRowClick && 'cursor-pointer active:bg-slate-50 dark:active:bg-slate-800',
+                isSelected && 'border-ludis-primary bg-ludis-primary/10'
               )}
+              aria-selected={isSelected}
               onClick={() => onRowClick?.(row)}
             >
               {columns
@@ -147,7 +170,8 @@ export function DataGrid<T>({
                   </div>
                 ))}
             </li>
-          ))
+          );
+          })
         )}
       </ul>
 

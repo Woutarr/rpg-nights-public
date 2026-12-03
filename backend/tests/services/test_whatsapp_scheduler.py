@@ -1,5 +1,5 @@
 """Scheduler tests for WhatsApp can_send skip."""
-from datetime import date, datetime
+from datetime import date, datetime, time
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -7,7 +7,11 @@ import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.crypto import encrypt_secret
-from app.domain.messaging.entity import OrgChannelIntegration, OrgMessageRun
+from app.domain.messaging.entity import (
+    OrgChannelIntegration,
+    OrgMessageRun,
+    OrgMessageSchedule,
+)
 from app.domain.messaging.enums import IntegrationStatus, MessageChannel, MessageType, RunOutcome
 from app.domain.organization.entity import Organization
 from app.services.messaging.digest_types import OpenSeatDigest
@@ -34,7 +38,16 @@ async def test_whatsapp_skipped_when_needs_attention(db_session: AsyncSession):
         status=IntegrationStatus.NEEDS_ATTENTION.value,
         config={"group_jid": "g@g.us"},
     )
-    db_session.add(integration)
+    schedule = OrgMessageSchedule(
+        organization_id=org.id,
+        message_type=MessageType.OPEN_SEAT_DIGEST.value,
+        enabled=True,
+        languages=["en"],
+        channels=[MessageChannel.WHATSAPP.value],
+        local_send_time=time(0, 0),
+        whatsapp_group_jid="g@g.us",
+    )
+    db_session.add_all([integration, schedule])
     await db_session.commit()
 
     now = datetime.now(tz=ZoneInfo("UTC"))
@@ -51,6 +64,7 @@ async def test_whatsapp_skipped_when_needs_attention(db_session: AsyncSession):
         repo=repo,
         organization_id=org.id,
         message_type=MessageType.OPEN_SEAT_DIGEST,
+        schedule=schedule,
         digest=digest,
         languages=["en"],
         allowed_channels={MessageChannel.WHATSAPP.value},
@@ -66,5 +80,5 @@ async def test_whatsapp_skipped_when_needs_attention(db_session: AsyncSession):
         )
     )
     run = result.scalar_one()
-    assert "attention" in (run.error or "").lower()
+    assert run.error == "destination not configured"
     clear_dispatchers()

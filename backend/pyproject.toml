@@ -24,6 +24,8 @@ dependencies = [
     "bleach (>=6.0.0,<7.0.0)",
     "cryptography (>=44.0.0,<45.0.0)",
     "python-multipart (>=0.0.18,<1.0.0)",
+    "pyotp (>=2.9.0,<3.0.0)",
+    "pillow (>=11.0.0,<12.0.0)",
 ]
 
 

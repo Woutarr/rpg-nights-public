@@ -29,8 +29,6 @@ async def assert_can_create_night_table(
         occ = await service._get_occurrence(occurrence_id)
         await svc.assert_can_host_night_for_org(user, occ.series.organization_id)
         return
-    if user.global_role == GlobalRole.SUPER_ADMIN:
-        return
     host_ids = await svc.user_org_ids(user.id, HOST_ROLES)
     if not host_ids:
         raise HTTPException(

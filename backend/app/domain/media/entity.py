@@ -60,6 +60,9 @@ class AuditLog(Base):
     user_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("users.id", ondelete="SET NULL"), nullable=True
     )
+    organization_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     action: Mapped[str] = mapped_column(String(50))  # CREATE, UPDATE, DELETE, LOGIN
     entity_type: Mapped[str] = mapped_column(String(50), index=True)
     entity_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), index=True)

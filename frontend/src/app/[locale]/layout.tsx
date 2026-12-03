@@ -64,7 +64,7 @@ export default async function LocaleLayout({
               <ToastProvider>
                 <div className="flex flex-col min-h-screen">
                   <Header />
-                  <main className="flex-1 container mx-auto px-4 py-8">
+                  <main className="flex-1 mx-auto w-full max-w-[96rem] px-4 sm:px-6 py-8">
                     <EmailVerificationBanner />
                     {children}
                   </main>
@@ -73,7 +73,7 @@ export default async function LocaleLayout({
                     style={{ borderColor: 'var(--color-border)' }}
                   >
                     <div
-                      className="container mx-auto px-4 text-center text-sm"
+                      className="mx-auto w-full max-w-[96rem] px-4 sm:px-6 text-center text-sm"
                       style={{ color: 'var(--color-text-muted)' }}
                     >
                       Structura Ludis &copy; {new Date().getFullYear()}

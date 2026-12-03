@@ -2,7 +2,9 @@
 Test fixtures and configuration.
 """
 from collections.abc import AsyncGenerator
+from datetime import datetime, time, timedelta
 from uuid import UUID, uuid4
+from zoneinfo import ZoneInfo
 
 import pytest
 from httpx import ASGITransport, AsyncClient
@@ -16,6 +18,12 @@ from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.main import app
 
 TEST_DATABASE_URL = settings.DATABASE_URL
+
+
+@pytest.fixture(autouse=True)
+def default_superadmin_mfa_off(monkeypatch):
+    """Local tests skip superadmin MFA unless a test overrides this."""
+    monkeypatch.setattr(settings, "SUPERADMIN_MFA_REQUIRED", False)
 
 
 @pytest.fixture
@@ -77,6 +85,7 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
             "game_categories",
             "media",
             "audit_logs",
+            "user_totp_backup_codes",
             "users",
             "org_message_runs",
             "org_message_schedules",
@@ -105,6 +114,76 @@ async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
         yield ac
 
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def night_venue(db_session: AsyncSession, test_organization: dict) -> dict:
+    from app.domain.night.entity import Room, RoomTable, Venue
+
+    org_id = UUID(test_organization["id"])
+    venue = Venue(
+        id=uuid4(),
+        organization_id=org_id,
+        name="Community Hall",
+        address="Main 1",
+    )
+    room = Room(id=uuid4(), venue_id=venue.id, name="Basement")
+    venue.rooms = [room]
+    table = RoomTable(id=uuid4(), room_id=room.id, label="T1")
+    room.tables = [table]
+    db_session.add(venue)
+    await db_session.commit()
+    return {
+        "organization_id": str(org_id),
+        "venue_id": str(venue.id),
+        "room_id": str(room.id),
+        "room_table_id": str(table.id),
+    }
+
+
+@pytest.fixture
+async def night_stack(db_session: AsyncSession, night_venue: dict) -> dict:
+    from app.domain.night.entity import NightOccurrence, NightSeries
+    from app.domain.shared.entity import (
+        NightOccurrenceStatus,
+        NightSeriesFrequency,
+    )
+
+    tz = ZoneInfo("Europe/Amsterdam")
+    now_local = datetime.now(tz=tz)
+    days_ahead = (2 - now_local.date().weekday()) % 7
+    night = now_local.date() + timedelta(days=days_ahead)
+    start = datetime(night.year, night.month, night.day, 19, 0, tzinfo=tz)
+    if start <= now_local:
+        night = night + timedelta(days=7)
+        start = datetime(night.year, night.month, night.day, 19, 0, tzinfo=tz)
+    end = start + timedelta(hours=4)
+    series = NightSeries(
+        id=uuid4(),
+        organization_id=UUID(night_venue["organization_id"]),
+        name="Wednesday RPG",
+        local_start_time=time(19, 0),
+        local_end_time=time(23, 0),
+        frequency=NightSeriesFrequency.WEEKLY.value,
+        weekday=2,
+    )
+    db_session.add(series)
+    await db_session.flush()
+    occ = NightOccurrence(
+        id=uuid4(),
+        series_id=series.id,
+        starts_at=start.astimezone(ZoneInfo("UTC")),
+        ends_at=end.astimezone(ZoneInfo("UTC")),
+        status=NightOccurrenceStatus.SCHEDULED.value,
+    )
+    db_session.add(occ)
+    await db_session.commit()
+    return {
+        **night_venue,
+        "series_id": str(series.id),
+        "occurrence_id": str(occ.id),
+        "occurrence_start": start,
+    }
 
 
 @pytest.fixture

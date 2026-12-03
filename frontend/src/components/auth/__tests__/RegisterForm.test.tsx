@@ -30,10 +30,16 @@ describe('RegisterForm', () => {
     expect(screen.getByLabelText('confirmPassword')).toBeInTheDocument();
   });
 
+  it('shows organisation picker without slug text field', async () => {
+    render(<RegisterForm />);
+    expect(await screen.findByText('Test Org')).toBeInTheDocument();
+    expect(screen.queryByLabelText('organizationSlug')).not.toBeInTheDocument();
+  });
+
   it('renders privacy policy checkbox', () => {
     render(<RegisterForm />);
     expect(screen.getByRole('checkbox')).toBeInTheDocument();
-    expect(screen.getByText(/politique de confidentialité/i)).toBeInTheDocument();
+    expect(screen.getByText('privacyConsent')).toBeInTheDocument();
   });
 
   it('renders submit button', () => {
@@ -49,13 +55,14 @@ describe('RegisterForm', () => {
     });
 
     // Should show strength indicator (label varies based on strength)
-    expect(screen.getByText(/Faible|Moyen|Fort/)).toBeInTheDocument();
+    expect(screen.getByText(/passwordWeak|passwordMedium|passwordStrong/)).toBeInTheDocument();
   });
 
   it('calls register on valid form submission', async () => {
     mockRegister.mockResolvedValue({ success: true });
 
     render(<RegisterForm />);
+    await screen.findByText('Test Org');
 
     fireEvent.change(screen.getByLabelText('email'), {
       target: { value: 'test@example.com' },
@@ -69,7 +76,7 @@ describe('RegisterForm', () => {
     fireEvent.change(screen.getByLabelText('confirmPassword'), {
       target: { value: 'securepassword123' },
     });
-    fireEvent.change(screen.getByLabelText('organizationSlug'), {
+    fireEvent.change(screen.getByRole('combobox'), {
       target: { value: 'test-org' },
     });
     fireEvent.click(screen.getByRole('checkbox'));
@@ -108,12 +115,14 @@ describe('RegisterForm', () => {
       );
     });
     expect(screen.queryByLabelText('organizationSlug')).not.toBeInTheDocument();
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
   });
 
   it('shows success message on successful registration', async () => {
     mockRegister.mockResolvedValue({ success: true });
 
     render(<RegisterForm />);
+    await screen.findByText('Test Org');
 
     fireEvent.change(screen.getByLabelText('email'), {
       target: { value: 'test@example.com' },
@@ -124,14 +133,14 @@ describe('RegisterForm', () => {
     fireEvent.change(screen.getByLabelText('confirmPassword'), {
       target: { value: 'securepassword123' },
     });
-    fireEvent.change(screen.getByLabelText('organizationSlug'), {
+    fireEvent.change(screen.getByRole('combobox'), {
       target: { value: 'test-org' },
     });
     fireEvent.click(screen.getByRole('checkbox'));
     fireEvent.click(screen.getByRole('button', { name: 'registerButton' }));
 
     await waitFor(() => {
-      // Shows email verification message (translation key in tests)
+      // Shows email verification message (translation keys in tests)
       expect(screen.getByText('registrationSuccess')).toBeInTheDocument();
       expect(screen.getByText('checkYourEmail')).toBeInTheDocument();
     });
@@ -144,6 +153,7 @@ describe('RegisterForm', () => {
     });
 
     render(<RegisterForm />);
+    await screen.findByText('Test Org');
 
     fireEvent.change(screen.getByLabelText('email'), {
       target: { value: 'existing@example.com' },
@@ -154,7 +164,7 @@ describe('RegisterForm', () => {
     fireEvent.change(screen.getByLabelText('confirmPassword'), {
       target: { value: 'securepassword123' },
     });
-    fireEvent.change(screen.getByLabelText('organizationSlug'), {
+    fireEvent.change(screen.getByRole('combobox'), {
       target: { value: 'test-org' },
     });
     fireEvent.click(screen.getByRole('checkbox'));

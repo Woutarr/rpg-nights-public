@@ -16,7 +16,18 @@ from app.core.database import get_db
 from app.core.email import EmailMessage, get_email_backend
 from app.core.security import get_password_hash
 from app.core.templates import render_password_reset, render_password_changed
-from app.domain.auth.schemas import LoginRequest, RegisterRequest, Token
+from app.domain.auth.schemas import (
+    LoginRequest,
+    LoginResponse,
+    MfaSetupConfirmRequest,
+    MfaSetupStartResponse,
+    MfaTokenRequest,
+    MfaVerifyRequest,
+    MfaVerifyResponse,
+    RegisterRequest,
+    Token,
+)
+from app.services.superadmin_mfa_service import MfaError, SuperadminMfaService
 from app.domain.user.entity import User
 from app.domain.user.schemas import UserRead
 from app.services.auth import (
@@ -27,20 +38,11 @@ from app.services.auth import (
 )
 from app.services.email_verification import EmailVerificationService
 from app.api.deps import get_current_active_user
-
-
-def _parse_locale_from_header(accept_language: Optional[str]) -> str:
-    """Extract locale from Accept-Language header, defaulting to 'en'."""
-    if not accept_language:
-        return "en"
-    # Parse first language from header (e.g., "fr-FR,fr;q=0.9,en;q=0.8" -> "fr")
-    first_lang = accept_language.split(",")[0].split(";")[0].strip()
-    # Extract base language (e.g., "fr-FR" -> "fr")
-    base_lang = first_lang.split("-")[0].lower()
-    # Only support known locales
-    if base_lang in ("fr", "en"):
-        return base_lang
-    return "en"
+from app.core.i18n import (
+    parse_stored_locale_from_header,
+    resolve_email_locale,
+    resolve_ui_locale,
+)
 
 router = APIRouter()
 
@@ -58,7 +60,7 @@ class ResendVerificationResponse(BaseModel):
     seconds_remaining: int = 0
 
 
-@router.post("/login", response_model=Token)
+@router.post("/login", response_model=LoginResponse)
 async def login(
     data: LoginRequest,
     db: AsyncSession = Depends(get_db),
@@ -72,21 +74,74 @@ async def login(
     service = AuthService(db)
 
     try:
-        token = await service.login(data)
+        result = await service.login(data)
     except AccountDeactivatedError:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Account deactivated",
         )
 
-    if not token:
+    if not result:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password",
             headers={"WWW-Authenticate": "Bearer"},
         )
 
-    return token
+    if result.mfa_pending:
+        pending = result.mfa_pending
+        return LoginResponse(
+            mfa_required=True,
+            mfa_token=pending.mfa_token,
+            totp_enrolled=pending.totp_enrolled,
+        )
+
+    return LoginResponse(access_token=result.access_token)
+
+
+@router.post("/mfa/setup", response_model=MfaSetupStartResponse)
+async def mfa_setup_start(
+    body: MfaTokenRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    svc = SuperadminMfaService(db)
+    try:
+        return await svc.start_setup(body.mfa_token)
+    except MfaError as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message)
+
+
+@router.post("/mfa/setup/confirm", response_model=MfaVerifyResponse)
+async def mfa_setup_confirm(
+    body: MfaSetupConfirmRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    svc = SuperadminMfaService(db)
+    try:
+        result = await svc.confirm_setup(body.mfa_token, body.code)
+        await db.commit()
+        return MfaVerifyResponse(
+            access_token=result.access_token,
+            backup_codes=result.backup_codes,
+        )
+    except MfaError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message)
+
+
+@router.post("/mfa/verify", response_model=MfaVerifyResponse)
+async def mfa_verify(
+    body: MfaVerifyRequest,
+    db: AsyncSession = Depends(get_db),
+):
+    svc = SuperadminMfaService(db)
+    try:
+        result = await svc.verify_login(body.mfa_token, body.code)
+        await db.commit()
+        return MfaVerifyResponse(access_token=result.access_token)
+    except MfaError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message)
 
 
 @router.post("/register", response_model=UserRead, status_code=status.HTTP_201_CREATED)
@@ -105,7 +160,7 @@ async def register(
     service = AuthService(db)
 
     # Get locale from Accept-Language header to save as user preference
-    locale = _parse_locale_from_header(accept_language)
+    locale = parse_stored_locale_from_header(accept_language)
 
     try:
         user = await service.register(data, locale=locale)
@@ -202,7 +257,7 @@ async def resend_verification(
     frontend_base_url = settings.FRONTEND_URL
 
     # Get locale from Accept-Language header (reflects current UI language)
-    locale = _parse_locale_from_header(accept_language)
+    locale = parse_stored_locale_from_header(accept_language)
 
     success = await verification_service.generate_and_send_verification(
         user=current_user,
@@ -284,14 +339,14 @@ async def forgot_password(
         user.password_reset_sent_at = now
         await db.flush()
 
-        # Build reset URL
-        locale = _parse_locale_from_header(accept_language)
+        header_locale = parse_stored_locale_from_header(accept_language)
+        email_locale = resolve_email_locale(user.locale or header_locale)
+        ui_locale = resolve_ui_locale(user.locale or header_locale)
         frontend_base_url = settings.FRONTEND_URL
-        reset_url = f"{frontend_base_url}/{locale}/auth/reset-password?token={token}"
+        reset_url = f"{frontend_base_url}/{ui_locale}/auth/reset-password?token={token}"
 
-        # Render and send email
         subject, html_body = render_password_reset(
-            locale=locale,
+            locale=email_locale,
             reset_url=reset_url,
             user_name=user.full_name,
         )
@@ -372,10 +427,12 @@ async def reset_password(
 
     # Send notification email about password change
     if settings.EMAIL_ENABLED:
-        locale = _parse_locale_from_header(accept_language)
+        email_locale = resolve_email_locale(
+            user.locale or parse_stored_locale_from_header(accept_language)
+        )
         changed_at = datetime.now(timezone.utc)
         subject, html_body = render_password_changed(
-            locale=locale,
+            locale=email_locale,
             changed_at=changed_at,
             user_name=user.full_name,
         )

@@ -144,18 +144,22 @@ class WhatsAppIntegrationService:
     async def _write_audit(
         self,
         user: User,
+        organization_id: UUID,
         entity_id: UUID,
         old_data: dict,
         new_data: dict,
     ) -> None:
+        from app.services.audit_service import sanitize_audit_data
+
         self.db.add(
             AuditLog(
                 user_id=user.id,
+                organization_id=organization_id,
                 action="UPDATE",
                 entity_type="org_channel_integration",
                 entity_id=entity_id,
-                old_data=old_data,
-                new_data=new_data,
+                old_data=sanitize_audit_data(old_data),
+                new_data=sanitize_audit_data(new_data),
             )
         )
 
@@ -179,6 +183,7 @@ class WhatsAppIntegrationService:
         integration.configured_at = now
         await self._write_audit(
             user,
+            organization_id,
             integration.id,
             {},
             {"disclosure_acknowledged": True},
@@ -290,6 +295,7 @@ class WhatsAppIntegrationService:
         integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
         await self._write_audit(
             user,
+            organization_id,
             integration.id,
             old,
             {"group_jid": group_jid, "group_name": cfg["group_name"]},
@@ -324,6 +330,7 @@ class WhatsAppIntegrationService:
                 integration.config = cfg
                 await self._write_audit(
                     user,
+                    organization_id,
                     integration.id,
                     {"override_opted_out": True},
                     {"override_opted_out": False, "enabled_by_org_admin": True},
@@ -412,6 +419,7 @@ class WhatsAppIntegrationService:
         integration.configured_at = datetime.now(tz=ZoneInfo("UTC"))
         await self._write_audit(
             user,
+            organization_id,
             integration.id,
             {"has_session": True},
             {"unlinked": True},

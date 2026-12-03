@@ -46,7 +46,13 @@ class FakeDispatcher:
     def render(self, digest: OpenSeatDigest, languages: list[str]) -> list[str]:
         return list(self._parts)
 
-    async def send_part(self, integration: OrgChannelIntegration, text: str) -> None:
+    async def send_part(
+        self,
+        integration: OrgChannelIntegration,
+        text: str,
+        *,
+        target=None,
+    ) -> None:
         self._call_index += 1
         if self._fail_on_call is not None and self._call_index == self._fail_on_call:
             raise RuntimeError("send failed")
@@ -245,10 +251,18 @@ async def test_dispatch_skipped_when_previous_retrying(
     repo = MessagingRepository(db_session)
     digest = _empty_digest(sched_org.id)
     now = datetime.now(tz=ZoneInfo("UTC"))
+    schedule = (
+        await db_session.execute(
+            select(OrgMessageSchedule).where(
+                OrgMessageSchedule.organization_id == sched_org.id
+            )
+        )
+    ).scalar_one()
     await _dispatch_channels_for_org(
         repo=repo,
         organization_id=sched_org.id,
         message_type=MessageType.OPEN_SEAT_DIGEST,
+        schedule=schedule,
         digest=digest,
         languages=["en"],
         allowed_channels={MessageChannel.DISCORD.value},
@@ -293,6 +307,25 @@ async def test_dispatch_per_org_isolation(db_session: AsyncSession):
         )
     await db_session.commit()
 
+    schedule_a = OrgMessageSchedule(
+        organization_id=org_a.id,
+        message_type=MessageType.OPEN_SEAT_DIGEST.value,
+        enabled=True,
+        languages=["en"],
+        channels=[MessageChannel.DISCORD.value],
+        local_send_time=time(0, 0),
+    )
+    schedule_b = OrgMessageSchedule(
+        organization_id=org_b.id,
+        message_type=MessageType.OPEN_SEAT_DIGEST.value,
+        enabled=True,
+        languages=["en"],
+        channels=[MessageChannel.DISCORD.value],
+        local_send_time=time(0, 0),
+    )
+    db_session.add_all([schedule_a, schedule_b])
+    await db_session.flush()
+
     repo = MessagingRepository(db_session)
     digest_a = _empty_digest(org_a.id)
     now = datetime.now(tz=ZoneInfo("UTC"))
@@ -300,6 +333,7 @@ async def test_dispatch_per_org_isolation(db_session: AsyncSession):
         repo=repo,
         organization_id=org_a.id,
         message_type=MessageType.OPEN_SEAT_DIGEST,
+        schedule=schedule_a,
         digest=digest_a,
         languages=["en"],
         allowed_channels={MessageChannel.DISCORD.value},
@@ -316,6 +350,7 @@ async def test_dispatch_per_org_isolation(db_session: AsyncSession):
         repo=repo,
         organization_id=org_b.id,
         message_type=MessageType.OPEN_SEAT_DIGEST,
+        schedule=schedule_b,
         digest=_empty_digest(org_b.id),
         languages=["en"],
         allowed_channels={MessageChannel.DISCORD.value},

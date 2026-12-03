@@ -12,6 +12,7 @@ from sqlalchemy.orm import selectinload
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
 from app.core.email import EmailMessage, get_email_backend
+from app.core.i18n import resolve_ui_locale
 from app.core.templates import format_datetime, render_night_booking_email
 from app.domain.night.entity import NightBooking, NightOccurrence, NightTable
 from app.domain.organization.entity import Organization
@@ -43,9 +44,10 @@ def _resolve_locale(user: User) -> str:
 
 def _table_url(org_slug: Optional[str], table_id: UUID, locale: str) -> str:
     base = settings.FRONTEND_URL.rstrip("/")
+    ui_locale = resolve_ui_locale(locale)
     if org_slug:
-        return f"{base}/{locale}/{org_slug}/nights/tables/{table_id}"
-    return f"{base}/{locale}/nights/tables/{table_id}"
+        return f"{base}/{ui_locale}/{org_slug}/nights/tables/{table_id}"
+    return f"{base}/{ui_locale}/nights/tables/{table_id}"
 
 
 async def _load_booking_context(

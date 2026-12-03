@@ -73,7 +73,7 @@ export default function ForgotPasswordPage() {
                 {...register('email')}
                 type="email"
                 label={t('email')}
-                placeholder="nom@exemple.com"
+                placeholder="you@example.com"
                 error={errors.email?.message}
                 autoComplete="email"
                 autoFocus

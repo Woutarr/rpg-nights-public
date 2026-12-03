@@ -288,3 +288,37 @@ class TestReservedOrganizationSlugs:
         payload = {"name": "Bad", "slug": "admin"}
         response = await admin_client.post("/api/v1/organizations/", json=payload)
         assert response.status_code == 422
+
+
+class TestOrganizationProfile:
+    """PATCH /api/v1/organizations/{id}/profile (org admin)."""
+
+    async def test_org_admin_updates_name_and_slug(
+        self,
+        org_admin_client: AsyncClient,
+        test_organization: dict,
+    ):
+        org_id = test_organization["id"]
+        response = await org_admin_client.patch(
+            f"/api/v1/organizations/{org_id}/profile",
+            json={"name": "Renamed Club"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+        assert data["name"] == "Renamed Club"
+        assert data["slug"] == "renamed-club"
+
+    async def test_forbidden_for_org_admin_on_other_org(
+        self, org_admin_client: AsyncClient, admin_client: AsyncClient
+    ):
+        other = await admin_client.post(
+            "/api/v1/organizations/",
+            json={"name": "Other", "slug": "other-org-profile"},
+        )
+        assert other.status_code == 201
+        other_id = other.json()["id"]
+        response = await org_admin_client.patch(
+            f"/api/v1/organizations/{other_id}/profile",
+            json={"name": "Hack"},
+        )
+        assert response.status_code == 403

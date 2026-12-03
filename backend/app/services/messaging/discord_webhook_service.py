@@ -81,14 +81,17 @@ class DiscordWebhookService:
         )
         self.db.add(row)
         await self.db.flush()
+        from app.services.audit_service import sanitize_audit_data
+
         self.db.add(
             AuditLog(
                 user_id=user.id,
+                organization_id=organization_id,
                 action="CREATE",
                 entity_type="org_discord_webhook",
                 entity_id=row.id,
                 old_data=None,
-                new_data={"label": label, "has_secret": True},
+                new_data=sanitize_audit_data({"label": label, "has_secret": True}),
             )
         )
         await self.db.commit()
@@ -105,13 +108,16 @@ class DiscordWebhookService:
         if not row:
             raise HTTPException(status_code=404, detail="Webhook not found")
         await self.repo.clear_schedules_discord_webhook(webhook_id)
+        from app.services.audit_service import sanitize_audit_data
+
         self.db.add(
             AuditLog(
                 user_id=user.id,
+                organization_id=organization_id,
                 action="DELETE",
                 entity_type="org_discord_webhook",
                 entity_id=webhook_id,
-                old_data={"label": row.label},
+                old_data=sanitize_audit_data({"label": row.label}),
                 new_data=None,
             )
         )

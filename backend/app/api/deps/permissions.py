@@ -7,12 +7,17 @@ from typing import Callable, List
 from uuid import UUID
 
 from fastapi import Depends, HTTPException, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.database import get_db
+from app.core.security import decode_token_payload
 from app.domain.shared.entity import GlobalRole
 from app.domain.user.entity import User
 from app.api.deps.auth import get_current_active_user
+
+_super_admin_bearer = HTTPBearer(auto_error=False)
 
 
 async def assert_same_organization(
@@ -32,13 +37,23 @@ async def assert_same_organization(
     )
 
 
-def require_super_admin(current_user: User = Depends(get_current_active_user)) -> User:
+def require_super_admin(
+    current_user: User = Depends(get_current_active_user),
+    credentials: HTTPAuthorizationCredentials | None = Depends(_super_admin_bearer),
+) -> User:
     """Dependency that requires SUPER_ADMIN role."""
     if current_user.global_role != GlobalRole.SUPER_ADMIN:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Super admin access required",
         )
+    if settings.superadmin_mfa_enforced() and credentials is not None:
+        payload = decode_token_payload(credentials.credentials)
+        if not payload or not payload.get("mfa"):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Super admin MFA verification required",
+            )
     return current_user
 
 

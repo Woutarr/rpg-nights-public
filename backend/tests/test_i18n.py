@@ -122,6 +122,27 @@ class TestLocaleContext:
         assert result == "Default"
 
 
+class TestUiLocaleHelpers:
+    """Tests for UI vs stored locale helpers."""
+
+    def test_parse_stored_locale_from_header_nl(self):
+        from app.core.i18n import parse_stored_locale_from_header
+
+        assert parse_stored_locale_from_header("nl-NL,nl;q=0.9") == "nl"
+
+    def test_parse_stored_locale_from_header_fr_defaults_en(self):
+        from app.core.i18n import parse_stored_locale_from_header
+
+        assert parse_stored_locale_from_header("fr-FR,fr;q=0.9") == "en"
+
+    def test_resolve_ui_locale_maps_fr_to_en(self):
+        from app.core.i18n import resolve_ui_locale
+
+        assert resolve_ui_locale("fr") == "en"
+        assert resolve_ui_locale("nl") == "nl"
+        assert resolve_ui_locale(None) == "en"
+
+
 class TestI18nIntegration:
     """Integration tests for i18n with API schemas."""
 

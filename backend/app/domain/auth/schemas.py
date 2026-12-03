@@ -37,6 +37,40 @@ class Token(BaseModel):
     token_type: str = "bearer"
 
 
+class LoginResponse(BaseModel):
+    """Login may return an access token or an MFA challenge for SUPER_ADMIN."""
+    access_token: str | None = None
+    token_type: str = "bearer"
+    mfa_required: bool = False
+    mfa_token: str | None = None
+    totp_enrolled: bool | None = None
+
+
+class MfaTokenRequest(BaseModel):
+    mfa_token: str = Field(..., min_length=1)
+
+
+class MfaSetupConfirmRequest(BaseModel):
+    mfa_token: str = Field(..., min_length=1)
+    code: str = Field(..., min_length=1)
+
+
+class MfaVerifyRequest(BaseModel):
+    mfa_token: str = Field(..., min_length=1)
+    code: str = Field(..., min_length=1)
+
+
+class MfaSetupStartResponse(BaseModel):
+    provisioning_uri: str
+    manual_secret: str
+
+
+class MfaVerifyResponse(BaseModel):
+    access_token: str
+    token_type: str = "bearer"
+    backup_codes: list[str] | None = None
+
+
 class TokenPayload(BaseModel):
     """Schema for decoded JWT payload."""
     sub: str  # User ID

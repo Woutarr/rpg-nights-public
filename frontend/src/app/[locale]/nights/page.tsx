@@ -3,6 +3,7 @@
 import { useEffect } from 'react';
 import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
+import { useRedirectSuperAdminFromClubPlayer } from '@/hooks/useRedirectSuperAdminFromClubPlayer';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { NightsBrowseView } from '@/components/nights/NightsBrowseView';
 
@@ -10,20 +11,24 @@ export default function NightsPage() {
   const router = useRouter();
   const { isAuthenticated, isLoading } = useAuth();
   const { activeOrg, isAllOrganizations } = useActiveOrg();
+  const { blocked: superAdminBlocked } = useRedirectSuperAdminFromClubPlayer();
 
   useEffect(() => {
-    if (isLoading || !isAuthenticated || isAllOrganizations || !activeOrg) {
+    if (isLoading) return;
+    if (!isAuthenticated) {
+      router.replace('/');
+      return;
+    }
+    if (superAdminBlocked || isAllOrganizations || !activeOrg) {
       return;
     }
     router.replace(`/${activeOrg.slug}/nights`);
-  }, [isLoading, isAuthenticated, isAllOrganizations, activeOrg, router]);
+  }, [isLoading, isAuthenticated, superAdminBlocked, isAllOrganizations, activeOrg, router]);
 
-  if (
-    isAuthenticated &&
-    !isLoading &&
-    activeOrg &&
-    !isAllOrganizations
-  ) {
+  if (isLoading || !isAuthenticated) return null;
+  if (superAdminBlocked) return null;
+
+  if (activeOrg && !isAllOrganizations) {
     return null;
   }
 

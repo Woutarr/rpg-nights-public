@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.email import EmailMessage, get_email_backend
+from app.core.i18n import resolve_email_locale, resolve_ui_locale
 from app.core.templates import render_email_verification
 from app.domain.user.entity import User
 
@@ -79,11 +80,13 @@ class EmailVerificationService:
         # Build verification URL
         if base_url is None:
             base_url = "http://localhost:3000"  # Default for development
-        verification_url = f"{base_url}/{locale}/auth/verify-email?token={token}"
+        preferred = user.locale or locale
+        email_locale = resolve_email_locale(preferred)
+        ui_locale = resolve_ui_locale(preferred)
+        verification_url = f"{base_url}/{ui_locale}/auth/verify-email?token={token}"
 
-        # Render email template
         subject, html_body = render_email_verification(
-            locale=locale,
+            locale=email_locale,
             verification_url=verification_url,
             user_name=user.full_name,
         )

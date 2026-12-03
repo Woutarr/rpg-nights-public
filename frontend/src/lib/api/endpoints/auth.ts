@@ -7,6 +7,8 @@ import {
   ApiResponse,
   LoginRequest,
   LoginResponse,
+  MfaSetupStartResponse,
+  MfaVerifyResponse,
   RegisterRequest,
   User,
   EmailVerificationResponse,
@@ -23,6 +25,31 @@ export const authApi = {
    */
   login: async (data: LoginRequest): Promise<ApiResponse<LoginResponse>> => {
     const response = await api.post<LoginResponse>('/api/v1/auth/login', data);
+    if (response.data?.access_token) {
+      setAccessToken(response.data.access_token);
+    }
+    return response;
+  },
+
+  mfaSetupStart: (mfaToken: string) =>
+    api.post<MfaSetupStartResponse>('/api/v1/auth/mfa/setup', { mfa_token: mfaToken }),
+
+  mfaSetupConfirm: async (mfaToken: string, code: string) => {
+    const response = await api.post<MfaVerifyResponse>(
+      '/api/v1/auth/mfa/setup/confirm',
+      { mfa_token: mfaToken, code }
+    );
+    if (response.data?.access_token) {
+      setAccessToken(response.data.access_token);
+    }
+    return response;
+  },
+
+  mfaVerify: async (mfaToken: string, code: string) => {
+    const response = await api.post<MfaVerifyResponse>('/api/v1/auth/mfa/verify', {
+      mfa_token: mfaToken,
+      code,
+    });
     if (response.data?.access_token) {
       setAccessToken(response.data.access_token);
     }

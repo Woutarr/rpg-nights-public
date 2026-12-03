@@ -1,9 +1,31 @@
 import '@testing-library/jest-dom';
 
+if (typeof global.ResizeObserver === 'undefined') {
+  global.ResizeObserver = class ResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+}
+
 // Mock next-intl
 jest.mock('next-intl', () => ({
-  useTranslations: () => (key) => key,
-  useLocale: () => 'fr',
+  useTranslations: () => {
+    const t = (key) => key;
+    t.rich = (key, values) => {
+      if (typeof values?.link === 'function') {
+        return (
+          <>
+            {key}
+            {values.link('link')}
+          </>
+        );
+      }
+      return key;
+    };
+    return t;
+  },
+  useLocale: () => 'en',
 }));
 
 // Mock next/navigation

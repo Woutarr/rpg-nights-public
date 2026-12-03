@@ -56,14 +56,29 @@ class GameComplexity(str, Enum):
 class NightSeriesFrequency(str, Enum):
     """How often a club night series repeats."""
     WEEKLY = "WEEKLY"
+    BIWEEKLY = "BIWEEKLY"
     MONTHLY = "MONTHLY"
     ONCE = "ONCE"
+
+
+class NightCancelCause(str, Enum):
+    """Why a table or booking was cancelled by the system or admin."""
+    OCCURRENCE = "OCCURRENCE"
+    RESOURCE_BLOCK = "RESOURCE_BLOCK"
+    ADMIN = "ADMIN"
 
 
 class NightOccurrenceStatus(str, Enum):
     """Status of a generated club night date."""
     SCHEDULED = "SCHEDULED"
     CANCELLED = "CANCELLED"
+
+
+class NightOccurrencePlayerVisibility(str, Enum):
+    """Whether a scheduled date is shown to players and GMs."""
+    AUTO = "AUTO"
+    OPEN = "OPEN"
+    HIDDEN = "HIDDEN"
 
 
 class NightTableStatus(str, Enum):

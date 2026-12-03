@@ -21,6 +21,7 @@ from app.domain.organization.entity import Organization
 from app.domain.shared.entity import (
     GlobalRole,
     NightBookingStatus,
+    NightCancelCause,
     NightOccurrenceStatus,
     NightSeriesFrequency,
     NightTableStatus,
@@ -60,69 +61,6 @@ async def _as_gm(
     await db_session.commit()
     await db_session.refresh(user)
     return user
-
-
-@pytest.fixture
-async def night_venue(db_session: AsyncSession, test_organization: dict) -> dict:
-    org_id = UUID(test_organization["id"])
-    venue = Venue(
-        id=uuid4(),
-        organization_id=org_id,
-        name="Community Hall",
-        address="Main 1",
-    )
-    room = Room(id=uuid4(), venue_id=venue.id, name="Basement")
-    venue.rooms = [room]
-    table = RoomTable(id=uuid4(), room_id=room.id, label="T1")
-    room.tables = [table]
-    db_session.add(venue)
-    await db_session.commit()
-    return {
-        "organization_id": str(org_id),
-        "venue_id": str(venue.id),
-        "room_id": str(room.id),
-        "room_table_id": str(table.id),
-    }
-
-
-@pytest.fixture
-async def night_stack(db_session: AsyncSession, night_venue: dict) -> dict:
-    tz = ZoneInfo("Europe/Amsterdam")
-    now_local = datetime.now(tz=tz)
-    days_ahead = (2 - now_local.date().weekday()) % 7
-    night = now_local.date() + timedelta(days=days_ahead)
-    start = datetime(night.year, night.month, night.day, 19, 0, tzinfo=tz)
-    if start <= now_local:
-        night = night + timedelta(days=7)
-        start = datetime(night.year, night.month, night.day, 19, 0, tzinfo=tz)
-    end = start + timedelta(hours=4)
-    series = NightSeries(
-        id=uuid4(),
-        organization_id=UUID(night_venue["organization_id"]),
-        name="Wednesday RPG",
-        local_start_time=time(19, 0),
-        local_end_time=time(23, 0),
-        frequency=NightSeriesFrequency.WEEKLY.value,
-        weekday=2,
-        open_weeks=4,
-    )
-    db_session.add(series)
-    await db_session.flush()
-    occ = NightOccurrence(
-        id=uuid4(),
-        series_id=series.id,
-        starts_at=start.astimezone(ZoneInfo("UTC")),
-        ends_at=end.astimezone(ZoneInfo("UTC")),
-        status=NightOccurrenceStatus.SCHEDULED.value,
-    )
-    db_session.add(occ)
-    await db_session.commit()
-    return {
-        **night_venue,
-        "series_id": str(series.id),
-        "occurrence_id": str(occ.id),
-        "occurrence_start": start,
-    }
 
 
 @pytest.mark.asyncio
@@ -590,28 +528,78 @@ async def test_suggest_table_api_conflict(
 
 @pytest.mark.asyncio
 async def test_public_organizers_list(
-    client: AsyncClient, db_session: AsyncSession, night_stack: dict
+    client: AsyncClient, db_session: AsyncSession, night_stack: dict, test_user: dict
 ):
-    resp = await client.get("/api/v1/nights/organizers")
+    from app.domain.organization.entity import OrganizationMembership
+    from app.domain.shared.entity import OrganizationMembershipRole
+    from uuid import UUID
+
+    anon = await client.get("/api/v1/nights/organizers")
+    assert anon.status_code == 401
+
+    db_session.add(
+        OrganizationMembership(
+            user_id=UUID(test_user["id"]),
+            organization_id=UUID(night_stack["organization_id"]),
+            role=OrganizationMembershipRole.MEMBER.value,
+        )
+    )
+    await db_session.commit()
+
+    resp = await client.get(
+        "/api/v1/nights/organizers",
+        headers={"X-User-ID": test_user["id"]},
+    )
     assert resp.status_code == 200
     ids = {item["id"] for item in resp.json()}
     assert night_stack["organization_id"] in ids
 
 
 @pytest.mark.asyncio
+async def test_public_org_excluded_from_organizers_for_non_member(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    night_stack: dict,
+    second_test_user: dict,
+):
+    from app.domain.organization.entity import Organization
+    from uuid import UUID
+
+    org = await db_session.get(Organization, UUID(night_stack["organization_id"]))
+    org.is_public = True
+    await db_session.commit()
+
+    resp = await client.get(
+        "/api/v1/nights/organizers",
+        headers={"X-User-ID": second_test_user["id"]},
+    )
+    assert resp.status_code == 200
+    ids = {item["id"] for item in resp.json()}
+    assert night_stack["organization_id"] not in ids
+
+
+@pytest.mark.asyncio
 async def test_private_org_excluded_from_open_occurrences(
-    client: AsyncClient, db_session: AsyncSession, night_stack: dict
+    client: AsyncClient,
+    db_session: AsyncSession,
+    night_stack: dict,
+    second_test_user: dict,
 ):
     org = await db_session.get(Organization, UUID(night_stack["organization_id"]))
     org.is_public = False
     await db_session.commit()
 
-    resp = await client.get("/api/v1/nights/occurrences/open")
+    anon = await client.get("/api/v1/nights/occurrences/open")
+    assert anon.status_code == 401
+
+    headers = {"X-User-ID": second_test_user["id"]}
+    resp = await client.get("/api/v1/nights/occurrences/open", headers=headers)
     assert resp.status_code == 200
     assert resp.json() == []
 
     resp2 = await client.get(
-        f"/api/v1/nights/occurrences/open?organization_id={night_stack['organization_id']}"
+        f"/api/v1/nights/occurrences/open?organization_id={night_stack['organization_id']}",
+        headers=headers,
     )
     assert resp2.status_code == 200
     assert resp2.json() == []
@@ -666,7 +654,13 @@ async def test_get_night_table_detail(
         gm,
         now_utc=now_utc,
     )
-    resp = await client.get(f"/api/v1/nights/tables/{table.id}")
+    anon = await client.get(f"/api/v1/nights/tables/{table.id}")
+    assert anon.status_code == 401
+
+    resp = await client.get(
+        f"/api/v1/nights/tables/{table.id}",
+        headers={"X-User-ID": test_user["id"]},
+    )
     assert resp.status_code == 200
     body = resp.json()
     assert body["title"] == "Dragon Heist"
@@ -718,7 +712,6 @@ async def test_weekly_series_keeps_a_single_open_night(
         local_end_time=time(23, 0),
         frequency=NightSeriesFrequency.WEEKLY.value,
         weekday=2,
-        open_weeks=8,
     )
     later = datetime(2026, 12, 9, 19, 0, tzinfo=tz)
     db_session.add(series)
@@ -744,7 +737,12 @@ async def test_weekly_series_keeps_a_single_open_night(
     dates = sorted(
         occ.starts_at.astimezone(tz).date() for occ in stored.scalars().all()
     )
-    assert dates == [date(2026, 12, 2)]
+    assert dates == [
+        date(2026, 12, 2),
+        date(2026, 12, 9),
+        date(2026, 12, 16),
+        date(2026, 12, 23),
+    ]
 
     open_list = await service.list_open_occurrences(org_id, now_utc=wednesday_utc)
     assert len(open_list) == 1
@@ -801,6 +799,7 @@ async def test_create_once_series_api(
     admin_client: AsyncClient,
     client: AsyncClient,
     test_organization: dict,
+    test_user: dict,
 ):
     tz = ZoneInfo("Europe/Amsterdam")
     occurs_on = (datetime.now(tz=tz).date() + timedelta(days=40)).isoformat()
@@ -821,7 +820,8 @@ async def test_create_once_series_api(
     assert body["occurs_on"] == occurs_on
 
     open_resp = await client.get(
-        f"/api/v1/nights/occurrences/open?organization_id={test_organization['id']}"
+        f"/api/v1/nights/occurrences/open?organization_id={test_organization['id']}",
+        headers={"X-User-ID": test_user["id"]},
     )
     assert open_resp.status_code == 200
     assert len(open_resp.json()) == 1
@@ -885,7 +885,7 @@ async def test_creator_can_update_night_table(
     assert "<script>" not in (body.get("description") or "")
 
     anon = await client.get(f"/api/v1/nights/tables/{table.id}")
-    assert "host" not in anon.json()
+    assert anon.status_code == 401
 
     authed = await client.get(
         f"/api/v1/nights/tables/{table.id}",
@@ -1095,7 +1095,7 @@ async def test_draft_and_publish_flow(
 
 
 @pytest.mark.asyncio
-async def test_close_table_awards_credit_once(
+async def test_end_of_night_awards_credit_once(
     db_session: AsyncSession,
     night_stack: dict,
     test_user: dict,
@@ -1122,6 +1122,16 @@ async def test_close_table_awards_credit_once(
     player = await db_session.get(User, UUID(second_test_user["id"]))
     booking = await service.book_table(table.id, player)
 
+    from sqlalchemy import func, select
+
+    from app.domain.gm_credit.entity import GmCreditLedgerEntry
+    from app.domain.night.entity import NightOccurrence
+    from app.services.night.gm_credit_sweep import award_due_session_credits
+
+    occ = await db_session.get(NightOccurrence, UUID(night_stack["occurrence_id"]))
+    occ.ends_at = datetime.now(tz=ZoneInfo("UTC")) - timedelta(hours=1)
+    await db_session.commit()
+
     close_resp = await admin_client.post(
         f"/api/v1/nights/admin/tables/{table.id}/close",
         json={"payments": [{"booking_id": str(booking.id), "paid": False}]},
@@ -1129,8 +1139,14 @@ async def test_close_table_awards_credit_once(
     assert close_resp.status_code == 200
     assert close_resp.json()["status"] == NightTableStatus.SESSION_COMPLETED.value
 
-    host = await db_session.get(User, UUID(test_user["id"]))
-    assert host.store_credits == 1
+    await award_due_session_credits(db_session)
+
+    ledger_count = await db_session.execute(
+        select(func.count(GmCreditLedgerEntry.id)).where(
+            GmCreditLedgerEntry.night_table_id == table.id
+        )
+    )
+    assert ledger_count.scalar_one() == 1
 
     close_again = await admin_client.post(
         f"/api/v1/nights/admin/tables/{table.id}/close",
@@ -1138,13 +1154,21 @@ async def test_close_table_awards_credit_once(
     )
     assert close_again.status_code == 200
     assert close_again.json()["status"] == NightTableStatus.COMPLETED.value
-    await db_session.refresh(host)
-    assert host.store_credits == 1
+    ledger_count = await db_session.execute(
+        select(func.count(GmCreditLedgerEntry.id)).where(
+            GmCreditLedgerEntry.night_table_id == table.id
+        )
+    )
+    assert ledger_count.scalar_one() == 1
 
 
 @pytest.mark.asyncio
 async def test_cancel_hides_from_public_list(
-    db_session: AsyncSession, night_stack: dict, test_user: dict, client: AsyncClient
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+    client: AsyncClient,
 ):
     service = NightService(db_session)
     gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
@@ -1173,7 +1197,13 @@ async def test_cancel_hides_from_public_list(
     assert not any(t.id == table.id for t in listed_after)
 
     anon = await client.get(f"/api/v1/nights/tables/{table.id}")
-    assert anon.status_code == 404
+    assert anon.status_code == 401
+
+    authed = await client.get(
+        f"/api/v1/nights/tables/{table.id}",
+        headers={"X-User-ID": second_test_user["id"]},
+    )
+    assert authed.status_code == 404
 
 
 @pytest.mark.asyncio
@@ -1472,8 +1502,7 @@ async def test_private_org_visible_to_member_only(
     await db_session.commit()
 
     guest = await client.get("/api/v1/nights/organizers")
-    assert guest.status_code == 200
-    assert not any(o["id"] == test_organization["id"] for o in guest.json())
+    assert guest.status_code == 401
 
     from app.domain.organization.entity import OrganizationMembership
     from app.domain.shared.entity import OrganizationMembershipRole
@@ -1516,3 +1545,175 @@ async def test_org_admin_assigns_gm_member(
     )
     assert gm.status_code == 201
     assert gm.json()["role"] == "GM"
+
+
+@pytest.mark.asyncio
+async def test_admin_cancel_restore_table_and_booking(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+):
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Fate",
+            title="Restore me",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    p1 = await db_session.get(User, UUID(test_user["id"]))
+    booking = await service.book_table(table.id, p1)
+
+    await service.cancel_table(table.id, gm)
+    await db_session.refresh(table)
+    await db_session.refresh(booking)
+    assert table.status == NightTableStatus.CANCELLED.value
+    assert table.cancel_cause == NightCancelCause.ADMIN.value
+    assert table.status_before_cancel == NightTableStatus.PUBLISHED.value
+    assert booking.status == NightBookingStatus.CANCELLED.value
+    assert booking.cancel_cause == NightCancelCause.ADMIN.value
+
+    await service.restore_table(table.id, gm)
+    await db_session.refresh(table)
+    await db_session.refresh(booking)
+    assert table.status == NightTableStatus.PUBLISHED.value
+    assert table.cancel_cause is None
+    assert booking.status == NightBookingStatus.CONFIRMED.value
+    assert booking.cancel_cause is None
+
+
+@pytest.mark.asyncio
+async def test_restore_table_keeps_player_cancelled_booking(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+):
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Fate",
+            title="Mixed bookings",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    p1 = await db_session.get(User, UUID(test_user["id"]))
+    p2 = await db_session.get(User, UUID(second_test_user["id"]))
+    b1 = await service.book_table(table.id, p1)
+    b2 = await service.book_table(table.id, p2)
+    await service.cancel_booking(b2.id, p2)
+    await db_session.refresh(b2)
+    assert b2.status == NightBookingStatus.CANCELLED.value
+    assert b2.cancel_cause is None
+
+    await service.cancel_table(table.id, gm)
+    await service.restore_table(table.id, gm)
+    await db_session.refresh(b1)
+    await db_session.refresh(b2)
+    assert b1.status == NightBookingStatus.CONFIRMED.value
+    assert b2.status == NightBookingStatus.CANCELLED.value
+
+
+@pytest.mark.asyncio
+async def test_restore_table_409_when_room_taken(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+):
+    service = NightService(db_session)
+    gm1 = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    gm2 = await _as_gm(db_session, second_test_user["id"], night_stack["organization_id"])
+    occurrence_id = UUID(night_stack["occurrence_id"])
+    room_table_id = UUID(night_stack["room_table_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+
+    table_a = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=occurrence_id,
+            room_table_id=room_table_id,
+            game_system_name="A",
+            title="First",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm1,
+        now_utc=now_utc,
+    )
+    await service.cancel_table(table_a.id, gm1)
+
+    await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=occurrence_id,
+            room_table_id=room_table_id,
+            game_system_name="B",
+            title="Second",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm2,
+        now_utc=now_utc,
+    )
+
+    with pytest.raises(Exception) as exc:
+        await service.restore_table(table_a.id, gm1)
+    assert exc.value.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_restore_table_api(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+):
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="API",
+            title="API restore",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    cancel_resp = await client.post(
+        f"/api/v1/nights/tables/{table.id}/cancel",
+        headers={"X-User-ID": test_user["id"]},
+    )
+    assert cancel_resp.status_code == 200
+    restore_resp = await client.post(
+        f"/api/v1/nights/tables/{table.id}/restore",
+        headers={"X-User-ID": test_user["id"]},
+    )
+    assert restore_resp.status_code == 200
+    assert restore_resp.json()["status"] == NightTableStatus.PUBLISHED.value

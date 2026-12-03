@@ -15,6 +15,7 @@ from app.api.v1.endpoint import (
     messaging_attention,
     messaging_admin,
     organization,
+    gm_credit,
     user,
     night,
     whatsapp_internal,
@@ -35,6 +36,11 @@ async def _gdpr_deletion_worker() -> None:
 
 async def _messaging_scheduler_worker() -> None:
     from app.services.messaging.scheduler import run_due_digests, run_due_retries
+    from app.services.night.gm_credit_sweep import award_due_session_credits
+    from app.services.night.night_table_image_cleanup import (
+        purge_expired_night_table_uploads,
+    )
+    from app.services.night.session_close_sweep import reconcile_session_close_status
 
     while True:
         await asyncio.sleep(60)
@@ -42,6 +48,9 @@ async def _messaging_scheduler_worker() -> None:
             async with AsyncSessionLocal() as session:
                 await run_due_digests(session)
                 await run_due_retries(session)
+                await reconcile_session_close_status(session)
+                await purge_expired_night_table_uploads(session)
+                await award_due_session_credits(session)
         except Exception:
             pass
 
@@ -86,6 +95,11 @@ app.include_router(
     organization.router,
     prefix="/api/v1/organizations",
     tags=["Organizations"],
+)
+app.include_router(
+    gm_credit.router,
+    prefix="/api/v1/organizations",
+    tags=["Organizations", "GM Credits"],
 )
 app.include_router(
     media.router,

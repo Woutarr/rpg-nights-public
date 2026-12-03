@@ -19,7 +19,7 @@ from sqlalchemy import (
     Time,
     UniqueConstraint,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.domain.shared.entity import (
@@ -116,9 +116,10 @@ class NightSeries(Base, UUIDMixin, TimestampMixin):
     weekday: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     day_of_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     occurs_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
-    open_weeks: Mapped[int] = mapped_column(Integer, default=4)
-    moderation_required: Mapped[bool] = mapped_column(default=False)
+    anchor_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    week_of_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     waitlist_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    visible_occurrence_count: Mapped[int] = mapped_column(Integer, default=1)
 
     organization: Mapped["Organization"] = relationship()
     occurrences: Mapped[list["NightOccurrence"]] = relationship(
@@ -140,6 +141,7 @@ class NightOccurrence(Base, UUIDMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(20), default=NightOccurrenceStatus.SCHEDULED.value
     )
+    player_visibility: Mapped[str] = mapped_column(String(16), default="AUTO")
 
     series: Mapped["NightSeries"] = relationship(
         back_populates="occurrences", lazy="selectin"
@@ -199,6 +201,16 @@ class NightTable(Base, UUIDMixin, TimestampMixin):
     last_full_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    draft_roster_user_ids: Mapped[list] = mapped_column(
+        JSONB, nullable=False, default=list, server_default="[]"
+    )
+    image_media_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True),
+        nullable=True,
+    )
+    image_external_url: Mapped[Optional[str]] = mapped_column(String(2048), nullable=True)
+    status_before_cancel: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    cancel_cause: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
     occurrence: Mapped["NightOccurrence"] = relationship(back_populates="sessions")
     bookings: Mapped[list["NightBooking"]] = relationship(back_populates="night_table")
@@ -226,5 +238,41 @@ class NightBooking(Base, UUIDMixin, TimestampMixin):
         String(20), default=NightBookingStatus.CONFIRMED.value
     )
     paid: Mapped[bool] = mapped_column(Boolean, default=False)
+    status_before_cancel: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
+    cancel_cause: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 
     night_table: Mapped["NightTable"] = relationship(back_populates="bookings")
+
+
+class NightResourceBlock(Base, UUIDMixin, TimestampMixin):
+    """Blocks a venue, room, or table for one night occurrence."""
+
+    __tablename__ = "night_resource_blocks"
+    __table_args__ = (
+        UniqueConstraint(
+            "occurrence_id", "venue_id", name="uq_night_block_occurrence_venue"
+        ),
+        UniqueConstraint(
+            "occurrence_id", "room_id", name="uq_night_block_occurrence_room"
+        ),
+        UniqueConstraint(
+            "occurrence_id",
+            "room_table_id",
+            name="uq_night_block_occurrence_room_table",
+        ),
+    )
+
+    occurrence_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_occurrences.id", ondelete="CASCADE"), index=True
+    )
+    venue_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("venues.id", ondelete="CASCADE"), nullable=True
+    )
+    room_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("rooms.id", ondelete="CASCADE"), nullable=True
+    )
+    room_table_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("room_tables.id", ondelete="CASCADE"), nullable=True
+    )
+
+    occurrence: Mapped["NightOccurrence"] = relationship()

@@ -11,6 +11,7 @@ import { nightsApi, NightOccurrence } from '@/lib/api';
 import { organizationsApi } from '@/lib/api/endpoints/organizations';
 import { formatDate, formatTime } from '@/lib/utils';
 import { useLocale } from 'next-intl';
+import { isSuperAdmin } from '@/lib/auth/roles';
 
 export default function OrgLandingPage() {
   const org = useOrg();
@@ -18,8 +19,9 @@ export default function OrgLandingPage() {
   const tc = useTranslations('Common');
   const locale = useLocale();
   const { isAuthenticated, isLoading, user, orgMemberships } = useAuth();
+  const superAdmin = isSuperAdmin(user);
   const canManageMessaging =
-    user?.global_role === 'SUPER_ADMIN' ||
+    superAdmin ||
     orgMemberships.some(
       (m) => m.organization_id === org.id && m.role === 'ADMIN'
     );
@@ -27,10 +29,11 @@ export default function OrgLandingPage() {
   const [joinStatus, setJoinStatus] = useState<'idle' | 'loading' | 'done' | 'error'>('idle');
 
   useEffect(() => {
+    if (!isAuthenticated || superAdmin) return;
     nightsApi.listOpenOccurrences(org.id).then((res) => {
       if (res.data) setOccurrences(res.data.slice(0, 3));
     });
-  }, [org.id]);
+  }, [org.id, isAuthenticated, superAdmin]);
 
   const handleJoin = async () => {
     setJoinStatus('loading');
@@ -53,6 +56,7 @@ export default function OrgLandingPage() {
       <MotionHeroActions
         isAuthenticated={isAuthenticated}
         isLoading={isLoading}
+        isSuperAdmin={superAdmin}
         joinStatus={joinStatus}
         onJoin={handleJoin}
         orgSlug={org.slug}
@@ -60,26 +64,28 @@ export default function OrgLandingPage() {
         tc={tc}
       />
 
-      <Card className="p-4 space-y-3">
-        <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
-          {t('upcomingNights')}
-        </h2>
-        {occurrences.length === 0 ? (
-          <p className="text-slate-600 dark:text-slate-300">{t('noUpcoming')}</p>
-        ) : (
-          <ul className="space-y-2">
-            {occurrences.map((o) => (
-              <li key={o.id} className="text-sm text-slate-700 dark:text-slate-300">
-                {formatDate(o.starts_at, locale, org.timezone)} ·{' '}
-                {formatTime(o.starts_at, locale, org.timezone)}
-              </li>
-            ))}
-          </ul>
-        )}
-        <Link href={`/${org.slug}/nights`}>
-          <Button variant="secondary">{tc('clubNights')}</Button>
-        </Link>
-      </Card>
+      {isAuthenticated && !superAdmin ? (
+        <Card className="p-4 space-y-3">
+          <h2 className="text-lg font-semibold text-slate-900 dark:text-white">
+            {t('upcomingNights')}
+          </h2>
+          {occurrences.length === 0 ? (
+            <p className="text-slate-600 dark:text-slate-300">{t('noUpcoming')}</p>
+          ) : (
+            <ul className="space-y-2">
+              {occurrences.map((o) => (
+                <li key={o.id} className="text-sm text-slate-700 dark:text-slate-300">
+                  {formatDate(o.starts_at, locale, org.timezone)} ·{' '}
+                  {formatTime(o.starts_at, locale, org.timezone)}
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link href={`/${org.slug}/nights`}>
+            <Button variant="secondary">{tc('clubNights')}</Button>
+          </Link>
+        </Card>
+      ) : null}
 
       {isAuthenticated && canManageMessaging && (
         <div className="space-y-4">
@@ -96,6 +102,7 @@ export default function OrgLandingPage() {
 function MotionHeroActions({
   isAuthenticated,
   isLoading,
+  isSuperAdmin,
   joinStatus,
   onJoin,
   orgSlug,
@@ -104,6 +111,7 @@ function MotionHeroActions({
 }: {
   isAuthenticated: boolean;
   isLoading: boolean;
+  isSuperAdmin: boolean;
   joinStatus: string;
   onJoin: () => void;
   orgSlug: string;
@@ -115,6 +123,13 @@ function MotionHeroActions({
   }
 
   if (isAuthenticated) {
+    if (isSuperAdmin) {
+      return (
+        <Link href="/admin">
+          <Button>Admin</Button>
+        </Link>
+      );
+    }
     return (
       <div className="flex flex-wrap gap-3">
         <Link href={`/${orgSlug}/nights`}>

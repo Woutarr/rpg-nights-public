@@ -13,7 +13,6 @@ from app.domain.night.entity import (
     NightSeries,
     NightTable,
 )
-from app.domain.night.schemas import NightTableCreate
 from app.domain.shared.entity import (
     NightBookingStatus,
     NightOccurrenceStatus,
@@ -22,7 +21,6 @@ from app.domain.shared.entity import (
 )
 from app.domain.user.entity import User
 from app.services.night.history import NightHistoryService
-from app.services.night_service import NightService
 
 
 async def _make_past_table(
@@ -35,9 +33,6 @@ async def _make_past_table(
     occurrence_status: str = NightOccurrenceStatus.SCHEDULED.value,
     days_ago: int = 7,
 ) -> NightTable:
-    service = NightService(db_session)
-    gm = await db_session.get(User, UUID(host_id))
-    tz = ZoneInfo("Europe/Amsterdam")
     past_start = datetime.now(tz=ZoneInfo("UTC")) - timedelta(days=days_ago)
     past_start = past_start.replace(hour=19, minute=0, second=0, microsecond=0)
     past_end = past_start + timedelta(hours=4)
@@ -52,20 +47,16 @@ async def _make_past_table(
     db_session.add(occ)
     await db_session.flush()
 
-    table = await service.suggest_table(
-        NightTableCreate(
-            occurrence_id=occ.id,
-            room_table_id=UUID(night_stack["room_table_id"]),
-            game_system_name="D&D",
-            title=title,
-            language="en",
-            max_players=4,
-            publish=True,
-        ),
-        gm,
-        now_utc=past_start - timedelta(days=2),
+    table = NightTable(
+        id=uuid4(),
+        occurrence_id=occ.id,
+        room_table_id=UUID(night_stack["room_table_id"]),
+        created_by_user_id=UUID(host_id),
+        title=title,
+        language="en",
+        max_players=4,
+        status=table_status,
     )
-    table.status = table_status
     db_session.add(table)
     await db_session.commit()
     await db_session.refresh(table)
@@ -174,7 +165,7 @@ async def test_detail_access_and_paid_visibility(
     assert all(p.paid is None for p in player_detail.confirmed_players)
 
     host_detail = await history.get_detail(table.id, host)
-    assert host_detail.confirmed_players[0].paid is True
+    assert all(p.paid is None for p in host_detail.confirmed_players)
 
     admin_detail = await history.get_detail(table.id, admin)
     assert admin_detail.confirmed_players[0].paid is True
@@ -234,7 +225,6 @@ async def test_admin_history_scoped_to_org(
         local_end_time=time(23, 0),
         frequency=NightSeriesFrequency.WEEKLY.value,
         weekday=2,
-        open_weeks=4,
     )
     db_session.add(other_series)
     await db_session.commit()
@@ -297,3 +287,214 @@ async def test_history_api_played_pagination(
             assert len(second.json()["items"]) == 1
     finally:
         app.dependency_overrides.clear()
+
+
+@pytest.mark.asyncio
+async def test_copy_table_from_history_creates_draft(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+):
+    from app.services.night.draft_roster import roster_ids_from_json
+    from app.services.night_service import NightService
+    from tests.api.v1.test_night import _as_gm
+
+    await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    host = await db_session.get(User, UUID(test_user["id"]))
+    player = await db_session.get(User, UUID(second_test_user["id"]))
+    past = await _make_past_table(db_session, night_stack, host_id=test_user["id"])
+    _confirm_booking(db_session, past.id, player.id)
+    await db_session.commit()
+
+    future = datetime.now(tz=ZoneInfo("UTC")) + timedelta(days=14)
+    occ_future = NightOccurrence(
+        id=uuid4(),
+        series_id=UUID(night_stack["series_id"]),
+        starts_at=future,
+        ends_at=future + timedelta(hours=4),
+        status=NightOccurrenceStatus.SCHEDULED.value,
+    )
+    db_session.add(occ_future)
+    await db_session.commit()
+
+    service = NightService(db_session)
+    copy = await service.copy_table_from_history(
+        past.id, occ_future.id, [player.id], host
+    )
+    assert copy.status == NightTableStatus.DRAFT.value
+    assert copy.title == past.title
+    assert copy.room_table_id is None
+    assert copy.occurrence_id == occ_future.id
+    roster = roster_ids_from_json(copy.draft_roster_user_ids)
+    assert player.id in roster
+
+
+@pytest.mark.asyncio
+async def test_admin_list_includes_upcoming_and_cancelled(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    test_org_admin: dict,
+):
+    from tests.api.v1.test_night import _as_gm
+
+    await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    await _make_past_table(db_session, night_stack, host_id=test_user["id"], title="Past")
+    future_start = datetime.now(tz=ZoneInfo("UTC")) + timedelta(days=5)
+    future_start = future_start.replace(hour=19, minute=0, second=0, microsecond=0)
+    occ = NightOccurrence(
+        id=uuid4(),
+        series_id=UUID(night_stack["series_id"]),
+        starts_at=future_start,
+        ends_at=future_start + timedelta(hours=4),
+        status=NightOccurrenceStatus.SCHEDULED.value,
+    )
+    db_session.add(occ)
+    await db_session.flush()
+    upcoming = NightTable(
+        id=uuid4(),
+        occurrence_id=occ.id,
+        room_table_id=UUID(night_stack["room_table_id"]),
+        created_by_user_id=UUID(test_user["id"]),
+        title="Upcoming",
+        language="en",
+        max_players=4,
+        status=NightTableStatus.PUBLISHED.value,
+    )
+    db_session.add(upcoming)
+    await _make_past_table(
+        db_session,
+        night_stack,
+        host_id=test_user["id"],
+        title="Cancelled past",
+        table_status=NightTableStatus.CANCELLED.value,
+        days_ago=3,
+    )
+    await db_session.commit()
+
+    admin = await db_session.get(User, UUID(test_org_admin["id"]))
+    history = NightHistoryService(db_session)
+    items, total = await history.list_admin(admin, limit=100)
+    titles = {i.title for i in items}
+    assert "Upcoming" in titles
+    assert "Cancelled past" in titles
+    assert total >= 3
+
+
+@pytest.mark.asyncio
+async def test_admin_detail_future_table(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    test_org_admin: dict,
+    second_test_user: dict,
+):
+    from tests.api.v1.test_night import _as_gm
+
+    await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    future_start = datetime.now(tz=ZoneInfo("UTC")) + timedelta(days=3)
+    future_start = future_start.replace(hour=19, minute=0, second=0, microsecond=0)
+    occ = NightOccurrence(
+        id=uuid4(),
+        series_id=UUID(night_stack["series_id"]),
+        starts_at=future_start,
+        ends_at=future_start + timedelta(hours=4),
+        status=NightOccurrenceStatus.SCHEDULED.value,
+    )
+    db_session.add(occ)
+    await db_session.flush()
+    table = NightTable(
+        id=uuid4(),
+        occurrence_id=occ.id,
+        room_table_id=UUID(night_stack["room_table_id"]),
+        created_by_user_id=UUID(test_user["id"]),
+        title="Future admin",
+        language="en",
+        max_players=4,
+        status=NightTableStatus.PUBLISHED.value,
+    )
+    db_session.add(table)
+    player = await db_session.get(User, UUID(second_test_user["id"]))
+    booking = _confirm_booking(db_session, table.id, player.id, paid=False)
+    await db_session.commit()
+
+    admin = await db_session.get(User, UUID(test_org_admin["id"]))
+    history = NightHistoryService(db_session)
+    detail = await history.get_detail(table.id, admin)
+    assert detail.title == "Future admin"
+    assert detail.confirmed_players[0].booking_id == booking.id
+    assert detail.confirmed_players[0].paid is False
+
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        await history.get_detail(table.id, player)
+    assert exc.value.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_update_table_payments_reconciles_to_completed(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    test_org_admin: dict,
+    second_test_user: dict,
+):
+    from app.services.night_service import NightService
+
+    table = await _make_past_table(
+        db_session,
+        night_stack,
+        host_id=test_user["id"],
+        table_status=NightTableStatus.SESSION_COMPLETED.value,
+    )
+    player = await db_session.get(User, UUID(second_test_user["id"]))
+    admin = await db_session.get(User, UUID(test_org_admin["id"]))
+    booking = _confirm_booking(db_session, table.id, player.id, paid=False)
+    await db_session.commit()
+
+    service = NightService(db_session)
+    from app.domain.night.schemas import NightBookingPaymentItem, NightTableCloseRequest
+
+    updated = await service.update_table_payments(
+        table.id,
+        admin,
+        NightTableCloseRequest(
+            payments=[NightBookingPaymentItem(booking_id=booking.id, paid=True)]
+        ),
+    )
+    assert updated.status == NightTableStatus.COMPLETED.value
+    await db_session.refresh(booking)
+    assert booking.paid is True
+
+
+@pytest.mark.asyncio
+async def test_admin_set_table_status_transitions(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    test_org_admin: dict,
+):
+    from app.services.night_service import NightService
+
+    table = await _make_past_table(
+        db_session,
+        night_stack,
+        host_id=test_user["id"],
+        table_status=NightTableStatus.PUBLISHED.value,
+        days_ago=1,
+    )
+    admin = await db_session.get(User, UUID(test_org_admin["id"]))
+    service = NightService(db_session)
+
+    updated = await service.admin_set_table_status(
+        table.id, admin, NightTableStatus.SESSION_COMPLETED.value
+    )
+    assert updated.status == NightTableStatus.SESSION_COMPLETED.value
+
+    with pytest.raises(Exception) as exc:
+        await service.admin_set_table_status(
+            table.id, admin, NightTableStatus.DRAFT.value
+        )
+    assert exc.value.status_code == 409

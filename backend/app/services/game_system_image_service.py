@@ -12,10 +12,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.domain.media.entity import Media
 from app.domain.night.entity import GameSystem
-from app.services.organization_icon_service import (
-    ALLOWED_ICON_MIMES,
-    _extension_for_mime,
-)
+from app.services.image_upload_validation import validate_and_reencode_image
+from app.services.organization_icon_service import _extension_for_mime
 
 GAME_SYSTEM_IMAGE_PURPOSE = "GAME_SYSTEM_IMAGE"
 GAME_SYSTEM_IMAGE_ENTITY_TYPE = "GAME_SYSTEM"
@@ -26,19 +24,6 @@ class GameSystemImageService:
         self._db = db
         self._root = Path(settings.MEDIA_ROOT)
 
-    def _validate_upload(self, content_type: str | None, size: int) -> str:
-        if not content_type or content_type not in ALLOWED_ICON_MIMES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Image must be PNG, JPEG, or WebP",
-            )
-        if size <= 0 or size > settings.MEDIA_MAX_ICON_BYTES:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Image must be at most {settings.MEDIA_MAX_ICON_BYTES} bytes",
-            )
-        return content_type
-
     async def set_image(
         self,
         game_system: GameSystem,
@@ -47,7 +32,7 @@ class GameSystemImageService:
         file_name: str,
         content_type: str | None,
     ) -> GameSystem:
-        mime = self._validate_upload(content_type, len(file_bytes))
+        body, mime = validate_and_reencode_image(file_bytes)
         await self._remove_image_media(game_system, delete_files=True)
 
         media_id = uuid.uuid4()
@@ -55,7 +40,7 @@ class GameSystemImageService:
         rel_path = Path("game-systems") / str(game_system.id) / f"{media_id}{ext}"
         abs_path = self._root / rel_path
         abs_path.parent.mkdir(parents=True, exist_ok=True)
-        abs_path.write_bytes(file_bytes)
+        abs_path.write_bytes(body)
 
         media = Media(
             id=media_id,
@@ -65,7 +50,7 @@ class GameSystemImageService:
             storage_key=str(rel_path),
             file_name=file_name or f"cover{ext}",
             mime_type=mime,
-            file_size=len(file_bytes),
+            file_size=len(body),
             purpose=GAME_SYSTEM_IMAGE_PURPOSE,
         )
         self._db.add(media)

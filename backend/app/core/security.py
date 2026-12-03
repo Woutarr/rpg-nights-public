@@ -4,7 +4,7 @@ Security utilities.
 Password hashing and JWT token management.
 """
 from datetime import datetime, timedelta, timezone
-from typing import Optional
+from typing import Any, Optional
 
 from jose import jwt, JWTError
 from passlib.context import CryptContext
@@ -28,6 +28,8 @@ def get_password_hash(password: str) -> str:
 def create_access_token(
     subject: str,
     expires_delta: Optional[timedelta] = None,
+    *,
+    mfa_verified: bool = False,
 ) -> str:
     """
     Create a JWT access token.
@@ -43,11 +45,13 @@ def create_access_token(
             minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES
         )
 
-    to_encode = {
+    to_encode: dict[str, Any] = {
         "sub": subject,
         "exp": expire,
         "iat": datetime.now(timezone.utc),
     }
+    if mfa_verified:
+        to_encode["mfa"] = True
 
     return jwt.encode(
         to_encode,
@@ -56,18 +60,54 @@ def create_access_token(
     )
 
 
+MFA_PENDING_TOKEN_TYPE = "mfa_pending"
+
+
+def decode_token_payload(token: str) -> Optional[dict[str, Any]]:
+    """Decode JWT and return the payload dict, or None if invalid."""
+    try:
+        return jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.JWT_ALGORITHM],
+        )
+    except JWTError:
+        return None
+
+
 def decode_access_token(token: str) -> Optional[str]:
     """
     Decode and validate a JWT access token.
 
     Returns the subject (user ID) if valid, None otherwise.
     """
-    try:
-        payload = jwt.decode(
-            token,
-            settings.SECRET_KEY,
-            algorithms=[settings.JWT_ALGORITHM],
-        )
-        return payload.get("sub")
-    except JWTError:
+    payload = decode_token_payload(token)
+    if not payload:
         return None
+    if payload.get("typ") == MFA_PENDING_TOKEN_TYPE:
+        return None
+    return payload.get("sub")
+
+
+def create_mfa_pending_token(subject: str, expires_minutes: int = 10) -> str:
+    """Short-lived token issued after password login before TOTP verification."""
+    expire = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes)
+    to_encode = {
+        "sub": subject,
+        "exp": expire,
+        "iat": datetime.now(timezone.utc),
+        "typ": MFA_PENDING_TOKEN_TYPE,
+    }
+    return jwt.encode(
+        to_encode,
+        settings.SECRET_KEY,
+        algorithm=settings.JWT_ALGORITHM,
+    )
+
+
+def decode_mfa_pending_token(token: str) -> Optional[str]:
+    """Return user id from an MFA pending token, or None."""
+    payload = decode_token_payload(token)
+    if not payload or payload.get("typ") != MFA_PENDING_TOKEN_TYPE:
+        return None
+    return payload.get("sub")

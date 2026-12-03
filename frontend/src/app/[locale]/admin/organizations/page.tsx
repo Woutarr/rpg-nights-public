@@ -6,7 +6,7 @@ import { Link, useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { organizationsApi, Organization, OrganizationCreate } from '@/lib/api/endpoints/organizations';
-import { Button, Card, Input, Badge, Modal, Select } from '@/components/ui';
+import { Button, Card, Input, Modal, Select } from '@/components/ui';
 import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { useToast } from '@/contexts/ToastContext';
@@ -68,15 +68,6 @@ export default function AdminOrganizationsPage() {
     load();
   };
 
-  const togglePublic = async (org: Organization) => {
-    const res = await organizationsApi.updatePublicFlag(org.id, !org.is_public);
-    if (res.error) {
-      showError(res.error.message);
-      return;
-    }
-    load();
-  };
-
   if (user?.global_role !== 'SUPER_ADMIN') {
     return null;
   }
@@ -105,12 +96,6 @@ export default function AdminOrganizationsPage() {
                 </div>
                 <div className="flex items-center gap-2">
                   <InviteLinkButton slug={org.slug} />
-                  <Badge variant={org.is_public ? 'success' : 'default'}>
-                    {org.is_public ? t('public') : t('private')}
-                  </Badge>
-                  <Button variant="secondary" size="sm" onClick={() => togglePublic(org)}>
-                    {org.is_public ? t('makePrivate') : t('makePublic')}
-                  </Button>
                   <Link
                     href="/admin/messaging"
                     onClick={() => setActiveOrgBySlug(org.slug)}

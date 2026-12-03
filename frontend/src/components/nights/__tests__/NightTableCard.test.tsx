@@ -54,6 +54,20 @@ describe('NightTableCard', () => {
     expect(img).toHaveClass('h-12', 'w-12');
   });
 
+  it('prefers cover image over system image', () => {
+    render(
+      <NightTableCard
+        table={{
+          ...baseTable,
+          game_system_image_url: '/game-systems/dnd.png',
+          cover_image_url: '/api/v1/media/table-cover/content',
+        }}
+      />
+    );
+    const img = document.querySelector('img');
+    expect(img).toHaveAttribute('src', '/api/v1/media/table-cover/content');
+  });
+
   it('does not render system image without URL', () => {
     const { container } = render(<NightTableCard table={baseTable} />);
     expect(container.querySelector('img')).not.toBeInTheDocument();

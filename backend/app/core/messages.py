@@ -6,23 +6,23 @@ from typing import Optional
 MESSAGES = {
     "invalid_credentials": {
         "en": "Invalid email or password",
-        "fr": "Email ou mot de passe invalide",
+        "nl": "Ongeldig e-mailadres of wachtwoord",
     },
     "account_deactivated": {
         "en": "Your account has been deactivated. Contact the administrator.",
-        "fr": "Votre compte a été désactivé. Contactez l'administrateur.",
+        "nl": "Je account is gedeactiveerd. Neem contact op met de beheerder.",
     },
     "email_not_verified": {
         "en": "Email not verified. Please check your inbox.",
-        "fr": "Email non vérifié. Veuillez vérifier votre boîte de réception.",
+        "nl": "E-mail niet geverifieerd. Controleer je inbox.",
     },
     "not_authenticated": {
         "en": "Not authenticated",
-        "fr": "Non authentifié",
+        "nl": "Niet ingelogd",
     },
     "forbidden": {
         "en": "Access denied",
-        "fr": "Accès refusé",
+        "nl": "Toegang geweigerd",
     },
 }
 

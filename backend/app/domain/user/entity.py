@@ -82,6 +82,11 @@ class User(Base, TimestampMixin):
         DateTime(timezone=True), nullable=True
     )
 
+    totp_secret_encrypted: Mapped[Optional[str]] = mapped_column(
+        String(512), nullable=True
+    )
+    totp_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+
     organization: Mapped[Optional["Organization"]] = relationship(
         foreign_keys=[organization_id]
     )

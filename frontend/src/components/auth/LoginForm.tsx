@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { userApi } from '@/lib/api/endpoints/user';
 import { resolvePostLoginPath } from '@/lib/loginRedirect';
 import { Button, Input, Checkbox } from '@/components/ui';
+import { SuperAdminMfaStep } from './SuperAdminMfaStep';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -27,8 +28,10 @@ export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
   const t = useTranslations('Auth');
   const tErrors = useTranslations('Errors');
   const router = useRouter();
-  const { login } = useAuth();
+  const { login, refreshUser } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
+  const [mfaToken, setMfaToken] = useState<string | null>(null);
+  const [totpEnrolled, setTotpEnrolled] = useState(false);
 
   const {
     register,
@@ -52,6 +55,12 @@ export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
       remember_me: data.rememberMe,
     });
 
+    if (result.mfaRequired && result.mfaToken) {
+      setMfaToken(result.mfaToken);
+      setTotpEnrolled(Boolean(result.totpEnrolled));
+      return;
+    }
+
     if (result.success) {
       const memRes = await userApi.getMyOrganizationMemberships();
       const destination =
@@ -69,6 +78,30 @@ export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
     }
   };
 
+  const finishMfaLogin = async () => {
+    await refreshUser();
+    const memRes = await userApi.getMyOrganizationMemberships();
+    const destination =
+      memRes.data && memRes.data.length > 0
+        ? resolvePostLoginPath(memRes.data, redirectTo)
+        : redirectTo;
+    router.push(destination);
+  };
+
+  if (mfaToken) {
+    return (
+      <SuperAdminMfaStep
+        mfaToken={mfaToken}
+        totpEnrolled={totpEnrolled}
+        onSuccess={finishMfaLogin}
+        onCancel={() => {
+          setMfaToken(null);
+          setTotpEnrolled(false);
+        }}
+      />
+    );
+  }
+
   return (
     <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
       {serverError && (
@@ -81,7 +114,7 @@ export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
         {...register('email')}
         type="email"
         label={t('email')}
-        placeholder="nom@exemple.com"
+        placeholder="you@example.com"
         error={errors.email?.message}
         autoComplete="email"
         autoFocus

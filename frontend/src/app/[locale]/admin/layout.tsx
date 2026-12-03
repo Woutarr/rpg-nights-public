@@ -41,7 +41,7 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
   }
 
   return (
-    <div className="max-w-6xl mx-auto px-4 sm:px-0">
+    <div className="w-full min-w-0">
       <h1
         className="text-2xl font-bold mb-6"
         style={{ color: 'var(--color-text-primary)' }}

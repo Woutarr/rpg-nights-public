@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import AdminNightSeriesPage from '../page';
 
 jest.mock('next-intl', () => ({
@@ -7,11 +7,11 @@ jest.mock('next-intl', () => ({
 
 jest.mock('@/hooks/useAdminOrgScope', () => ({
   useAdminOrgScope: () => ({
-    lockedOrgId: '',
-    showOrgPicker: true,
+    lockedOrgId: 'org-1',
+    showOrgPicker: false,
     isSuperAdmin: true,
-    activeOrganizationId: null,
-    isAllOrganizations: true,
+    activeOrganizationId: 'org-1',
+    isAllOrganizations: false,
   }),
 }));
 
@@ -21,16 +21,60 @@ jest.mock('@/contexts/ToastContext', () => ({
 
 jest.mock('@/lib/api', () => ({
   nightsApi: {
-    listSeries: jest.fn().mockResolvedValue({ data: [] }),
+    listSeries: jest.fn().mockResolvedValue({
+      data: [
+        {
+          id: 'series-1',
+          organization_id: 'org-1',
+          name: 'Wed',
+          frequency: 'WEEKLY',
+          waitlist_enabled: true,
+          visible_occurrence_count: 1,
+          local_start_time: '19:00:00',
+          local_end_time: '23:00:00',
+        },
+      ],
+    }),
     listOrganizations: jest.fn().mockResolvedValue({
       data: [{ id: 'org-1', name: 'Club', slug: 'club' }],
     }),
+    listSeriesOccurrences: jest.fn().mockResolvedValue({
+      data: [
+        {
+          id: 'occ-1',
+          series_id: 'series-1',
+          organization_id: 'org-1',
+          organization_timezone: 'Europe/Amsterdam',
+          starts_at: '2026-12-09T18:00:00.000Z',
+          ends_at: '2026-12-09T22:00:00.000Z',
+          status: 'SCHEDULED',
+          bookable: true,
+        },
+        {
+          id: 'occ-2',
+          series_id: 'series-1',
+          organization_id: 'org-1',
+          organization_timezone: 'Europe/Amsterdam',
+          starts_at: '2026-12-16T18:00:00.000Z',
+          ends_at: '2026-12-16T22:00:00.000Z',
+          status: 'SCHEDULED',
+          bookable: false,
+        },
+      ],
+    }),
+    listVenues: jest.fn().mockResolvedValue({
+      data: [{ id: 'venue-1', name: 'Main hall', organization_id: 'org-1' }],
+    }),
+    listRooms: jest.fn().mockResolvedValue({
+      data: [{ id: 'room-1', venue_id: 'venue-1', name: 'Basement' }],
+    }),
+    listRoomTables: jest.fn().mockResolvedValue({
+      data: [{ id: 'table-1', room_id: 'room-1', label: 'T1' }],
+    }),
+    listResourceBlocks: jest.fn().mockResolvedValue({ data: [] }),
     createSeries: jest.fn(),
+    updateSeries: jest.fn(),
   },
-}));
-
-jest.mock('@/lib/api/endpoints/organizations', () => ({
-  organizationsApi: { listAdmin: jest.fn().mockResolvedValue({ data: [] }) },
 }));
 
 jest.mock('@/contexts/ActiveOrgContext', () => ({
@@ -43,8 +87,27 @@ jest.mock('@/contexts/ActiveOrgContext', () => ({
 }));
 
 describe('AdminNightSeriesPage', () => {
-  it('shows org scope empty state when no org is selected', async () => {
+  it('shows open and not-yet-open labels on managed dates', async () => {
     render(<AdminNightSeriesPage />);
-    expect(await screen.findByText('selectOrgDescription')).toBeInTheDocument();
+    fireEvent.click(await screen.findByText('manageDates'));
+    expect(await screen.findByText('dateOpen')).toBeInTheDocument();
+    expect(screen.getByText('dateNotOpenYet')).toBeInTheDocument();
+  });
+
+  it('lists venues with close actions on a scheduled date', async () => {
+    render(<AdminNightSeriesPage />);
+    fireEvent.click(await screen.findByText('manageDates'));
+    expect((await screen.findAllByText('Main hall')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('closeVenue')).length).toBeGreaterThan(0);
+    expect(screen.getAllByLabelText('dateVisibilityLabel').length).toBeGreaterThan(0);
+  });
+
+  it('shows nested room after expanding venue', async () => {
+    render(<AdminNightSeriesPage />);
+    fireEvent.click(await screen.findByText('manageDates'));
+    const expand = await screen.findAllByLabelText('expandNested');
+    fireEvent.click(expand[0]);
+    expect(await screen.findByText('Basement')).toBeInTheDocument();
+    expect(screen.getAllByText('closeVenue').length).toBeGreaterThan(1);
   });
 });

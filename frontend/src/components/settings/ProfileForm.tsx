@@ -1,6 +1,6 @@
 'use client';
 
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -9,10 +9,10 @@ import { useAuth } from '@/contexts/AuthContext';
 import { userApi } from '@/lib/api';
 import { Button, Input, Select } from '@/components/ui';
 
-const LOCALES = [
+const BASE_LOCALE_OPTIONS = [
   { value: 'en', label: 'English' },
-  { value: 'fr', label: 'Francais' },
-];
+  { value: 'nl', label: 'Nederlands' },
+] as const;
 
 const profileSchema = z.object({
   full_name: z.string().max(255).optional().nullable(),
@@ -31,6 +31,18 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
   const { user, refreshUser } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+
+  const localeOptions = useMemo(() => {
+    const options = [...BASE_LOCALE_OPTIONS];
+    const current = user?.locale;
+    if (current && !options.some((o) => o.value === current)) {
+      options.push({
+        value: current,
+        label: current === 'fr' ? 'Français (e-mails)' : current,
+      });
+    }
+    return options;
+  }, [user?.locale]);
 
   const {
     register,
@@ -97,7 +109,7 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
       <Select
         {...register('locale')}
         label={t('locale')}
-        options={LOCALES}
+        options={localeOptions}
         error={errors.locale?.message}
       />
 

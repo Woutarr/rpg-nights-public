@@ -27,6 +27,7 @@ from app.domain.night.schemas import (
 from app.domain.organization.entity import Organization
 from app.domain.shared.entity import (
     NightBookingStatus,
+    NightCancelCause,
     NightOccurrenceStatus,
     NightTableStatus,
 )
@@ -215,6 +216,8 @@ class NightHistoryService:
         host_user_id: Optional[UUID] = None,
         date_from: Optional[datetime] = None,
         date_to: Optional[datetime] = None,
+        status_filter: Optional[str] = None,
+        attention: Optional[Literal["unpaid", "started", "cancelled"]] = None,
         sort: str = "-starts_at",
         skip: int = 0,
         limit: int = 50,
@@ -226,7 +229,7 @@ class NightHistoryService:
         query = (
             self._base_join()
             .outerjoin(stats, stats.c.night_table_id == NightTable.id)
-            .where(*self._past_filters(now_utc))
+            .where(NightTable.occurrence_id.isnot(None))
         )
 
         admin_org_ids = await self._night._admin_organization_ids(user)
@@ -255,6 +258,21 @@ class NightHistoryService:
                     User.email.ilike(pattern),
                     GameSystem.name.ilike(pattern),
                 )
+            )
+
+        if status_filter:
+            query = query.where(NightTable.status == status_filter)
+
+        if attention == "cancelled":
+            query = query.where(NightTable.status == NightTableStatus.CANCELLED.value)
+        elif attention == "unpaid":
+            query = query.where(
+                NightTable.status == NightTableStatus.SESSION_COMPLETED.value
+            )
+        elif attention == "started":
+            query = query.where(
+                NightTable.status == NightTableStatus.PUBLISHED.value,
+                NightOccurrence.starts_at <= now_utc,
             )
 
         if sort == "title":
@@ -296,6 +314,11 @@ class NightHistoryService:
             venue_path = await self._night.venue_path_for_room_table(
                 table.room_table_id
             )
+            can_restore = (
+                table.status == NightTableStatus.CANCELLED.value
+                and table.cancel_cause == NightCancelCause.ADMIN.value
+                and bool(table.status_before_cancel)
+            )
             items.append(
                 NightHistoryAdminRead(
                     id=table.id,
@@ -313,6 +336,7 @@ class NightHistoryService:
                     confirmed_count=int(confirmed_count or 0),
                     paid_count=int(paid_count or 0),
                     viewer_role="HOST",
+                    can_restore=can_restore,
                 )
             )
         return items, int(total)
@@ -327,7 +351,7 @@ class NightHistoryService:
         if await mem.can_manage_org(viewer, org_id):
             return True, True
         if table.created_by_user_id == viewer.id:
-            return True, True
+            return True, False
         result = await self.db.execute(
             select(NightBooking.id).where(
                 NightBooking.night_table_id == table.id,
@@ -352,17 +376,18 @@ class NightHistoryService:
         if row is None:
             raise HTTPException(status_code=404, detail="Night table not found")
         table, occ, _series, org, host, system = row
-        if (
-            occ.ends_at >= now_utc
-            or table.status == NightTableStatus.CANCELLED.value
-            or occ.status == NightOccurrenceStatus.CANCELLED.value
-        ):
-            raise HTTPException(status_code=404, detail="Night table not found")
-
         can_access, can_see_payments = await self._viewer_can_access(
             viewer, table, org.id
         )
         if not can_access:
+            raise HTTPException(status_code=404, detail="Night table not found")
+
+        is_admin_viewer = can_see_payments
+        if not is_admin_viewer and (
+            occ.ends_at >= now_utc
+            or table.status == NightTableStatus.CANCELLED.value
+            or occ.status == NightOccurrenceStatus.CANCELLED.value
+        ):
             raise HTTPException(status_code=404, detail="Night table not found")
 
         viewer_role: Literal["PLAYER", "HOST"] = (
@@ -394,8 +419,16 @@ class NightHistoryService:
                     user_id=player.id,
                     display_name=player.full_name or player.email,
                     paid=paid,
+                    booking_id=booking.id if can_see_payments else None,
                 )
             )
+
+        can_restore = (
+            is_admin_viewer
+            and table.status == NightTableStatus.CANCELLED.value
+            and table.cancel_cause == NightCancelCause.ADMIN.value
+            and bool(table.status_before_cancel)
+        )
 
         return NightHistoryDetailRead(
             id=table.id,
@@ -413,6 +446,13 @@ class NightHistoryService:
             viewer_role=viewer_role,
             description=table.description,
             language=table.language,
+            min_age=table.min_age,
+            min_players=table.min_players,
+            max_players=table.max_players,
             host=host_participant,
             confirmed_players=confirmed_players,
+            can_restore=can_restore,
+            status_before_cancel=(
+                table.status_before_cancel if is_admin_viewer else None
+            ),
         )

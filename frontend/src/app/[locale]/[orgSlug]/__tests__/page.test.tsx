@@ -42,4 +42,11 @@ describe('OrgLandingPage', () => {
     render(<OrgLandingPage />);
     await waitFor(() => expect(screen.getByText('welcome')).toBeInTheDocument());
   });
+
+  it('shows register and login for guests without upcoming nights card', async () => {
+    render(<OrgLandingPage />);
+    await waitFor(() => expect(screen.getByText('register')).toBeInTheDocument());
+    expect(screen.getByText('login')).toBeInTheDocument();
+    expect(screen.queryByText('upcomingNights')).not.toBeInTheDocument();
+  });
 });

@@ -1,10 +1,14 @@
 'use client';
 
+import { useTranslations } from 'next-intl';
+
 interface PasswordStrengthProps {
   password: string;
 }
 
 export function PasswordStrength({ password }: PasswordStrengthProps) {
+  const t = useTranslations('Common');
+
   const getStrength = (pwd: string): { score: number; label: string; color: string } => {
     if (!pwd) return { score: 0, label: '', color: 'bg-slate-600' };
 
@@ -15,9 +19,9 @@ export function PasswordStrength({ password }: PasswordStrengthProps) {
     if (/\d/.test(pwd)) score++;
     if (/[^a-zA-Z0-9]/.test(pwd)) score++;
 
-    if (score <= 2) return { score, label: 'Faible', color: 'bg-red-500' };
-    if (score <= 3) return { score, label: 'Moyen', color: 'bg-amber-500' };
-    return { score, label: 'Fort', color: 'bg-emerald-500' };
+    if (score <= 2) return { score, label: t('passwordWeak'), color: 'bg-red-500' };
+    if (score <= 3) return { score, label: t('passwordMedium'), color: 'bg-amber-500' };
+    return { score, label: t('passwordStrong'), color: 'bg-emerald-500' };
   };
 
   const strength = getStrength(password);

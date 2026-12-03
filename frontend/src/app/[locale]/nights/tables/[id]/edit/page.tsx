@@ -15,8 +15,10 @@ import {
 } from '@/components/nights/NightTableFormFields';
 import { VenuePicker } from '@/components/nights/VenuePicker';
 import { GmDoubleBookingModal } from '@/components/nights/GmDoubleBookingModal';
+import { DraftRosterPicker } from '@/components/nights/DraftRosterPicker';
 import { isGmScheduleOverlapError } from '@/lib/nights/gmScheduleOverlap';
 import { formatDate, formatTime } from '@/lib/utils';
+import { NightTableCoverFields } from '@/components/nights/NightTableCoverFields';
 
 export default function EditNightTablePage() {
   const params = useParams();
@@ -41,6 +43,10 @@ export default function EditNightTablePage() {
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(true);
   const [overlapModalOpen, setOverlapModalOpen] = useState(false);
+  const [rosterUserIds, setRosterUserIds] = useState<string[]>([]);
+  const [tableImageUrl, setTableImageUrl] = useState<string | null>(null);
+  const [tableImageExternalUrl, setTableImageExternalUrl] = useState<string | null>(null);
+  const [gameSystemImageUrl, setGameSystemImageUrl] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -79,6 +85,10 @@ export default function EditNightTablePage() {
       minAge: table.min_age ?? '',
       description: table.description ?? '',
     });
+    setRosterUserIds(table.draft_roster_user_ids ?? []);
+    setTableImageUrl(table.table_image_url ?? null);
+    setTableImageExternalUrl(table.table_image_external_url ?? null);
+    setGameSystemImageUrl(table.game_system_image_url ?? null);
     setLoading(false);
   }, [tableId, user, router, orgSlug]);
 
@@ -127,6 +137,7 @@ export default function EditNightTablePage() {
       ...base,
       ...(occurrenceId ? { occurrence_id: occurrenceId } : {}),
       ...(roomTableId ? { room_table_id: roomTableId } : {}),
+      draft_roster_user_ids: rosterUserIds,
     };
   };
 
@@ -226,6 +237,24 @@ export default function EditNightTablePage() {
         )}
 
         <NightTableFormFields values={form} onChange={setForm} />
+        <NightTableCoverFields
+          tableId={tableId}
+          gameSystemImageUrl={gameSystemImageUrl}
+          tableImageUrl={tableImageUrl}
+          tableImageExternalUrl={tableImageExternalUrl}
+          onCoverChange={() => void load()}
+        />
+        {status === 'DRAFT' && organizationId && user && (
+          <DraftRosterPicker
+            organizationId={organizationId}
+            hostUserId={user.id}
+            minAge={
+              form.useAgeLimit && form.minAge !== '' ? Number(form.minAge) : null
+            }
+            value={rosterUserIds}
+            onChange={setRosterUserIds}
+          />
+        )}
         {error && <p className="text-red-500 text-sm">{error}</p>}
         <div className="flex flex-wrap gap-2">
           <Button onClick={submit}>{tc('save')}</Button>

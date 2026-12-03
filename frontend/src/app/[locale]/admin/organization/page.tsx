@@ -6,24 +6,35 @@ import { organizationsApi, Organization } from '@/lib/api/endpoints/organization
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { OrgHeaderIcon } from '@/components/layout/OrgHeaderIcon';
-import { Button, Card } from '@/components/ui';
+import { Button, Card, Input, Select } from '@/components/ui';
+import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
+import { useActiveOrg } from '@/contexts/ActiveOrgContext';
+import { useAuth } from '@/contexts/AuthContext';
 import { useToast } from '@/contexts/ToastContext';
 import { apiErrorMessage } from '@/lib/api/client';
 
 export default function AdminOrganizationSettingsPage() {
   const t = useTranslations('SuperAdmin.orgSettings');
+  const tOrg = useTranslations('SuperAdmin.organizations');
+  const tc = useTranslations('Common');
   const { showOrgPicker, lockedOrgId } = useAdminOrgScope();
+  const { setActiveOrgBySlug } = useActiveOrg();
+  const { refreshUser } = useAuth();
   const { showError, showSuccess } = useToast();
   const inputRef = useRef<HTMLInputElement>(null);
 
   const [org, setOrg] = useState<Organization | null>(null);
+  const [nameDraft, setNameDraft] = useState('');
   const [loading, setLoading] = useState(true);
   const [uploading, setUploading] = useState(false);
+  const [savingTimezone, setSavingTimezone] = useState(false);
+  const [savingProfile, setSavingProfile] = useState(false);
 
   const load = useCallback(async () => {
     if (!lockedOrgId) {
       setOrg(null);
+      setNameDraft('');
       setLoading(false);
       return;
     }
@@ -34,12 +45,16 @@ export default function AdminOrganizationSettingsPage() {
       showError(apiErrorMessage(res.error));
       return;
     }
-    setOrg(res.data ?? null);
+    const data = res.data ?? null;
+    setOrg(data);
+    setNameDraft(data?.name ?? '');
   }, [lockedOrgId, showError]);
 
   useEffect(() => {
     load();
   }, [load]);
+
+  const profileDirty = org ? nameDraft.trim() !== org.name : false;
 
   const onFileChosen = async (file: File | undefined) => {
     if (!file || !lockedOrgId) return;
@@ -52,7 +67,7 @@ export default function AdminOrganizationSettingsPage() {
     }
     showSuccess(t('uploaded'));
     setOrg(res.data);
-    window.location.reload();
+    void refreshUser();
   };
 
   const removeIcon = async () => {
@@ -66,7 +81,45 @@ export default function AdminOrganizationSettingsPage() {
     }
     showSuccess(t('removed'));
     setOrg(res.data);
-    window.location.reload();
+    void refreshUser();
+  };
+
+  const saveProfile = async () => {
+    if (!org || !profileDirty) return;
+    const trimmed = nameDraft.trim();
+    if (!trimmed) {
+      showError(t('nameRequired'));
+      return;
+    }
+    setSavingProfile(true);
+    const previousSlug = org.slug;
+    const res = await organizationsApi.updateProfile(org.id, { name: trimmed });
+    setSavingProfile(false);
+    if (res.error) {
+      showError(apiErrorMessage(res.error));
+      return;
+    }
+    if (res.data) {
+      setOrg(res.data);
+      setNameDraft(res.data.name);
+      if (res.data.slug !== previousSlug) {
+        setActiveOrgBySlug(res.data.slug);
+        await refreshUser();
+      }
+    }
+    showSuccess(t('profileSaved'));
+  };
+
+  const saveTimezone = async (timezone: string) => {
+    if (!org || org.timezone === timezone) return;
+    setSavingTimezone(true);
+    const res = await organizationsApi.updateTimezone(org.id, timezone);
+    setSavingTimezone(false);
+    if (res.error) {
+      showError(apiErrorMessage(res.error));
+      return;
+    }
+    if (res.data) setOrg(res.data);
   };
 
   if (showOrgPicker || !lockedOrgId) {
@@ -83,6 +136,28 @@ export default function AdminOrganizationSettingsPage() {
       <AdminPageHeader title={t('title')} description={t('description')} />
 
       <Card className="p-6 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{t('publicProfileTitle')}</h2>
+        <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          {t('publicProfileHint')}
+        </p>
+        <Input
+          label={tOrg('name')}
+          value={nameDraft}
+          onChange={(e) => setNameDraft(e.target.value)}
+          disabled={loading || !org}
+        />
+        <Button
+          type="button"
+          disabled={loading || savingProfile || !org || !profileDirty}
+          isLoading={savingProfile}
+          onClick={() => void saveProfile()}
+        >
+          {tc('save')}
+        </Button>
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{t('iconTitle')}</h2>
         <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           {t('hint')}
         </p>
@@ -128,6 +203,17 @@ export default function AdminOrganizationSettingsPage() {
             </Button>
           ) : null}
         </div>
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{t('timezoneTitle')}</h2>
+        <Select
+          label={tOrg('timezone')}
+          value={org?.timezone ?? 'Europe/Amsterdam'}
+          onChange={(e) => void saveTimezone(e.target.value)}
+          options={[...TIMEZONE_OPTIONS]}
+          disabled={loading || savingTimezone || !org}
+        />
       </Card>
     </div>
   );

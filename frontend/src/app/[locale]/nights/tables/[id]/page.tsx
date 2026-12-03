@@ -20,12 +20,19 @@ export default function NightTableDetailPage() {
   const t = useTranslations('NightTable');
   const tn = useTranslations('Nights');
   const locale = useLocale();
-  const { isAuthenticated, user } = useAuth();
+  const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const { showSuccess, showError } = useToast();
   const router = useRouter();
   const org = useOptionalOrg();
   const orgSlug = org?.slug;
   const scoped = (path: string) => scopedPath(orgSlug, path);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!isAuthenticated) {
+      router.replace(orgSlug ? `/${orgSlug}` : '/');
+    }
+  }, [authLoading, isAuthenticated, orgSlug, router]);
 
   const [table, setTable] = useState<NightTable | null>(null);
   const [userBooking, setUserBooking] = useState<NightBooking | null>(null);
@@ -34,12 +41,11 @@ export default function NightTableDetailPage() {
   const [error, setError] = useState<string | null>(null);
 
   const fetchTable = useCallback(async () => {
+    if (!isAuthenticated) return;
     setLoading(true);
     const [tableRes, bookingRes] = await Promise.all([
       nightsApi.getTable(tableId),
-      isAuthenticated
-        ? nightsApi.getMyBooking(tableId)
-        : Promise.resolve({ data: null, error: null }),
+      nightsApi.getMyBooking(tableId),
     ]);
     if (tableRes.data) {
       setTable(tableRes.data);
@@ -51,8 +57,10 @@ export default function NightTableDetailPage() {
   }, [tableId, isAuthenticated]);
 
   useEffect(() => {
-    fetchTable();
-  }, [fetchTable]);
+    if (isAuthenticated) fetchTable();
+  }, [fetchTable, isAuthenticated]);
+
+  if (authLoading || !isAuthenticated) return null;
 
   const handleBook = async () => {
     if (!table) return;
@@ -137,10 +145,10 @@ export default function NightTableDetailPage() {
 
         {table.game_system_name && (
           <div className="flex items-center gap-2 text-slate-600 dark:text-slate-300">
-            {table.game_system_image_url ? (
+            {table.cover_image_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={table.game_system_image_url}
+                src={table.cover_image_url}
                 alt=""
                 className="h-12 w-12 shrink-0 object-contain"
               />

@@ -15,8 +15,13 @@ jest.mock('@/lib/api', () => ({
     listRooms: jest.fn(),
     listRoomTables: jest.fn(),
     takenTablesForOccurrence: jest.fn(),
+    blockedResourcesForOccurrence: jest.fn(),
   },
 }));
+
+const emptyBlocked = {
+  data: { venue_ids: [] as string[], room_ids: [] as string[], room_table_ids: [] as string[] },
+};
 
 describe('VenuePicker', () => {
   const onSelect = jest.fn();
@@ -26,6 +31,7 @@ describe('VenuePicker', () => {
     (nightsApi.takenTablesForOccurrence as jest.Mock).mockResolvedValue({
       data: { room_table_ids: [] },
     });
+    (nightsApi.blockedResourcesForOccurrence as jest.Mock).mockResolvedValue(emptyBlocked);
     (nightsApi.listVenues as jest.Mock).mockResolvedValue({
       data: [{ id: 'v1', organization_id: 'org1', name: 'Hall', address: '' }],
     });
@@ -63,5 +69,70 @@ describe('VenuePicker', () => {
     });
 
     expect(onSelect).not.toHaveBeenCalledWith('t1', expect.any(String));
+  });
+
+  it('does not auto-select a closed venue', async () => {
+    (nightsApi.blockedResourcesForOccurrence as jest.Mock).mockResolvedValue({
+      data: {
+        venue_ids: ['v1'],
+        room_ids: ['r1'],
+        room_table_ids: ['t1'],
+      },
+    });
+
+    render(
+      <VenuePicker organizationId="org1" occurrenceId="occ-1" onSelect={onSelect} />
+    );
+
+    await waitFor(() => {
+      expect(nightsApi.blockedResourcesForOccurrence).toHaveBeenCalled();
+    });
+
+    expect(onSelect).not.toHaveBeenCalled();
+  });
+
+  it('does not auto-select a closed table', async () => {
+    (nightsApi.blockedResourcesForOccurrence as jest.Mock).mockResolvedValue({
+      data: {
+        venue_ids: [],
+        room_ids: [],
+        room_table_ids: ['t1'],
+      },
+    });
+
+    render(
+      <VenuePicker organizationId="org1" occurrenceId="occ-1" onSelect={onSelect} />
+    );
+
+    await waitFor(() => {
+      expect(nightsApi.listRoomTables).toHaveBeenCalled();
+    });
+
+    expect(onSelect).not.toHaveBeenCalledWith('t1', expect.any(String));
+  });
+
+  it('marks a closed table option disabled', async () => {
+    (nightsApi.blockedResourcesForOccurrence as jest.Mock).mockResolvedValue({
+      data: {
+        venue_ids: [],
+        room_ids: [],
+        room_table_ids: ['t1'],
+      },
+    });
+
+    render(
+      <VenuePicker organizationId="org1" occurrenceId="occ-1" onSelect={onSelect} />
+    );
+
+    await waitFor(() => {
+      expect(nightsApi.listRoomTables).toHaveBeenCalled();
+    });
+
+    const tableSelect = screen.getAllByRole('combobox')[2];
+    const option = Array.from(tableSelect.querySelectorAll('option')).find(
+    (el) => el.getAttribute('value') === 't1'
+  );
+    expect(option).toBeDefined();
+    expect(option).toBeDisabled();
   });
 });

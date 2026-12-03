@@ -9,6 +9,7 @@ import { Link } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button, Input, Checkbox, Select } from '@/components/ui';
 import { organizationsApi } from '@/lib/api/endpoints/organizations';
+import { PasswordStrength } from './PasswordStrength';
 
 type RegisterFormData = {
   email: string;
@@ -30,14 +31,14 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
   const { register: registerUser } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
-  const [publicOrgs, setPublicOrgs] = useState<{ slug: string; name: string }[]>([]);
+  const [signupOrgs, setSignupOrgs] = useState<{ slug: string; name: string }[]>([]);
   const [orgsLoading, setOrgsLoading] = useState(!fixedOrganizationSlug);
 
   useEffect(() => {
     if (fixedOrganizationSlug) return;
     organizationsApi.listPublic().then((res) => {
       if (res.data) {
-        setPublicOrgs(res.data.map((o) => ({ slug: o.slug, name: o.name })));
+        setSignupOrgs(res.data.map((o) => ({ slug: o.slug, name: o.name })));
       }
       setOrgsLoading(false);
     });
@@ -90,24 +91,6 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
   }, [fixedOrganizationSlug, setValue]);
 
   const password = watch('password');
-
-  // Password strength calculation
-  const getPasswordStrength = (pwd: string): { score: number; label: string; color: string } => {
-    if (!pwd) return { score: 0, label: '', color: 'bg-slate-600' };
-
-    let score = 0;
-    if (pwd.length >= 8) score++;
-    if (pwd.length >= 12) score++;
-    if (/[a-z]/.test(pwd) && /[A-Z]/.test(pwd)) score++;
-    if (/\d/.test(pwd)) score++;
-    if (/[^a-zA-Z0-9]/.test(pwd)) score++;
-
-    if (score <= 2) return { score, label: 'Faible', color: 'bg-red-500' };
-    if (score <= 3) return { score, label: 'Moyen', color: 'bg-amber-500' };
-    return { score, label: 'Fort', color: 'bg-emerald-500' };
-  };
-
-  const passwordStrength = getPasswordStrength(password);
 
   const onSubmit = async (data: RegisterFormData) => {
     setServerError(null);
@@ -171,20 +154,8 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
           onChange={(e) => setValue('organizationSlug', e.target.value, { shouldValidate: true })}
           options={[
             { value: '', label: orgsLoading ? '…' : t('chooseOrganization') },
-            ...publicOrgs.map((o) => ({ value: o.slug, label: o.name })),
+            ...signupOrgs.map((o) => ({ value: o.slug, label: o.name })),
           ]}
-          error={errors.organizationSlug?.message}
-        />
-      )}
-
-      {!fixedOrganizationSlug && (
-        <Input
-          id="organizationSlug"
-          type="text"
-          label={t('organizationSlug')}
-          placeholder="leiden-rpg-nights"
-          value={watch('organizationSlug')}
-          onChange={(e) => setValue('organizationSlug', e.target.value, { shouldValidate: true })}
           error={errors.organizationSlug?.message}
         />
       )}
@@ -193,7 +164,7 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
         {...register('email')}
         type="email"
         label={t('email')}
-        placeholder="nom@exemple.com"
+        placeholder="you@example.com"
         error={errors.email?.message}
         autoComplete="email"
         autoFocus
@@ -203,7 +174,7 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
         {...register('fullName')}
         type="text"
         label={t('fullName')}
-        placeholder="Jean Dupont"
+        placeholder="Jane Doe"
         error={errors.fullName?.message}
         autoComplete="name"
       />
@@ -216,17 +187,7 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
           error={errors.password ? t('passwordTooShort') : undefined}
           autoComplete="new-password"
         />
-        {password && (
-          <div className="flex items-center gap-2">
-            <div className="flex-1 h-1 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-              <div
-                className={`h-full transition-all ${passwordStrength.color}`}
-                style={{ width: `${(passwordStrength.score / 5) * 100}%` }}
-              />
-            </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">{passwordStrength.label}</span>
-          </div>
-        )}
+        <PasswordStrength password={password} />
       </div>
 
       <Input
@@ -241,18 +202,17 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
         <Checkbox
           {...register('acceptPrivacy')}
           error={errors.acceptPrivacy ? t('privacyRequired') : undefined}
-          label={
-            <span>
-              J&apos;accepte la{' '}
+          label={t.rich('privacyConsent', {
+            link: (chunks) => (
               <Link
                 href="/privacy"
                 className="text-ludis-primary hover:underline"
                 target="_blank"
               >
-                politique de confidentialité
+                {chunks}
               </Link>
-            </span>
-          }
+            ),
+          })}
         />
       </div>
 

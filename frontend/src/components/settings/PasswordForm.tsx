@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { useTranslations } from 'next-intl';
 import { userApi } from '@/lib/api';
 import { Button, Input } from '@/components/ui';
+import { PasswordStrength } from '@/components/auth';
 
 const passwordSchema = z
   .object({
@@ -45,24 +46,6 @@ export function PasswordForm({ onSuccess }: PasswordFormProps) {
   });
 
   const newPassword = watch('new_password');
-
-  // Password strength calculation (reused from RegisterForm)
-  const getPasswordStrength = (pwd: string): { score: number; label: string; color: string } => {
-    if (!pwd) return { score: 0, label: '', color: 'bg-slate-600' };
-
-    let score = 0;
-    if (pwd.length >= 8) score++;
-    if (pwd.length >= 12) score++;
-    if (/[a-z]/.test(pwd) && /[A-Z]/.test(pwd)) score++;
-    if (/\d/.test(pwd)) score++;
-    if (/[^a-zA-Z0-9]/.test(pwd)) score++;
-
-    if (score <= 2) return { score, label: 'Weak', color: 'bg-red-500' };
-    if (score <= 3) return { score, label: 'Medium', color: 'bg-amber-500' };
-    return { score, label: 'Strong', color: 'bg-emerald-500' };
-  };
-
-  const passwordStrength = getPasswordStrength(newPassword);
 
   const onSubmit = async (data: PasswordFormData) => {
     setServerError(null);
@@ -116,19 +99,7 @@ export function PasswordForm({ onSuccess }: PasswordFormProps) {
           error={errors.new_password ? t('passwordTooShort') : undefined}
           autoComplete="new-password"
         />
-        {newPassword && (
-          <div className="flex items-center gap-2">
-            <div className="flex-1 h-1 bg-slate-200 dark:bg-slate-700 rounded-full overflow-hidden">
-              <div
-                className={`h-full transition-all ${passwordStrength.color}`}
-                style={{ width: `${(passwordStrength.score / 5) * 100}%` }}
-              />
-            </div>
-            <span className="text-xs text-slate-500 dark:text-slate-400">
-              {passwordStrength.label}
-            </span>
-          </div>
-        )}
+        <PasswordStrength password={newPassword} />
       </div>
 
       <Input

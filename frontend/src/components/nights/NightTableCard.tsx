@@ -56,10 +56,10 @@ export function NightTableCard({
 
         {table.game_system_name && (
           <div className="flex items-center gap-2 text-sm text-slate-600 dark:text-slate-400">
-            {table.game_system_image_url ? (
+            {table.cover_image_url ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
-                src={table.game_system_image_url}
+                src={table.cover_image_url}
                 alt=""
                 className="h-12 w-12 shrink-0 object-contain"
               />

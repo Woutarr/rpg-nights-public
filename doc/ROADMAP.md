@@ -1,7 +1,7 @@
 # Roadmap & Priorities
 
 This document tracks prioritization decisions and project progress for the **club nights** product scope.
-**Last updated**: 2026-11-26
+**Last updated**: 2026-11-29
 
 ---
 
@@ -21,6 +21,7 @@ Convention features (exhibitions, zones, partners, festival sessions, event requ
 |-------|-------|-----|-------|
 | — | Booking & waitlist emails | JS.P.2, JS.P.3 | Transactional email on book/cancel/promote |
 | — | My bookings page | JS.P.2 | List upcoming/past bookings |
+| — | GM credits earn & redeem | JS.G.5–G.6 | Per-org ledger, admin stores, redemption workflow |
 | [#70](https://github.com/lolautruche/StructuraLudis/issues/70) | Waitlist configuration | JS.P.3 | **Join/leave/promotion shipped**; per-series toggle & cap remain |
 | [#71](https://github.com/lolautruche/StructuraLudis/issues/71) | Waitlist backend | JS.P.3 | Config fields only |
 | [#72](https://github.com/lolautruche/StructuraLudis/issues/72) | Waitlist frontend | JS.P.3 | Series form + booking button |
@@ -40,7 +41,7 @@ Convention features (exhibitions, zones, partners, festival sessions, event requ
 | [#74](https://github.com/lolautruche/StructuraLudis/issues/74) | Magic link authentication | Passwordless login |
 | [#75](https://github.com/lolautruche/StructuraLudis/issues/75) | Persist theme preference | Theme in DB |
 | [#41](https://github.com/lolautruche/StructuraLudis/issues/41) | Multi-language email templates | FR/EN/NL coverage |
-| [#97](https://github.com/lolautruche/StructuraLudis/issues/97) | Pagination for admin lists | Users, night sessions |
+| [#97](https://github.com/lolautruche/StructuraLudis/issues/97) | Pagination for admin lists | Users, sessions |
 | [#101](https://github.com/lolautruche/StructuraLudis/issues/101) | Sortable columns in admin lists | Admin tables |
 
 #### Deferred / convention-era (not in repo)

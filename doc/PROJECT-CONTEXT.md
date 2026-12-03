@@ -21,6 +21,7 @@ Reduce friction between “who’s running what tonight?” and a reliable seat 
 | Document | Location | Purpose |
 |----------|----------|---------|
 | PRD | `doc/PRD.md` | Job stories and scope |
+| User guides | `doc/guides/README.md` | End-user guides per role |
 | Roles | `doc/roles-and-permissions.md` | Global + org permissions |
 | Database schema | `backend/doc/database-schema.mmd` | ERD |
 | AI instructions | `AGENTS.md` | Dev workflow, invariants |
@@ -32,7 +33,7 @@ Reduce friction between “who’s running what tonight?” and a reliable seat 
 | Epic | Focus |
 |------|--------|
 | **0** | Super admin: users, organisations, memberships |
-| **N** | Org setup: venues, night series, game catalogue |
+| **N** | Org setup: venues, series, game catalogue |
 | **G** | GM: draft/publish/cancel night tables |
 | **P** | Players: browse, book, waitlist, age checks |
 | **A** | Auth, profile, email verification |

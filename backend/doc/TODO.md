@@ -1,6 +1,6 @@
 # Backend PRD implementation status (club nights)
 
-> Last updated: 2026-11-26  
+> Last updated: 2026-11-30  
 > Reference: [doc/PRD.md](/doc/PRD.md)
 
 Convention-era features (exhibitions, partners, in-app notifications, GROG sync) were **removed**. This file tracks **club-night** scope only.
@@ -32,7 +32,7 @@ Convention-era features (exhibitions, partners, in-app notifications, GROG sync)
 
 ## Implemented (high level)
 
-- Organisations, memberships, venues, rooms, tables, night series & occurrences
+- Organisations, memberships, venues, rooms, tables, series & occurrences
 - Night tables: draft → publish, overlap checks (GM & player), age gate, close table / payments
 - Bookings: confirm, cancel, waitlist join/leave, automatic promotion (no overlap re-check yet)
 - Game systems catalogue (search, merge, aliases)

@@ -36,7 +36,7 @@ Per-organisation roles: **ADMIN**, **GM**, **MEMBER**.
 
 | Org role | Capabilities |
 |----------|--------------|
-| **ADMIN** | Org settings, venues, night series, members; admin panel for that org; may host tables |
+| **ADMIN** | Org settings, venues, series, members; admin panel for that org; may host tables |
 | **GM** | Propose and host club night tables for that org |
 | **MEMBER** | See private orgs; book tables like any logged-in user |
 
@@ -51,12 +51,12 @@ Details: `doc/roles-and-permissions.md`.
 - **JS.0.1** As a **SUPER_ADMIN**, I manage global users (activate/deactivate, **USER** / **SUPER_ADMIN**).
 - **JS.0.2** As a **SUPER_ADMIN**, I create organisations and set visibility (public/private on browse flows).
 - **JS.0.3** As a **SUPER_ADMIN**, I assign organisation memberships and org **ADMIN** roles.
-- **JS.0.4** As an **org ADMIN**, I open the admin portal for my organisation(s): dashboard, night sessions, members, venues, series, game catalogue.
+- **JS.0.4** As an **org ADMIN**, I open the admin portal for my organisation(s): dashboard, sessions, members, venues, series, game catalogue.
 
 ### EPIC N: Organisation & venue setup
 
 - **JS.N.1** As an **org ADMIN**, I define venues, rooms, and physical tables for occurrences.
-- **JS.N.2** As an **org ADMIN**, I create **night series** (weekly/monthly/one-off) and proposal cut-off rules.
+- **JS.N.2** As an **org ADMIN**, I create **series** (weekly/monthly/one-off) and proposal cut-off rules.
 - **JS.N.3** As an **org ADMIN**, I maintain the **game systems** catalogue (categories and games).
 
 ### EPIC G: GM proposal & hosting
@@ -64,7 +64,9 @@ Details: `doc/roles-and-permissions.md`.
 - **JS.G.1** As a **GM** (org **GM** or **ADMIN**), I draft a night table (title, system, language, age, rich description, occurrence, physical table).
 - **JS.G.2** As a **GM**, I publish a table when occurrence, table, and game system are valid.
 - **JS.G.3** As a **GM**, I edit or cancel my table; org **ADMIN** may cancel tables in their org.
-- **JS.G.4** As an **org ADMIN**, I close a completed table (payments / host credits where implemented).
+- **JS.G.4** As an **org ADMIN**, I close a completed table (payments / per-org GM credits where implemented).
+- **JS.G.5** As a **GM** (or org **ADMIN** who hosts), I view my org-scoped credits, request redemption toward admin-configured stores, and track request status.
+- **JS.G.6** As an **org ADMIN**, I configure GM credit stores, toggle org-wide credit earning, and accept/complete redemption requests.
 
 ### EPIC P: Player booking
 

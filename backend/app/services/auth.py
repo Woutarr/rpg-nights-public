@@ -3,6 +3,7 @@ Authentication service layer.
 
 Handles user authentication and registration.
 """
+from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import uuid4
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.security import verify_password, get_password_hash, create_access_token
+from app.services.superadmin_mfa_service import MfaPendingLogin, SuperadminMfaService
 from app.domain.user.entity import User
 from app.domain.auth.schemas import LoginRequest, RegisterRequest, Token
 from app.domain.shared.entity import GlobalRole
@@ -32,6 +34,12 @@ class AccountDeactivatedError(Exception):
 class OrganizationNotFoundForRegistrationError(Exception):
     """Raised when register references an unknown organisation slug."""
     pass
+
+
+@dataclass
+class LoginResult:
+    access_token: Optional[str] = None
+    mfa_pending: Optional[MfaPendingLogin] = None
 
 
 class AuthService:
@@ -59,11 +67,11 @@ class AuthService:
 
         return user
 
-    async def login(self, data: LoginRequest) -> Optional[Token]:
+    async def login(self, data: LoginRequest) -> Optional[LoginResult]:
         """
-        Login a user and return JWT token.
+        Login a user and return JWT token or MFA challenge.
 
-        Returns Token if successful, None if authentication fails.
+        Returns LoginResult if successful, None if authentication fails.
         Raises AccountDeactivatedError if account is deactivated.
         If remember_me is True, token expires in 30 days instead of 24 hours.
         """
@@ -75,21 +83,26 @@ class AuthService:
         if not user.is_active:
             raise AccountDeactivatedError()
 
-        # Update last_login timestamp
         user.last_login = datetime.now(timezone.utc)
         await self.db.flush()
 
-        # Use longer expiration for "remember me"
+        mfa_svc = SuperadminMfaService(self.db)
+        if mfa_svc.mfa_required_for(user):
+            pending = mfa_svc.issue_pending_login(user)
+            return LoginResult(mfa_pending=pending)
+
         expires_delta = None
         if data.remember_me:
             expires_delta = timedelta(days=settings.REMEMBER_ME_TOKEN_EXPIRE_DAYS)
 
+        mfa_verified = False
         access_token = create_access_token(
             subject=str(user.id),
             expires_delta=expires_delta,
+            mfa_verified=mfa_verified,
         )
 
-        return Token(access_token=access_token)
+        return LoginResult(access_token=access_token)
 
     async def register(self, data: RegisterRequest, locale: str = "en") -> Optional[User]:
         """

@@ -27,7 +27,13 @@ interface AuthContextType {
   primaryOrgAdminId: string | null;
   isLoading: boolean;
   isAuthenticated: boolean;
-  login: (data: LoginRequest) => Promise<{ success: boolean; error?: string }>;
+  login: (data: LoginRequest) => Promise<{
+    success: boolean;
+    error?: string;
+    mfaRequired?: boolean;
+    mfaToken?: string;
+    totpEnrolled?: boolean;
+  }>;
   register: (
     data: RegisterRequest
   ) => Promise<{ success: boolean; error?: string }>;
@@ -83,6 +89,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const response = await authApi.login(data);
       if (response.error) {
         return { success: false, error: response.error.message };
+      }
+      if (response.data?.mfa_required && response.data.mfa_token) {
+        return {
+          success: false,
+          mfaRequired: true,
+          mfaToken: response.data.mfa_token,
+          totpEnrolled: response.data.totp_enrolled ?? false,
+        };
       }
       await refreshUser();
       return { success: true };
