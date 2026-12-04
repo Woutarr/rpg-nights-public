@@ -20,7 +20,6 @@ import {
   NightResourceBlock,
   NightSeries,
   NightSeriesFrequency,
-  OrganizationSummary,
 } from '@/lib/api';
 import { useToast } from '@/contexts/ToastContext';
 
@@ -70,7 +69,6 @@ export default function AdminNightSeriesPage() {
   const [blockTarget, setBlockTarget] = useState<ResourceBlockTarget | null>(null);
   const [reopenTarget, setReopenTarget] = useState<ResourceReopenTarget | null>(null);
   const [venueTree, setVenueTree] = useState<VenueTreeNode[]>([]);
-  const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [series, setSeries] = useState<NightSeries[]>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -81,8 +79,12 @@ export default function AdminNightSeriesPage() {
   const [dayOfMonth, setDayOfMonth] = useState('15');
   const [occursOn, setOccursOn] = useState(defaultOccursOn);
   const [waitlistEnabled, setWaitlistEnabled] = useState(true);
+  const [createPlayerPaymentsEnabled, setCreatePlayerPaymentsEnabled] = useState(true);
   const [createVisibleCount, setCreateVisibleCount] = useState('1');
   const [seriesVisibleCounts, setSeriesVisibleCounts] = useState<Record<string, string>>({});
+  const [seriesPlayerPaymentsEnabled, setSeriesPlayerPaymentsEnabled] = useState<
+    Record<string, boolean>
+  >({});
   const [savingSeriesId, setSavingSeriesId] = useState<string | null>(null);
   const [expandedSeriesId, setExpandedSeriesId] = useState<string | null>(null);
 
@@ -95,12 +97,16 @@ export default function AdminNightSeriesPage() {
             r.data.map((s) => [s.id, String(s.visible_occurrence_count ?? 1)])
           )
         );
+        setSeriesPlayerPaymentsEnabled(
+          Object.fromEntries(
+            r.data.map((s) => [s.id, s.player_payments_enabled !== false])
+          )
+        );
       }
     });
 
   useEffect(() => {
     load();
-    nightsApi.listOrganizations().then((r) => r.data && setOrganizations(r.data));
   }, []);
 
   useEffect(() => {
@@ -136,6 +142,7 @@ export default function AdminNightSeriesPage() {
       occurs_on: frequency === 'ONCE' ? occursOn : undefined,
       waitlist_enabled: waitlistEnabled,
       visible_occurrence_count: Number(createVisibleCount),
+      player_payments_enabled: createPlayerPaymentsEnabled,
     });
     setIsSubmitting(false);
     if (res.error) {
@@ -161,6 +168,24 @@ export default function AdminNightSeriesPage() {
       return;
     }
     showSuccess(t('visibleDatesSaved'));
+    void load();
+  };
+
+  const changeSeriesPlayerPayments = async (seriesId: string, enabled: boolean) => {
+    const current = seriesPlayerPaymentsEnabled[seriesId] ?? true;
+    if (current === enabled) return;
+    setSeriesPlayerPaymentsEnabled((prev) => ({ ...prev, [seriesId]: enabled }));
+    setSavingSeriesId(seriesId);
+    const res = await nightsApi.updateSeries(seriesId, {
+      player_payments_enabled: enabled,
+    });
+    setSavingSeriesId(null);
+    if (res.error) {
+      showError(res.error.message);
+      setSeriesPlayerPaymentsEnabled((prev) => ({ ...prev, [seriesId]: current }));
+      return;
+    }
+    showSuccess(t('playerPaymentsSaved'));
     void load();
   };
 
@@ -408,6 +433,15 @@ export default function AdminNightSeriesPage() {
                     </div>
                   </div>
                 </div>
+                <Checkbox
+                  label={t('playerPaymentsEnabled')}
+                  checked={seriesPlayerPaymentsEnabled[s.id] ?? s.player_payments_enabled !== false}
+                  disabled={savingSeriesId === s.id}
+                  onChange={(e) => void changeSeriesPlayerPayments(s.id, e.target.checked)}
+                />
+                <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">
+                  {t('playerPaymentsHint')}
+                </p>
                 <Button
                   type="button"
                   size="sm"
@@ -658,6 +692,14 @@ export default function AdminNightSeriesPage() {
             checked={waitlistEnabled}
             onChange={(e) => setWaitlistEnabled(e.target.checked)}
           />
+          <Checkbox
+            label={t('playerPaymentsEnabled')}
+            checked={createPlayerPaymentsEnabled}
+            onChange={(e) => setCreatePlayerPaymentsEnabled(e.target.checked)}
+          />
+          <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">
+            {t('playerPaymentsHint')}
+          </p>
         </div>
       </Modal>
     </div>

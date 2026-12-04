@@ -1,11 +1,20 @@
 """Club night fixture data shared by seed_db."""
+from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta, timezone
 from pathlib import Path
+from typing import Optional
 from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
-from app.domain.gm_credit.entity import GmCreditLedgerEntry, GmCreditLedgerEntryType
+from app.domain.gm_credit.entity import (
+    GmCreditLedgerEntry,
+    GmCreditLedgerEntryType,
+    GmCreditRedemption,
+    GmCreditRedemptionStatus,
+    GmCreditStore,
+)
+from app.domain.media.entity import AuditLog
 from app.domain.night.entity import (
     GameSystem,
     NightBooking,
@@ -207,6 +216,448 @@ def past_credit_ledger_plan(
         if spec.close_credit_awarded:
             plan.append((spec.gm_user_id, gm_credit_per_session))
     return plan
+
+
+@dataclass(frozen=True)
+class RedemptionSeedItem:
+    user_id: UUID
+    status: str
+    amount: int
+
+
+@dataclass(frozen=True)
+class CreditSeedPlan:
+    migration_user_ids: tuple[UUID, ...]
+    migration_amount: int
+    redemptions: tuple[RedemptionSeedItem, ...]
+
+
+def build_credit_seed_plan(
+    gm_ids: list[UUID],
+    specs: list[TableFixture],
+    *,
+    gm_credit_per_session: int = 1,
+    migration_amount: int = 10,
+    migration_gm_count: int = 3,
+) -> CreditSeedPlan:
+    """Ledger migrations and redemptions that keep per-GM balances non-negative."""
+    if len(gm_ids) < 5:
+        raise ValueError("credit seed plan needs at least five GMs")
+
+    earned: dict[UUID, int] = defaultdict(int)
+    for spec in specs:
+        if spec.close_credit_awarded:
+            earned[spec.gm_user_id] += gm_credit_per_session
+
+    migration_ids = tuple(gm_ids[:migration_gm_count])
+    for user_id in migration_ids:
+        earned[user_id] += migration_amount
+
+    redemption_defs: list[tuple[str, int, int]] = [
+        (GmCreditRedemptionStatus.COMPLETED.value, 4, 0),
+        (GmCreditRedemptionStatus.ACCEPTED.value, 3, 1),
+        (GmCreditRedemptionStatus.REQUESTED.value, 2, 2),
+        (GmCreditRedemptionStatus.REJECTED.value, 2, 3),
+        (GmCreditRedemptionStatus.CANCELLED.value, 1, 4),
+    ]
+    reserve_statuses = {
+        GmCreditRedemptionStatus.REQUESTED.value,
+        GmCreditRedemptionStatus.ACCEPTED.value,
+    }
+    completed_status = GmCreditRedemptionStatus.COMPLETED.value
+
+    available = dict(earned)
+    redemptions: list[RedemptionSeedItem] = []
+    for status, amount, gm_index in redemption_defs:
+        user_id = gm_ids[gm_index]
+        if status in reserve_statuses or status == completed_status:
+            if available[user_id] < amount:
+                raise ValueError(
+                    f"GM index {gm_index} has {available[user_id]} credits, "
+                    f"need {amount} for {status}"
+                )
+            available[user_id] -= amount
+        redemptions.append(
+            RedemptionSeedItem(user_id=user_id, status=status, amount=amount)
+        )
+
+    requested_by_user: dict[UUID, int] = defaultdict(int)
+    for item in redemptions:
+        if item.status == GmCreditRedemptionStatus.REQUESTED.value:
+            requested_by_user[item.user_id] += 1
+    if any(count > 1 for count in requested_by_user.values()):
+        raise ValueError("at most one pending redemption per GM")
+
+    return CreditSeedPlan(
+        migration_user_ids=migration_ids,
+        migration_amount=migration_amount,
+        redemptions=tuple(redemptions),
+    )
+
+
+@dataclass(frozen=True)
+class SessionEventPlanSummary:
+    table_status_changes: int
+    booking_confirmed: int
+    booking_waitlisted: int
+    booking_cancelled: int
+    booking_no_show: int
+
+
+def session_event_plan_summary(specs: list[TableFixture]) -> SessionEventPlanSummary:
+    """Expected session-event audit row counts for fixture specs (one no-show per org)."""
+    table_status_changes = sum(
+        1 for spec in specs if spec.status != NightTableStatus.DRAFT.value
+    )
+    confirmed = sum(len(spec.confirmed_user_ids) for spec in specs)
+    cancelled_today = sum(len(spec.cancelled_today_user_ids) for spec in specs)
+    return SessionEventPlanSummary(
+        table_status_changes=table_status_changes,
+        booking_confirmed=confirmed + cancelled_today,
+        booking_waitlisted=sum(len(spec.waiting_user_ids) for spec in specs),
+        booking_cancelled=cancelled_today,
+        booking_no_show=1,
+    )
+
+
+def _audit_iso(dt: Optional[datetime]) -> Optional[str]:
+    if dt is None:
+        return None
+    return dt.isoformat()
+
+
+def _table_audit_payload(
+    table: NightTable,
+    occurrence: Optional[NightOccurrence],
+    *,
+    status: Optional[str] = None,
+) -> dict:
+    data = {
+        "table_title": table.title,
+        "night_table_id": str(table.id),
+        "occurrence_starts_at": _audit_iso(occurrence.starts_at if occurrence else None),
+    }
+    if status is not None:
+        data["status"] = status
+    return data
+
+
+def _booking_audit_payload(
+    table: NightTable,
+    occurrence: Optional[NightOccurrence],
+    player: User,
+    *,
+    status: Optional[str] = None,
+    paid: Optional[bool] = None,
+    no_show: Optional[bool] = None,
+) -> dict:
+    data = {
+        **_table_audit_payload(table, occurrence),
+        "player_name": player.full_name or player.email,
+        "player_user_id": str(player.id),
+    }
+    if status is not None:
+        data["status"] = status
+    if paid is not None:
+        data["paid"] = paid
+    if no_show is not None:
+        data["no_show"] = no_show
+    return data
+
+
+def _add_audit_log(
+    session,
+    *,
+    organization_id: UUID,
+    action: str,
+    entity_type: str,
+    entity_id: UUID,
+    actor_id: Optional[UUID],
+    old_data: Optional[dict],
+    new_data: Optional[dict],
+    created_at: datetime,
+) -> None:
+    session.add(
+        AuditLog(
+            id=uuid4(),
+            user_id=actor_id,
+            organization_id=organization_id,
+            action=action,
+            entity_type=entity_type,
+            entity_id=entity_id,
+            old_data=old_data,
+            new_data=new_data,
+            created_at=created_at,
+        )
+    )
+
+
+async def _backdate_earned_ledger_entries(session, organization_id: UUID) -> None:
+    result = await session.execute(
+        select(GmCreditLedgerEntry, NightOccurrence)
+        .join(NightTable, NightTable.id == GmCreditLedgerEntry.night_table_id)
+        .join(NightOccurrence, NightOccurrence.id == NightTable.occurrence_id)
+        .where(
+            GmCreditLedgerEntry.organization_id == organization_id,
+            GmCreditLedgerEntry.entry_type == GmCreditLedgerEntryType.EARNED.value,
+        )
+    )
+    for entry, occurrence in result.all():
+        entry.created_at = occurrence.ends_at
+
+
+async def _apply_seed_credit_transactions(
+    session,
+    organization_id: UUID,
+    *,
+    gm_ids: list[UUID],
+    session_specs: list[TableFixture],
+    org_admin_user_id: UUID,
+    now: datetime,
+    gm_credit_per_session: int = 1,
+) -> None:
+    await _backdate_earned_ledger_entries(session, organization_id)
+
+    plan = build_credit_seed_plan(
+        gm_ids, session_specs, gm_credit_per_session=gm_credit_per_session
+    )
+    migration_at = now - timedelta(days=90)
+    for user_id in plan.migration_user_ids:
+        session.add(
+            GmCreditLedgerEntry(
+                id=uuid4(),
+                organization_id=organization_id,
+                user_id=user_id,
+                entry_type=GmCreditLedgerEntryType.MIGRATION.value,
+                amount=plan.migration_amount,
+                night_table_id=None,
+                created_at=migration_at,
+            )
+        )
+    await session.flush()
+
+    store = (
+        await session.execute(
+            select(GmCreditStore).where(
+                GmCreditStore.organization_id == organization_id
+            )
+        )
+    ).scalar_one()
+
+    for index, item in enumerate(plan.redemptions):
+        created = now - timedelta(days=30 - index * 3)
+        redemption = GmCreditRedemption(
+            id=uuid4(),
+            organization_id=organization_id,
+            user_id=item.user_id,
+            store_id=store.id,
+            amount=item.amount,
+            status=item.status,
+            created_at=created,
+        )
+        if item.status == GmCreditRedemptionStatus.ACCEPTED.value:
+            redemption.accepted_at = created + timedelta(hours=2)
+            redemption.accepted_by_user_id = org_admin_user_id
+        elif item.status == GmCreditRedemptionStatus.COMPLETED.value:
+            redemption.accepted_at = created + timedelta(hours=1)
+            redemption.accepted_by_user_id = org_admin_user_id
+            redemption.completed_at = created + timedelta(days=5)
+            redemption.completed_by_user_id = org_admin_user_id
+        elif item.status == GmCreditRedemptionStatus.REJECTED.value:
+            redemption.rejected_at = created + timedelta(hours=4)
+            redemption.rejected_by_user_id = org_admin_user_id
+        elif item.status == GmCreditRedemptionStatus.CANCELLED.value:
+            redemption.cancelled_at = created + timedelta(hours=1)
+        session.add(redemption)
+
+
+async def _apply_seed_session_event_logs(
+    session,
+    organization_id: UUID,
+    *,
+    org_admin_user_id: UUID,
+    now: datetime,
+) -> None:
+    rows = await session.execute(
+        select(NightTable, NightOccurrence)
+        .join(NightOccurrence, NightOccurrence.id == NightTable.occurrence_id)
+        .join(NightSeries, NightSeries.id == NightOccurrence.series_id)
+        .where(NightSeries.organization_id == organization_id)
+    )
+    tables_with_occ = list(rows.all())
+    if not tables_with_occ:
+        return
+
+    table_ids = [table.id for table, _ in tables_with_occ]
+    bookings_result = await session.execute(
+        select(NightBooking).where(NightBooking.night_table_id.in_(table_ids))
+    )
+    bookings_by_table: dict[UUID, list[NightBooking]] = defaultdict(list)
+    for booking in bookings_result.scalars().all():
+        bookings_by_table[booking.night_table_id].append(booking)
+
+    user_ids: set[UUID] = set()
+    for table, _ in tables_with_occ:
+        user_ids.add(table.created_by_user_id)
+        for booking in bookings_by_table.get(table.id, []):
+            user_ids.add(booking.user_id)
+    users_by_id: dict[UUID, User] = {}
+    if user_ids:
+        users_result = await session.execute(
+            select(User).where(User.id.in_(user_ids))
+        )
+        users_by_id = {user.id: user for user in users_result.scalars().all()}
+
+    no_show_booking_id: Optional[UUID] = None
+    for table, occurrence in tables_with_occ:
+        if occurrence.starts_at >= now:
+            continue
+        if table.status not in (
+            NightTableStatus.SESSION_COMPLETED.value,
+            NightTableStatus.COMPLETED.value,
+            NightTableStatus.ARCHIVED.value,
+        ):
+            continue
+        for booking in bookings_by_table.get(table.id, []):
+            if (
+                booking.status == NightBookingStatus.CONFIRMED.value
+                and not booking.paid
+                and no_show_booking_id is None
+            ):
+                booking.no_show = True
+                no_show_booking_id = booking.id
+                break
+        if no_show_booking_id is not None:
+            break
+
+    for table, occurrence in tables_with_occ:
+        if table.status == NightTableStatus.DRAFT.value:
+            continue
+
+        is_past = occurrence.starts_at < now
+        if is_past:
+            status_at = occurrence.ends_at
+        else:
+            status_at = occurrence.starts_at - timedelta(days=3)
+
+        _add_audit_log(
+            session,
+            organization_id=organization_id,
+            action="table.status_changed",
+            entity_type="night_table",
+            entity_id=table.id,
+            actor_id=table.created_by_user_id,
+            old_data=_table_audit_payload(
+                table, occurrence, status=NightTableStatus.DRAFT.value
+            ),
+            new_data=_table_audit_payload(table, occurrence, status=table.status),
+            created_at=status_at,
+        )
+
+        for booking in bookings_by_table.get(table.id, []):
+            player = users_by_id.get(booking.user_id)
+            if player is None:
+                continue
+
+            if booking.status == NightBookingStatus.CONFIRMED.value:
+                signup_at = occurrence.starts_at - timedelta(days=5)
+                _add_audit_log(
+                    session,
+                    organization_id=organization_id,
+                    action="booking.confirmed",
+                    entity_type="night_booking",
+                    entity_id=booking.id,
+                    actor_id=booking.user_id,
+                    old_data=None,
+                    new_data=_booking_audit_payload(
+                        table,
+                        occurrence,
+                        player,
+                        status=NightBookingStatus.CONFIRMED.value,
+                    ),
+                    created_at=signup_at,
+                )
+                if booking.no_show:
+                    _add_audit_log(
+                        session,
+                        organization_id=organization_id,
+                        action="booking.no_show",
+                        entity_type="night_booking",
+                        entity_id=booking.id,
+                        actor_id=org_admin_user_id,
+                        old_data=_booking_audit_payload(
+                            table,
+                            occurrence,
+                            player,
+                            paid=False,
+                            no_show=False,
+                        ),
+                        new_data=_booking_audit_payload(
+                            table,
+                            occurrence,
+                            player,
+                            paid=False,
+                            no_show=True,
+                        ),
+                        created_at=occurrence.ends_at,
+                    )
+            elif booking.status == NightBookingStatus.WAITING_LIST.value:
+                wait_at = occurrence.starts_at - timedelta(days=4)
+                _add_audit_log(
+                    session,
+                    organization_id=organization_id,
+                    action="booking.waitlisted",
+                    entity_type="night_booking",
+                    entity_id=booking.id,
+                    actor_id=booking.user_id,
+                    old_data=None,
+                    new_data=_booking_audit_payload(
+                        table,
+                        occurrence,
+                        player,
+                        status=NightBookingStatus.WAITING_LIST.value,
+                    ),
+                    created_at=wait_at,
+                )
+            elif booking.status == NightBookingStatus.CANCELLED.value:
+                signup_at = occurrence.starts_at - timedelta(days=6)
+                _add_audit_log(
+                    session,
+                    organization_id=organization_id,
+                    action="booking.confirmed",
+                    entity_type="night_booking",
+                    entity_id=booking.id,
+                    actor_id=booking.user_id,
+                    old_data=None,
+                    new_data=_booking_audit_payload(
+                        table,
+                        occurrence,
+                        player,
+                        status=NightBookingStatus.CONFIRMED.value,
+                    ),
+                    created_at=signup_at,
+                )
+                _add_audit_log(
+                    session,
+                    organization_id=organization_id,
+                    action="booking.cancelled",
+                    entity_type="night_booking",
+                    entity_id=booking.id,
+                    actor_id=booking.user_id,
+                    old_data=_booking_audit_payload(
+                        table,
+                        occurrence,
+                        player,
+                        status=NightBookingStatus.CONFIRMED.value,
+                    ),
+                    new_data=_booking_audit_payload(
+                        table,
+                        occurrence,
+                        player,
+                        status=NightBookingStatus.CANCELLED.value,
+                    ),
+                    created_at=now,
+                )
 
 
 def build_past_week_session_tables(
@@ -878,6 +1329,8 @@ async def _seed_org_nights(
     series_name: str,
     weekday: int,
     session_specs: list[TableFixture],
+    gm_ids: list[UUID],
+    org_admin_user_id: UUID,
     gm_credit_per_session: int = 1,
 ) -> None:
     physical_tables = await _create_physical_tables(session, organization_id, venues)
@@ -938,6 +1391,22 @@ async def _seed_org_nights(
             gm_credit_per_session=gm_credit_per_session,
         )
 
+    await _apply_seed_credit_transactions(
+        session,
+        organization_id,
+        gm_ids=gm_ids,
+        session_specs=session_specs,
+        org_admin_user_id=org_admin_user_id,
+        now=now,
+        gm_credit_per_session=gm_credit_per_session,
+    )
+    await _apply_seed_session_event_logs(
+        session,
+        organization_id,
+        org_admin_user_id=org_admin_user_id,
+        now=now,
+    )
+
 
 async def seed_leiden_nights(
     session,
@@ -947,6 +1416,7 @@ async def seed_leiden_nights(
     player_ids: list[UUID],
     past_player_ids: list[UUID],
     systems: dict[str, UUID],
+    org_admin_user_id: UUID,
 ) -> None:
     """Next Wednesday at Grotius: occupancy samples, draft/cancelled, and past weeks."""
     dnd = systems["dungeons and dragons 5e"]
@@ -981,6 +1451,8 @@ async def seed_leiden_nights(
         series_name="Wednesday RPG Night",
         weekday=2,
         session_specs=session_specs,
+        gm_ids=gm_ids,
+        org_admin_user_id=org_admin_user_id,
     )
 
 
@@ -992,6 +1464,7 @@ async def seed_hague_nights(
     player_ids: list[UUID],
     past_player_ids: list[UUID],
     systems: dict[str, UUID],
+    org_admin_user_id: UUID,
 ) -> None:
     """Next Thursday: empty, partial, and tables that filled then lost a seat today."""
     dnd = systems["dungeons and dragons 5e"]
@@ -1026,4 +1499,6 @@ async def seed_hague_nights(
         series_name="Thursday Game Night",
         weekday=3,
         session_specs=session_specs,
+        gm_ids=gm_ids,
+        org_admin_user_id=org_admin_user_id,
     )

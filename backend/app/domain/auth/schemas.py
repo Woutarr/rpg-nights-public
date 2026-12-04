@@ -71,6 +71,29 @@ class MfaVerifyResponse(BaseModel):
     backup_codes: list[str] | None = None
 
 
+class MfaAccountStatusResponse(BaseModel):
+    enabled: bool
+    unused_backup_codes: int
+    can_disable: bool
+
+
+class MfaAccountPasswordRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+
+
+class MfaAccountConfirmRequest(BaseModel):
+    code: str = Field(..., min_length=1)
+
+
+class MfaAccountDisableRequest(BaseModel):
+    current_password: str = Field(..., min_length=1)
+    code: str = Field(..., min_length=1)
+
+
+class MfaBackupCodesResponse(BaseModel):
+    backup_codes: list[str]
+
+
 class TokenPayload(BaseModel):
     """Schema for decoded JWT payload."""
     sub: str  # User ID

@@ -14,6 +14,7 @@ import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { useToast } from '@/contexts/ToastContext';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { FilterField } from '@/components/admin/FilterBar';
 
 export default function AdminOrganizationsPage() {
   const t = useTranslations('SuperAdmin.organizations');
@@ -116,7 +117,7 @@ export default function AdminOrganizationsPage() {
         cell: (org) => (
           <div className="flex items-center gap-2 flex-wrap">
             <InviteLinkButton slug={org.slug} />
-            <Link href="/admin/messaging" onClick={() => setActiveOrgBySlug(org.slug)}>
+            <Link href="/admin/messaging/channels" onClick={() => setActiveOrgBySlug(org.slug)}>
               <Button type="button" variant="secondary" size="sm">
                 {tMsg('orgSettingsWhatsappLink')}
               </Button>
@@ -139,15 +140,18 @@ export default function AdminOrganizationsPage() {
       />
 
       <Card className="p-4 space-y-4">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Input
-            placeholder={t('searchPlaceholder')}
-            value={search}
-            onChange={(e) => {
-              setSearch(e.target.value);
-              setSkip(0);
-            }}
-          />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <FilterField size="search" className="sm:max-w-md">
+            <Input
+              label={t('search')}
+              placeholder={t('searchPlaceholder')}
+              value={search}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setSkip(0);
+              }}
+            />
+          </FilterField>
           <Button
             type="button"
             variant="secondary"

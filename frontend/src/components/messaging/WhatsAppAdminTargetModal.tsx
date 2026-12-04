@@ -45,9 +45,10 @@ export function WhatsAppAdminTargetModal({
         setGroups(list);
       }
     });
-    void messagingApi.getSettings(organizationId).then((res) => {
-      if (res.data?.local_send_time) {
-        setSendTime(res.data.local_send_time.slice(0, 5));
+    void messagingApi.listMessages(organizationId).then((res) => {
+      const sendTime = res.data?.find((message) => message.local_send_time)?.local_send_time;
+      if (sendTime) {
+        setSendTime(sendTime.slice(0, 5));
       }
     });
   }, [isOpen, organizationId]);

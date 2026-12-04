@@ -1,5 +1,6 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import AdminNightSeriesPage from '../page';
+import { nightsApi } from '@/lib/api';
 
 jest.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
@@ -16,7 +17,7 @@ jest.mock('@/hooks/useAdminOrgScope', () => ({
 }));
 
 jest.mock('@/contexts/ToastContext', () => ({
-  useToast: () => ({ showError: jest.fn() }),
+  useToast: () => ({ showError: jest.fn(), showSuccess: jest.fn() }),
 }));
 
 jest.mock('@/lib/api', () => ({
@@ -30,6 +31,7 @@ jest.mock('@/lib/api', () => ({
           frequency: 'WEEKLY',
           waitlist_enabled: true,
           visible_occurrence_count: 1,
+          player_payments_enabled: true,
           local_start_time: '19:00:00',
           local_end_time: '23:00:00',
         },
@@ -109,5 +111,20 @@ describe('AdminNightSeriesPage', () => {
     fireEvent.click(expand[0]);
     expect(await screen.findByText('Basement')).toBeInTheDocument();
     expect(screen.getAllByText('closeVenue').length).toBeGreaterThan(1);
+  });
+
+  it('updates player payments when series checkbox is toggled', async () => {
+    const updateSeries = nightsApi.updateSeries as jest.Mock;
+    updateSeries.mockResolvedValue({
+      data: { id: 'series-1', player_payments_enabled: false },
+    });
+    render(<AdminNightSeriesPage />);
+    const checkbox = await screen.findByLabelText('playerPaymentsEnabled');
+    fireEvent.click(checkbox);
+    await waitFor(() =>
+      expect(updateSeries).toHaveBeenCalledWith('series-1', {
+        player_payments_enabled: false,
+      })
+    );
   });
 });

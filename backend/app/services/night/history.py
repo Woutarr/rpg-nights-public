@@ -267,7 +267,8 @@ class NightHistoryService:
             query = query.where(NightTable.status == NightTableStatus.CANCELLED.value)
         elif attention == "unpaid":
             query = query.where(
-                NightTable.status == NightTableStatus.SESSION_COMPLETED.value
+                NightTable.status == NightTableStatus.SESSION_COMPLETED.value,
+                NightSeries.player_payments_enabled.is_(True),
             )
         elif attention == "started":
             query = query.where(
@@ -304,7 +305,7 @@ class NightHistoryService:
         for (
             table,
             occ,
-            _series,
+            series,
             org,
             host,
             system,
@@ -337,6 +338,7 @@ class NightHistoryService:
                     paid_count=int(paid_count or 0),
                     viewer_role="HOST",
                     can_restore=can_restore,
+                    player_payments_enabled=bool(series.player_payments_enabled),
                 )
             )
         return items, int(total)
@@ -375,14 +377,20 @@ class NightHistoryService:
         row = result.one_or_none()
         if row is None:
             raise HTTPException(status_code=404, detail="Night table not found")
-        table, occ, _series, org, host, system = row
+        table, occ, series, org, host, system = row
         can_access, can_see_payments = await self._viewer_can_access(
             viewer, table, org.id
         )
+        if not series.player_payments_enabled:
+            can_see_payments = False
         if not can_access:
             raise HTTPException(status_code=404, detail="Night table not found")
 
-        is_admin_viewer = can_see_payments
+        mem = OrganizationMembershipService(self.db)
+        is_admin_viewer = can_access and (
+            await is_platform_admin(viewer, self.db)
+            or await mem.can_manage_org(viewer, org.id)
+        )
         if not is_admin_viewer and (
             occ.ends_at >= now_utc
             or table.status == NightTableStatus.CANCELLED.value
@@ -414,11 +422,15 @@ class NightHistoryService:
         confirmed_players: list[NightHistoryParticipantRead] = []
         for booking, player in booking_rows.all():
             paid: Optional[bool] = booking.paid if can_see_payments else None
+            no_show: Optional[bool] = (
+                booking.no_show if can_see_payments else None
+            )
             confirmed_players.append(
                 NightHistoryParticipantRead(
                     user_id=player.id,
                     display_name=player.full_name or player.email,
                     paid=paid,
+                    no_show=no_show,
                     booking_id=booking.id if can_see_payments else None,
                 )
             )
@@ -434,6 +446,7 @@ class NightHistoryService:
             id=table.id,
             title=table.title,
             status=table.status,
+            player_payments_enabled=bool(series.player_payments_enabled),
             organization_id=org.id,
             organization_name=org.name,
             organization_timezone=org.timezone,

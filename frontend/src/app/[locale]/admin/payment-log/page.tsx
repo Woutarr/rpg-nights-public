@@ -7,6 +7,7 @@ import { Button, Card, Badge, Input } from '@/components/ui';
 import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 import { formatDate, formatTime } from '@/lib/utils';
 
 export default function AdminPaymentLogPage() {
@@ -165,26 +166,32 @@ export default function AdminPaymentLogPage() {
       ) : (
         <>
           <Card className="p-4">
-            <div className="flex flex-wrap gap-3">
-              <Input
-                type="date"
-                label={t('dateFrom')}
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-              />
-              <Input
-                type="date"
-                label={t('dateTo')}
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-              />
-              <Input
-                label={t('search')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('searchPlaceholder')}
-              />
-            </div>
+            <FilterBar>
+              <FilterField size="date">
+                <Input
+                  type="date"
+                  label={t('dateFrom')}
+                  value={dateFrom}
+                  onChange={(e) => setDateFrom(e.target.value)}
+                />
+              </FilterField>
+              <FilterField size="date">
+                <Input
+                  type="date"
+                  label={t('dateTo')}
+                  value={dateTo}
+                  onChange={(e) => setDateTo(e.target.value)}
+                />
+              </FilterField>
+              <FilterField size="search">
+                <Input
+                  label={t('search')}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t('searchPlaceholder')}
+                />
+              </FilterField>
+            </FilterBar>
           </Card>
           {loading && (
             <p className="text-slate-600 text-sm" style={{ color: 'var(--color-text-secondary)' }}>

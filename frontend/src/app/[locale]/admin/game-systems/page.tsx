@@ -7,6 +7,7 @@ import { useRouter } from '@/i18n/routing';
 import { Button, Card, Input, Select } from '@/components/ui';
 import { nightsApi, GameSystem } from '@/lib/api';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 import { downloadCsvRows } from '@/lib/csv';
 import { filterRowsBySearch, sortRows } from '@/lib/clientList';
 
@@ -56,16 +57,16 @@ export default function AdminGameSystemsPage() {
     }
   }, [isSuperAdmin, load]);
 
+  const visibleSystems = useMemo(() => {
+    const filtered = filterRowsBySearch(systems, search, (s) => s.name);
+    return sortRows(filtered, sort, (s, key) => (key === 'name' ? s.name : s.name));
+  }, [systems, search, sort]);
+
   if (authLoading || !isSuperAdmin) {
     return null;
   }
 
   const systemOptions = systems.map((s) => ({ value: s.id, label: s.name }));
-
-  const visibleSystems = useMemo(() => {
-    const filtered = filterRowsBySearch(systems, search, (s) => s.name);
-    return sortRows(filtered, sort, (s, key) => (key === 'name' ? s.name : s.name));
-  }, [systems, search, sort]);
 
   const merge = async () => {
     if (!sourceId || !targetId) return;
@@ -141,22 +142,29 @@ export default function AdminGameSystemsPage() {
       </Card>
 
       <Card className="p-4 space-y-3">
-        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-          <Input
-            placeholder={tGs('searchPlaceholder')}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-          />
-          <div className="flex gap-2 items-center">
-            <Select
-              value={sort}
-              onChange={(e) => setSort(e.target.value)}
-              options={[
-                { value: 'name', label: tGs('sortNameAsc') },
-                { value: '-name', label: tGs('sortNameDesc') },
-              ]}
-              aria-label={tGs('sortLabel')}
-            />
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+          <FilterBar className="flex-1 min-w-0">
+            <FilterField size="search">
+              <Input
+                label={tGs('search')}
+                placeholder={tGs('searchPlaceholder')}
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </FilterField>
+            <FilterField size="select">
+              <Select
+                label={tGs('sortLabel')}
+                value={sort}
+                onChange={(e) => setSort(e.target.value)}
+                options={[
+                  { value: 'name', label: tGs('sortNameAsc') },
+                  { value: '-name', label: tGs('sortNameDesc') },
+                ]}
+              />
+            </FilterField>
+          </FilterBar>
+          <div className="flex gap-2 items-center shrink-0">
             <Button
               type="button"
               variant="secondary"

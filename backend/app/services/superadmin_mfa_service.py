@@ -1,9 +1,9 @@
-"""TOTP enrollment and verification for SUPER_ADMIN accounts."""
+"""TOTP enrollment and verification for user accounts."""
 from __future__ import annotations
 
 import secrets
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 from uuid import UUID
 
@@ -18,6 +18,7 @@ from app.core.security import (
     create_mfa_pending_token,
     decode_mfa_pending_token,
     get_password_hash,
+    mfa_pending_remember_me,
     verify_password,
 )
 from app.domain.shared.entity import GlobalRole
@@ -56,17 +57,61 @@ class MfaVerifyResult:
     backup_codes: list[str] | None = None
 
 
+@dataclass
+class MfaStatus:
+    enabled: bool
+    unused_backup_codes: int
+    can_disable: bool
+
+
+@dataclass
+class MfaAccountConfirmResult:
+    backup_codes: list[str]
+
+
 class SuperadminMfaService:
     def __init__(self, db: AsyncSession) -> None:
         self.db = db
 
     @staticmethod
     def mfa_required_for(user: User) -> bool:
-        return settings.superadmin_mfa_enforced() and user.global_role == GlobalRole.SUPER_ADMIN
+        if user.totp_enabled:
+            return True
+        return (
+            settings.superadmin_mfa_enforced()
+            and user.global_role == GlobalRole.SUPER_ADMIN
+        )
 
-    def issue_pending_login(self, user: User) -> MfaPendingLogin:
+    @staticmethod
+    def can_disable_mfa(user: User) -> bool:
+        if not user.totp_enabled:
+            return True
+        if (
+            settings.superadmin_mfa_enforced()
+            and user.global_role == GlobalRole.SUPER_ADMIN
+        ):
+            return False
+        return True
+
+    def _access_token_for_user(
+        self, user: User, *, mfa_verified: bool, remember_me: bool = False
+    ) -> str:
+        expires_delta = None
+        if remember_me:
+            expires_delta = timedelta(days=settings.REMEMBER_ME_TOKEN_EXPIRE_DAYS)
+        return create_access_token(
+            str(user.id),
+            expires_delta=expires_delta,
+            mfa_verified=mfa_verified,
+        )
+
+    def issue_pending_login(
+        self, user: User, *, remember_me: bool = False
+    ) -> MfaPendingLogin:
         return MfaPendingLogin(
-            mfa_token=create_mfa_pending_token(str(user.id)),
+            mfa_token=create_mfa_pending_token(
+                str(user.id), remember_me=remember_me
+            ),
             totp_enrolled=bool(user.totp_enabled),
         )
 
@@ -82,8 +127,6 @@ class SuperadminMfaService:
         user = result.scalar_one_or_none()
         if not user or not user.is_active:
             raise MfaError("Invalid or expired MFA session")
-        if user.global_role != GlobalRole.SUPER_ADMIN:
-            raise MfaError("MFA is not available for this account")
         return user
 
     async def start_setup(self, mfa_token: str) -> MfaSetupStart:
@@ -128,7 +171,8 @@ class SuperadminMfaService:
         backup_codes = await self._replace_backup_codes(user)
         await self.db.flush()
 
-        token = create_access_token(str(user.id), mfa_verified=True)
+        remember = mfa_pending_remember_me(mfa_token)
+        token = self._access_token_for_user(user, mfa_verified=True, remember_me=remember)
         return MfaVerifyResult(access_token=token, backup_codes=backup_codes)
 
     async def _replace_backup_codes(self, user: User) -> list[str]:
@@ -153,13 +197,18 @@ class SuperadminMfaService:
         if not user.totp_enabled:
             raise MfaError("Complete authenticator setup first")
 
+        remember = mfa_pending_remember_me(mfa_token)
         normalized = code.strip().replace(" ", "")
         if self._verify_totp_code(user, normalized):
-            token = create_access_token(str(user.id), mfa_verified=True)
+            token = self._access_token_for_user(
+                user, mfa_verified=True, remember_me=remember
+            )
             return MfaVerifyResult(access_token=token)
 
         if await self._consume_backup_code(user, normalized):
-            token = create_access_token(str(user.id), mfa_verified=True)
+            token = self._access_token_for_user(
+                user, mfa_verified=True, remember_me=remember
+            )
             return MfaVerifyResult(access_token=token)
 
         raise MfaError("Invalid authenticator or backup code")
@@ -178,15 +227,105 @@ class SuperadminMfaService:
                 return True
         return False
 
+    def _verify_user_password(self, user: User, password: str) -> None:
+        if not verify_password(password, user.hashed_password):
+            raise MfaError("Current password is incorrect")
+
+    async def _unused_backup_code_count(self, user: User) -> int:
+        result = await self.db.execute(
+            select(UserTotpBackupCode).where(
+                UserTotpBackupCode.user_id == user.id,
+                UserTotpBackupCode.used_at.is_(None),
+            )
+        )
+        return len(result.scalars().all())
+
+    async def get_status(self, user: User) -> MfaStatus:
+        unused = await self._unused_backup_code_count(user) if user.totp_enabled else 0
+        return MfaStatus(
+            enabled=bool(user.totp_enabled),
+            unused_backup_codes=unused,
+            can_disable=self.can_disable_mfa(user),
+        )
+
+    def _provisioning_for_user(self, user: User, secret: str) -> MfaSetupStart:
+        totp = pyotp.TOTP(secret)
+        provisioning_uri = totp.provisioning_uri(
+            name=user.email,
+            issuer_name=TOTP_ISSUER,
+        )
+        return MfaSetupStart(
+            provisioning_uri=provisioning_uri,
+            manual_secret=secret,
+        )
+
+    async def start_setup_for_account(self, user: User, password: str) -> MfaSetupStart:
+        self._verify_user_password(user, password)
+        if user.totp_enabled:
+            raise MfaError("Authenticator is already enrolled")
+
+        secret = pyotp.random_base32()
+        user.totp_secret_encrypted = encrypt_secret(secret)
+        await self.db.flush()
+        return self._provisioning_for_user(user, secret)
+
+    async def confirm_setup_for_account(
+        self, user: User, code: str
+    ) -> MfaAccountConfirmResult:
+        if user.totp_enabled:
+            raise MfaError("Authenticator is already enrolled")
+        if not user.totp_secret_encrypted:
+            raise MfaError("Start MFA setup before confirming")
+        if not self._verify_totp_code(user, code):
+            raise MfaError("Invalid authenticator code")
+
+        user.totp_enabled = True
+        backup_codes = await self._replace_backup_codes(user)
+        await self.db.flush()
+        return MfaAccountConfirmResult(backup_codes=backup_codes)
+
+    async def _verify_totp_or_backup(self, user: User, code: str) -> None:
+        normalized = code.strip().replace(" ", "")
+        if self._verify_totp_code(user, normalized):
+            return
+        if await self._consume_backup_code(user, normalized):
+            return
+        raise MfaError("Invalid authenticator or backup code")
+
+    async def disable_for_account(
+        self, user: User, password: str, code: str
+    ) -> None:
+        if not user.totp_enabled:
+            raise MfaError("Authenticator is not enrolled")
+        if not self.can_disable_mfa(user):
+            raise MfaError("Two-factor authentication is required for this account")
+        self._verify_user_password(user, password)
+        await self._verify_totp_or_backup(user, code)
+
+        user.totp_enabled = False
+        user.totp_secret_encrypted = None
+        await self.db.execute(
+            delete(UserTotpBackupCode).where(UserTotpBackupCode.user_id == user.id)
+        )
+        await self.db.flush()
+
+    async def regenerate_backup_codes_for_account(
+        self, user: User, password: str, code: str
+    ) -> MfaAccountConfirmResult:
+        if not user.totp_enabled:
+            raise MfaError("Authenticator is not enrolled")
+        self._verify_user_password(user, password)
+        await self._verify_totp_or_backup(user, code)
+        backup_codes = await self._replace_backup_codes(user)
+        await self.db.flush()
+        return MfaAccountConfirmResult(backup_codes=backup_codes)
+
     async def reset_totp_for_user(
         self,
         *,
         actor: User,
         target: User,
     ) -> None:
-        if target.global_role != GlobalRole.SUPER_ADMIN:
-            raise MfaError("Only super admin accounts use MFA")
-
         old = {"totp_enabled": target.totp_enabled}
         target.totp_enabled = False
         target.totp_secret_encrypted = None

@@ -31,8 +31,22 @@ export interface SessionEventEntry {
 
 export interface SessionEventSummary {
   totals: Record<string, number>;
+  daily: {
+    day: string;
+    signups: number;
+    cancellations: number;
+    no_shows: number;
+    status_changes: number;
+  }[];
   weekly: {
     week_start: string;
+    signups: number;
+    cancellations: number;
+    no_shows: number;
+    status_changes: number;
+  }[];
+  monthly: {
+    month_start: string;
     signups: number;
     cancellations: number;
     no_shows: number;
@@ -110,6 +124,7 @@ export interface NightSeries {
   week_of_month?: number | null;
   waitlist_enabled: boolean;
   visible_occurrence_count: number;
+  player_payments_enabled: boolean;
 }
 
 export interface GameSystem {
@@ -177,6 +192,7 @@ export interface MyNightBooking {
   night_table_id: string;
   status: string;
   paid: boolean;
+  player_payments_enabled: boolean;
   table_title: string;
   occurrence_starts_at: string;
   occurrence_ends_at: string;
@@ -237,6 +253,7 @@ export interface NightHistoryParticipant {
 }
 
 export interface NightHistoryDetail extends NightHistoryItem {
+  player_payments_enabled?: boolean;
   description?: string | null;
   language?: string | null;
   min_age?: number | null;
@@ -251,6 +268,7 @@ export interface NightHistoryDetail extends NightHistoryItem {
 export interface NightHistoryAdminRow extends NightHistoryItem {
   host_user_id: string;
   paid_count: number;
+  player_payments_enabled?: boolean;
   can_restore?: boolean;
 }
 
@@ -329,6 +347,7 @@ export const nightsApi = {
     week_of_month?: number;
     waitlist_enabled?: boolean;
     visible_occurrence_count?: number;
+    player_payments_enabled?: boolean;
   }) => api.post<NightSeries>('/api/v1/nights/series', data),
   updateSeries: (id: string, data: Partial<NightSeries>) =>
     api.patch<NightSeries>(`/api/v1/nights/series/${id}`, data),
@@ -715,14 +734,16 @@ export const nightsApi = {
 
   getAdminSessionEventSummary: (
     organizationId: string,
-    dateFrom: string,
-    dateTo: string
+    dateFrom?: string,
+    dateTo?: string,
+    search?: string
   ) => {
     const q = new URLSearchParams({
       organization_id: organizationId,
-      date_from: dateFrom,
-      date_to: dateTo,
     });
+    if (dateFrom) q.set('date_from', dateFrom);
+    if (dateTo) q.set('date_to', dateTo);
+    if (search) q.set('search', search);
     return api.get<SessionEventSummary>(
       `/api/v1/nights/admin/session-events/summary?${q.toString()}`
     );

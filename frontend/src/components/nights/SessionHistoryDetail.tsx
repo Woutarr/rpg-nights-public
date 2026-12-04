@@ -1,13 +1,16 @@
 'use client';
 
-import { type ReactNode, useEffect, useState } from 'react';
+import { type ReactNode, useEffect, useMemo, useState } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
-import { Card, Badge, Button } from '@/components/ui';
+import { Card, Button } from '@/components/ui';
 import { Link } from '@/i18n/routing';
 import { nightsApi, type NightHistoryDetail } from '@/lib/api/endpoints/nights';
 import { cn } from '@/lib/utils';
 import { formatSessionOccurrenceWindow } from '@/components/nights/sessionHistoryFormat';
 import { SessionHistoryDescriptionCollapsible } from '@/components/nights/SessionHistoryDescriptionCollapsible';
+import { BookingSettlementBadge } from '@/components/nights/BookingSettlementBadge';
+import { BookingSettlementCycleButton } from '@/components/nights/BookingSettlementCycleButton';
+import type { BookingSettlement } from '@/lib/bookingSettlement';
 
 export type SessionHistoryDetailVariant = 'personal' | 'admin';
 export type SessionHistoryPaymentMode = 'off' | 'badge' | 'edit';
@@ -19,7 +22,10 @@ export interface SessionHistoryDetailProps {
   paymentMode?: SessionHistoryPaymentMode;
   paymentBusy?: boolean;
   allowRemovePlayer?: boolean;
-  onPaymentChange?: (bookingId: string, paid: boolean) => void | Promise<void>;
+  onPaymentChange?: (
+    bookingId: string,
+    settlement: BookingSettlement
+  ) => void | Promise<void>;
   onRemovePlayer?: (bookingId: string) => void | Promise<void>;
   onDetailLoaded?: (detail: NightHistoryDetail) => void;
   onDetailError?: (message: string | null) => void;
@@ -61,6 +67,14 @@ export function SessionHistoryDetail({
   const t = useTranslations('SessionHistory');
   const tc = useTranslations('Common');
   const ts = useTranslations('SuperAdmin.sessions');
+  const settlementLabels = useMemo(
+    () => ({
+      paid: t('paid'),
+      unpaid: t('unpaid'),
+      no_show: t('noShow'),
+    }),
+    [t]
+  );
   const [detail, setDetail] = useState<NightHistoryDetail | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -95,14 +109,18 @@ export function SessionHistoryDetail({
 
   const activeDetail = detailOverride ?? detail;
 
+  const paymentsAllowed = activeDetail?.player_payments_enabled !== false;
+
   const effectivePaymentMode: SessionHistoryPaymentMode =
-    paymentMode !== 'off'
-      ? paymentMode
-      : showPayments && variant === 'admin'
-        ? 'badge'
-        : showPayments
+    !paymentsAllowed
+      ? 'off'
+      : paymentMode !== 'off'
+        ? paymentMode
+        : showPayments && variant === 'admin'
           ? 'badge'
-          : 'off';
+          : showPayments
+            ? 'badge'
+            : 'off';
 
   const showPaidBadges =
     effectivePaymentMode === 'badge' &&
@@ -190,27 +208,22 @@ export function SessionHistoryDetail({
                         <div className="flex items-center gap-2 flex-wrap min-w-0">
                           <span className="text-slate-700 dark:text-slate-200">{p.display_name}</span>
                           {effectivePaymentMode === 'edit' && p.booking_id ? (
-                            <button
-                              type="button"
+                            <BookingSettlementCycleButton
+                              paid={p.paid}
+                              noShow={p.no_show}
                               disabled={paymentBusy}
-                              className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ludis-primary disabled:opacity-50"
-                              onClick={() => {
-                                void onPaymentChange?.(p.booking_id!, !p.paid);
+                              labels={settlementLabels}
+                              onChange={(settlement) => {
+                                void onPaymentChange?.(p.booking_id!, settlement);
                               }}
-                            >
-                              <Badge
-                                variant={p.paid ? 'success' : 'default'}
-                                size="sm"
-                                className="cursor-pointer hover:opacity-90"
-                              >
-                                {p.paid ? t('paid') : t('unpaid')}
-                              </Badge>
-                            </button>
+                            />
                           ) : (
                             showPaidBadges && (
-                              <Badge variant={p.paid ? 'success' : 'default'} size="sm">
-                                {p.paid ? t('paid') : t('unpaid')}
-                              </Badge>
+                              <BookingSettlementBadge
+                                paid={p.paid}
+                                noShow={p.no_show}
+                                labels={settlementLabels}
+                              />
                             )
                           )}
                         </div>
@@ -231,10 +244,10 @@ export function SessionHistoryDetail({
                 )}
               </dd>
             </div>
-            {variant === 'personal' && detail.viewer_role === 'HOST' && (
+            {variant === 'personal' && activeDetail.viewer_role === 'HOST' && (
               <div className="pt-2">
                 <Link
-                  href={`/nights/suggest?fromHistory=${detail.id}&organizationId=${detail.organization_id}`}
+                  href={`/nights/suggest?fromHistory=${activeDetail.id}&organizationId=${activeDetail.organization_id}`}
                 >
                   <Button type="button" size="sm" className="w-full sm:w-auto">
                     {t('runAgain')}

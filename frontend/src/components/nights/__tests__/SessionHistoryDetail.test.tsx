@@ -76,6 +76,24 @@ describe('SessionHistoryDetail', () => {
     expect(screen.getByText('Club')).toBeInTheDocument();
   });
 
+  it('hides payment controls when player_payments_enabled is false', async () => {
+    getHistoryDetail.mockResolvedValue({
+      data: {
+        ...baseDetail,
+        player_payments_enabled: false,
+        confirmed_players: [
+          { user_id: 'u2', display_name: 'Player', paid: null, booking_id: null },
+        ],
+      },
+    });
+    render(
+      <SessionHistoryDetail nightTableId="t1" variant="admin" paymentMode="edit" />
+    );
+    await waitFor(() => expect(screen.getByText('Player')).toBeInTheDocument());
+    expect(screen.queryByRole('button', { name: 'unpaid' })).not.toBeInTheDocument();
+    expect(screen.queryByText('paid')).not.toBeInTheDocument();
+  });
+
   it('shows editable paid checkbox in edit payment mode', async () => {
     getHistoryDetail.mockResolvedValue({
       data: {

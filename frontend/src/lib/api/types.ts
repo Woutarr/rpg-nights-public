@@ -103,6 +103,21 @@ export interface PasswordChangeRequest {
   new_password: string;
 }
 
+export interface MfaAccountStatus {
+  enabled: boolean;
+  unused_backup_codes: number;
+  can_disable: boolean;
+}
+
+export interface MfaSetupStartPayload {
+  provisioning_uri: string;
+  manual_secret: string;
+}
+
+export interface MfaBackupCodesPayload {
+  backup_codes: string[];
+}
+
 export interface EmailChangeRequest {
   new_email: string;
   password: string;

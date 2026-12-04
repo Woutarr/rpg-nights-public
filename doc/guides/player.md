@@ -9,7 +9,8 @@ If you also host games, read the [game master guide](gm.md). If you run the club
 1. Sign up with the club invite link, or choose the club on the public sign-up form. See the [guest guide](guest.md).
 2. Open the verification email and confirm your address. Booking stays blocked until this is done. From the login page you can resend the email.
 3. Open **Settings** (the gear in the header) and set your **birth date** if you might join age-restricted tables. The site uses it only to check the minimum age. It also stores your name, timezone, and language.
-4. If you already have an account and land on a club page, use **Join organisation**. That adds you as a member of that club.
+
+To join another club while signed in, use that club’s invite **Sign up** link (same path as registration). An organisation admin can also add you under **Admin → Members**.
 
 ## Find a game
 

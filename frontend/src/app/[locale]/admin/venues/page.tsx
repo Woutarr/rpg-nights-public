@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Button, Input, Card, Select, Modal } from '@/components/ui';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
@@ -16,7 +16,9 @@ export default function AdminVenuesPage() {
   const tCommon = useTranslations('Common');
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
   const { showError } = useToast();
-  const [organizations, setOrganizations] = useState<OrganizationSummary[]>([]);
+  const venueSelectLabelId = useId();
+  const roomSelectLabelId = useId();
+  const [, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [organizationId, setOrganizationId] = useState('');
   const [venues, setVenues] = useState<Venue[]>([]);
   const [venueId, setVenueId] = useState('');
@@ -61,8 +63,6 @@ export default function AdminVenuesPage() {
     if (!roomId) return;
     nightsApi.listRoomTables(roomId).then((r) => r.data && setTables(r.data));
   }, [roomId]);
-
-  const orgOptions = organizations.map((o) => ({ value: o.id, label: o.name }));
 
   const closeModal = () => {
     setAddModal(null);
@@ -140,7 +140,12 @@ export default function AdminVenuesPage() {
       {organizationId && (
         <Card className="p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium text-slate-900 dark:text-white">{t('venue')}</h3>
+            <h3
+              id={venueSelectLabelId}
+              className="font-medium text-slate-900 dark:text-white"
+            >
+              {t('venue')}
+            </h3>
             <Button size="sm" onClick={() => setAddModal('venue')}>
               {t('addVenue')}
             </Button>
@@ -153,6 +158,7 @@ export default function AdminVenuesPage() {
             }}
             options={venues.map((v) => ({ value: v.id, label: v.name }))}
             placeholder="—"
+            aria-labelledby={venueSelectLabelId}
           />
         </Card>
       )}
@@ -160,7 +166,12 @@ export default function AdminVenuesPage() {
       {venueId && (
         <Card className="p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium text-slate-900 dark:text-white">{t('room')}</h3>
+            <h3
+              id={roomSelectLabelId}
+              className="font-medium text-slate-900 dark:text-white"
+            >
+              {t('room')}
+            </h3>
             <Button size="sm" onClick={() => setAddModal('room')}>
               {t('addRoom')}
             </Button>
@@ -170,6 +181,7 @@ export default function AdminVenuesPage() {
             onChange={(e) => setRoomId(e.target.value)}
             options={rooms.map((r) => ({ value: r.id, label: r.name }))}
             placeholder="—"
+            aria-labelledby={roomSelectLabelId}
           />
         </Card>
       )}

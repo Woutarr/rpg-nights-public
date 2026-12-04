@@ -162,6 +162,30 @@ describe('MyHistoryPage', () => {
     );
   });
 
+  it('omits paid label on upcoming booking when series payments are off', async () => {
+    mockedListBookings.mockResolvedValue({
+      data: [
+        {
+          id: 'b2',
+          night_table_id: 't-free',
+          status: 'CONFIRMED',
+          paid: true,
+          player_payments_enabled: false,
+          table_title: 'Free evening',
+          occurrence_starts_at: new Date(Date.now() + 86400000).toISOString(),
+          occurrence_ends_at: new Date(Date.now() + 90000000).toISOString(),
+          organization_id: 'o1',
+          organization_name: 'Club',
+          organization_slug: 'club',
+          organization_timezone: 'Europe/Amsterdam',
+        },
+      ],
+    });
+    render(<MyHistoryPage />);
+    await waitFor(() => expect(screen.getByText('Free evening')).toBeInTheDocument());
+    expect(screen.queryByText(/paid/)).not.toBeInTheDocument();
+  });
+
   it('cancels an upcoming booking', async () => {
     render(<MyHistoryPage />);
     await waitFor(() => expect(screen.getByText('Upcoming D&D')).toBeInTheDocument());

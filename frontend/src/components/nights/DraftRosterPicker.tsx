@@ -17,7 +17,6 @@ interface DraftRosterPickerProps {
 
 export function DraftRosterPicker({
   organizationId,
-  hostUserId,
   minAge,
   value,
   onChange,
@@ -50,7 +49,7 @@ export function DraftRosterPicker({
     const next = new Set(selected);
     if (next.has(userId)) next.delete(userId);
     else next.add(userId);
-    onChange([...next]);
+    onChange(Array.from(next));
   };
 
   const includePrevious = () => {
@@ -58,7 +57,7 @@ export function DraftRosterPicker({
     for (const id of previousPlayerIds) {
       if (eligible.some((p) => p.user_id === id)) prev.add(id);
     }
-    onChange([...prev]);
+    onChange(Array.from(prev));
   };
 
   if (!organizationId) return null;

@@ -150,7 +150,7 @@ export default function MyHistoryPage() {
                   </p>
                   <p className="text-sm text-slate-500">
                     {b.status === 'WAITING_LIST' ? t('statusWaitlist') : t('statusConfirmed')}
-                    {b.paid ? ` · ${t('paid')}` : ''}
+                    {b.player_payments_enabled && b.paid ? ` · ${t('paid')}` : ''}
                   </p>
                 </div>
                 <div className="flex gap-2 shrink-0">

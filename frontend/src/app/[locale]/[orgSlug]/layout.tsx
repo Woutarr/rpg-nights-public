@@ -17,9 +17,10 @@ async function fetchOrganizationBySlug(slug: string): Promise<OrgSummary | null>
 export async function generateMetadata({
   params,
 }: {
-  params: { locale: string; orgSlug: string };
+  params: Promise<{ locale: string; orgSlug: string }>;
 }): Promise<Metadata> {
-  const org = await fetchOrganizationBySlug(params.orgSlug);
+  const { orgSlug } = await params;
+  const org = await fetchOrganizationBySlug(orgSlug);
   if (!org?.icon_url) {
     return {};
   }
@@ -35,9 +36,10 @@ export default async function OrgSlugLayout({
   params,
 }: {
   children: React.ReactNode;
-  params: { locale: string; orgSlug: string };
+  params: Promise<{ locale: string; orgSlug: string }>;
 }) {
-  const org = await fetchOrganizationBySlug(params.orgSlug);
+  const { orgSlug } = await params;
+  const org = await fetchOrganizationBySlug(orgSlug);
   if (!org) {
     notFound();
   }

@@ -13,6 +13,7 @@ class PaymentLogEntryRead(BaseModel):
     table_title: str
     player_name: str
     paid: bool
+    no_show: bool = False
     booking_id: UUID
 
 

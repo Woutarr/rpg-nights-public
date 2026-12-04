@@ -10,6 +10,7 @@ import { Card, Input, Select, Button, Badge, ConfirmDialog } from '@/components/
 import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 import { AdminSessionStatusPill } from '@/components/admin/AdminSessionStatusPill';
 import {
   ADMIN_SESSION_ATTENTION_PRESETS,
@@ -284,12 +285,19 @@ export default function AdminSessionsPage() {
       {
         id: 'paid',
         header: t('colPaid'),
-        cell: (row) => `${row.paid_count}/${row.confirmed_count}`,
+        cell: (row) =>
+          row.player_payments_enabled === false
+            ? '—'
+            : `${row.paid_count}/${row.confirmed_count}`,
         hideOnMobile: true,
       }
     );
     return cols;
   }, [isSuperAdmin, t]);
+
+  const detailPaymentsEnabled =
+    selectedRow?.player_payments_enabled !== false &&
+    currentDetail?.player_payments_enabled !== false;
 
   const actionsFooter =
     detailId ? (
@@ -343,8 +351,8 @@ export default function AdminSessionsPage() {
       />
 
       <Card className="p-4">
-        <div className="flex flex-wrap items-end gap-3">
-          <div className="min-w-[10rem] flex-1 sm:max-w-xs">
+        <FilterBar>
+          <FilterField size="search">
             <Input
               label={t('search')}
               placeholder={t('searchPlaceholder')}
@@ -354,8 +362,8 @@ export default function AdminSessionsPage() {
                 setSkip(0);
               }}
             />
-          </div>
-          <div className="min-w-[10rem] flex-1 sm:max-w-[12rem]">
+          </FilterField>
+          <FilterField size="select">
             <Select
               id="admin-sessions-status-filter"
               label={t('status')}
@@ -370,9 +378,9 @@ export default function AdminSessionsPage() {
                 label: s ? t(`statuses.${s}` as 'statuses.DRAFT') : t('allStatuses'),
               }))}
             />
-          </div>
+          </FilterField>
           {showOrgPicker && (
-            <div className="min-w-[10rem] flex-1 sm:max-w-[12rem]">
+            <FilterField size="select">
               <Select
                 id="admin-sessions-organization-filter"
                 label={t('organization')}
@@ -383,9 +391,9 @@ export default function AdminSessionsPage() {
                 }}
                 options={orgOptions}
               />
-            </div>
+            </FilterField>
           )}
-          <div className="min-w-[10rem] flex-1 sm:max-w-[14rem]">
+          <FilterField size="select" className="sm:max-w-[14rem]">
             <Select
               id="admin-sessions-preset-filter"
               label={t('presetFilter')}
@@ -405,8 +413,8 @@ export default function AdminSessionsPage() {
                       : t('presetNightInProgress'),
               }))}
             />
-          </div>
-          <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+          </FilterField>
+          <FilterField size="date">
             <Input
               type="date"
               label={t('dateFrom')}
@@ -416,8 +424,8 @@ export default function AdminSessionsPage() {
                 setSkip(0);
               }}
             />
-          </div>
-          <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+          </FilterField>
+          <FilterField size="date">
             <Input
               type="date"
               label={t('dateTo')}
@@ -427,14 +435,14 @@ export default function AdminSessionsPage() {
                 setSkip(0);
               }}
             />
-          </div>
-        </div>
+          </FilterField>
+        </FilterBar>
       </Card>
 
       {error && <p className="text-red-600 text-sm">{error}</p>}
       {loading && <p className="text-slate-600">{tc('loading')}</p>}
 
-      <div className="grid gap-4 min-w-0 xl:grid-cols-[minmax(0,1fr)_minmax(16rem,20rem)] xl:items-start">
+      <div className="grid gap-4 min-w-0 xl:grid-cols-[minmax(0,1fr)_minmax(20rem,28rem)] xl:items-start">
         <DataGrid
           rows={rows}
           columns={columns}
@@ -472,7 +480,7 @@ export default function AdminSessionsPage() {
         <SessionHistoryDetail
           nightTableId={detailId}
           variant="admin"
-          paymentMode="edit"
+          paymentMode={detailPaymentsEnabled ? 'edit' : 'off'}
           paymentBusy={paymentBusy}
           allowRemovePlayer={allowRemovePlayer}
           onPaymentChange={handlePaymentChange}

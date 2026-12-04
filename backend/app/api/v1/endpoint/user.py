@@ -19,6 +19,15 @@ from app.core.email import EmailMessage, get_email_backend
 from app.core.templates import render_email_change, render_password_changed
 from app.domain.user.entity import User
 from app.core.security import verify_password, get_password_hash
+from app.domain.auth.schemas import (
+    MfaAccountConfirmRequest,
+    MfaAccountDisableRequest,
+    MfaAccountPasswordRequest,
+    MfaAccountStatusResponse,
+    MfaBackupCodesResponse,
+    MfaSetupStartResponse,
+)
+from app.services.superadmin_mfa_service import MfaError, SuperadminMfaService
 from app.domain.user.schemas import (
     UserDeletionRequest,
     UserPreferencesUpdate,
@@ -236,6 +245,95 @@ async def change_password(
         await email_backend.send(message)
 
     return {"message": "Password changed successfully"}
+
+
+# =============================================================================
+# Two-factor authentication (optional)
+# =============================================================================
+
+
+@router.get("/me/mfa", response_model=MfaAccountStatusResponse)
+async def get_my_mfa_status(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = SuperadminMfaService(db)
+    status = await svc.get_status(current_user)
+    return MfaAccountStatusResponse(
+        enabled=status.enabled,
+        unused_backup_codes=status.unused_backup_codes,
+        can_disable=status.can_disable,
+    )
+
+
+@router.post("/me/mfa/setup", response_model=MfaSetupStartResponse)
+async def start_my_mfa_setup(
+    body: MfaAccountPasswordRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = SuperadminMfaService(db)
+    try:
+        result = await svc.start_setup_for_account(current_user, body.current_password)
+        await db.commit()
+        return MfaSetupStartResponse(
+            provisioning_uri=result.provisioning_uri,
+            manual_secret=result.manual_secret,
+        )
+    except MfaError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message)
+
+
+@router.post("/me/mfa/confirm", response_model=MfaBackupCodesResponse)
+async def confirm_my_mfa_setup(
+    body: MfaAccountConfirmRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = SuperadminMfaService(db)
+    try:
+        result = await svc.confirm_setup_for_account(current_user, body.code)
+        await db.commit()
+        return MfaBackupCodesResponse(backup_codes=result.backup_codes)
+    except MfaError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message)
+
+
+@router.post("/me/mfa/disable", status_code=status.HTTP_204_NO_CONTENT)
+async def disable_my_mfa(
+    body: MfaAccountDisableRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = SuperadminMfaService(db)
+    try:
+        await svc.disable_for_account(
+            current_user, body.current_password, body.code
+        )
+        await db.commit()
+    except MfaError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message)
+
+
+@router.post("/me/mfa/backup-codes", response_model=MfaBackupCodesResponse)
+async def regenerate_my_mfa_backup_codes(
+    body: MfaAccountDisableRequest,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = SuperadminMfaService(db)
+    try:
+        result = await svc.regenerate_backup_codes_for_account(
+            current_user, body.current_password, body.code
+        )
+        await db.commit()
+        return MfaBackupCodesResponse(backup_codes=result.backup_codes)
+    except MfaError as exc:
+        await db.rollback()
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=exc.message)
 
 
 # =============================================================================

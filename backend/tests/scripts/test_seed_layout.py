@@ -4,6 +4,9 @@ from uuid import uuid4
 
 import pytest
 
+from app.domain.gm_credit.entity import GmCreditRedemptionStatus
+from app.domain.shared.entity import NightTableStatus
+
 from scripts.seed_club_nights import (
     HAGUE_VENUE_SPECS,
     LEIDEN_VENUE_SPECS,
@@ -11,10 +14,12 @@ from scripts.seed_club_nights import (
     TableFixture,
     _next_weekday,
     assign_specs_to_table_slots,
+    build_credit_seed_plan,
     build_hague_upcoming_specs,
     build_leiden_upcoming_specs,
     build_past_week_session_tables,
     past_credit_ledger_plan,
+    session_event_plan_summary,
     slots_per_venue,
     total_physical_table_slots,
     validate_venue_specs,
@@ -170,3 +175,83 @@ def test_past_credit_ledger_plan_one_row_per_awarded_session():
         assert amount == 1
         assert gm_id in gm_ids
     assert sum(amount for _, amount in plan) == len(gm_ids) * 2
+
+
+def _full_org_session_specs(gm_count: int, player_count: int) -> tuple[list, list[TableFixture]]:
+    gm_ids = _fake_ids(gm_count)
+    player_ids = _fake_ids(player_count)
+    past_player_ids = _fake_ids(player_count + 2)
+    system_ids = _fake_ids(4)
+    specs: list[TableFixture] = []
+    systems = {
+        "dungeons and dragons 5e": system_ids[0],
+        "pathfinder 2e": system_ids[1],
+        "call of cthulhu": system_ids[2],
+        "blades in the dark": system_ids[3],
+    }
+    if gm_count >= 7:
+        specs.extend(build_leiden_upcoming_specs(gm_ids, player_ids, systems))
+    else:
+        specs.extend(build_hague_upcoming_specs(gm_ids, player_ids, systems))
+    for offset in (-1, -2):
+        title_offset = 0 if gm_count >= 7 else 1
+        specs.extend(
+            build_past_week_session_tables(
+                gm_ids,
+                past_player_ids,
+                occurrence_weeks_offset=offset,
+                system_ids=system_ids,
+                title_index_offset=title_offset if offset == -1 else title_offset + 3,
+            )
+        )
+    return gm_ids, specs
+
+
+@pytest.mark.parametrize("gm_count,player_count", [(7, 21), (6, 14)])
+def test_credit_seed_plan_non_negative_and_redemption_statuses(
+    gm_count: int, player_count: int
+):
+    gm_ids, specs = _full_org_session_specs(gm_count, player_count)
+    plan = build_credit_seed_plan(gm_ids, specs)
+    assert len(plan.migration_user_ids) == 3
+    assert plan.migration_amount == 10
+    statuses = {item.status for item in plan.redemptions}
+    assert statuses == {
+        GmCreditRedemptionStatus.COMPLETED.value,
+        GmCreditRedemptionStatus.ACCEPTED.value,
+        GmCreditRedemptionStatus.REQUESTED.value,
+        GmCreditRedemptionStatus.REJECTED.value,
+        GmCreditRedemptionStatus.CANCELLED.value,
+    }
+    pending_users = [
+        item.user_id
+        for item in plan.redemptions
+        if item.status == GmCreditRedemptionStatus.REQUESTED.value
+    ]
+    assert len(pending_users) == len(set(pending_users))
+
+
+def test_session_event_plan_summary_matches_fixture_bookings():
+    _, leiden_specs = _full_org_session_specs(7, 21)
+    summary = session_event_plan_summary(leiden_specs)
+    cancelled_today = sum(len(s.cancelled_today_user_ids) for s in leiden_specs)
+    confirmed_seats = sum(len(s.confirmed_user_ids) for s in leiden_specs)
+    assert summary.booking_confirmed == confirmed_seats + cancelled_today
+    assert summary.booking_cancelled == cancelled_today
+    assert summary.booking_waitlisted == sum(
+        len(s.waiting_user_ids) for s in leiden_specs
+    )
+    assert summary.booking_no_show == 1
+    assert summary.table_status_changes == sum(
+        1 for s in leiden_specs if s.status != NightTableStatus.DRAFT.value
+    )
+    required_actions = {
+        "booking_confirmed",
+        "booking_cancelled",
+        "booking_waitlisted",
+        "booking_no_show",
+        "table_status_changes",
+    }
+    assert required_actions.issubset(
+        {k for k, v in summary.__dict__.items() if v > 0}
+    )

@@ -69,10 +69,11 @@ ADULT_BIRTH_DATE = date(1994, 3, 12)
 
 async def clear_data(session):
     print("Clearing existing data...")
-    from app.domain.media.entity import Media
+    from app.domain.media.entity import AuditLog, Media
     from app.domain.night.entity import NightBooking, NightTable
 
     for model in (
+        AuditLog,
         GmCreditRedemption,
         GmCreditLedgerEntry,
         GmCreditStore,
@@ -267,6 +268,7 @@ async def seed(force: bool = False):
                 leiden_admin.id,
             ],
             systems=systems,
+            org_admin_user_id=leiden_admin.id,
         )
         await seed_hague_nights(
             session,
@@ -278,6 +280,7 @@ async def seed(force: bool = False):
                 hague_admin.id,
             ],
             systems=systems,
+            org_admin_user_id=hague_admin.id,
         )
         await session.commit()
 
@@ -288,7 +291,7 @@ async def seed(force: bool = False):
         print(
             "Tables: two venues per org (max 3 physical tables per room), "
             "occupancy samples, draft/cancelled, two past nights with GM credit "
-            "ledger rows for hosts."
+            "ledger and redemption history, plus session event audit logs."
         )
 
 

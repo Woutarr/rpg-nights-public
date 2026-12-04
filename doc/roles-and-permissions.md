@@ -67,11 +67,11 @@ Non-admins are redirected away from `/admin`. Org admin scope uses `GET /api/v1/
 
 ## Guest (not logged in)
 
-**See:** Home and organisation landing pages (`/{locale}/{org-slug}/`). Direct visits to game-night URLs redirect to home or org home.
+**See:** Platform home (`/`) and public club previews there. Direct visits to `/{locale}/{org-slug}/` redirect to home; signed-in users go to game nights or admin per role.
 
 **Do:** Register (via organisation invite link or global register with organisation choice), login.
 
-**Org URLs:** Each organisation has routes under `/{locale}/{org-slug}/` (landing, login, register). Registering through `/{locale}/{org-slug}/auth/register` creates a **MEMBER** membership for that org automatically.
+**Org URLs:** Each organisation has routes under `/{locale}/{org-slug}/` (login, register, game nights). Registering through `/{locale}/{org-slug}/auth/register` creates a **MEMBER** membership for that org automatically.
 
 **Cannot:** Open club nights browse or table detail, book night seats, propose tables, or access admin.
 

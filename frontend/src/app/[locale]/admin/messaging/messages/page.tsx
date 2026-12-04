@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { Badge, Button, Card, Input, Select } from '@/components/ui';
 import { downloadCsvRows } from '@/lib/csv';
@@ -104,24 +105,31 @@ export default function AdminMessagingMessagesPage() {
           </Button>
         }
       />
-      <div className="flex flex-wrap gap-3">
-        <Input
-          placeholder={t('messagesSearchPlaceholder')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
-        <Select
-          value={sort}
-          onChange={(e) => setSort(e.target.value)}
-          options={[
-            { value: 'type', label: t('messagesSortType') },
-            { value: '-type', label: t('messagesSortTypeDesc') },
-            { value: 'time', label: t('messagesSortTime') },
-            { value: '-enabled', label: t('messagesSortEnabled') },
-          ]}
-          aria-label={t('messagesSortLabel')}
-        />
-      </div>
+      <Card className="p-4">
+        <FilterBar>
+          <FilterField size="search">
+            <Input
+              label={t('messagesSearch')}
+              placeholder={t('messagesSearchPlaceholder')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </FilterField>
+          <FilterField size="select">
+            <Select
+              label={t('messagesSortLabel')}
+              value={sort}
+              onChange={(e) => setSort(e.target.value)}
+              options={[
+                { value: 'type', label: t('messagesSortType') },
+                { value: '-type', label: t('messagesSortTypeDesc') },
+                { value: 'time', label: t('messagesSortTime') },
+                { value: '-enabled', label: t('messagesSortEnabled') },
+              ]}
+            />
+          </FilterField>
+        </FilterBar>
+      </Card>
       {loading ? (
         <p className="text-sm text-slate-600 dark:text-slate-300">{t('loading')}</p>
       ) : (

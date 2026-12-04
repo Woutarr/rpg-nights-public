@@ -12,6 +12,9 @@ import {
   EmailChangeResponse,
   EmailChangeConfirmResponse,
   UserOrgMembership,
+  MfaAccountStatus,
+  MfaSetupStartPayload,
+  MfaBackupCodesPayload,
 } from '../types';
 
 export const userApi = {
@@ -55,6 +58,42 @@ export const userApi = {
     data: PasswordChangeRequest
   ): Promise<ApiResponse<{ message: string }>> => {
     return api.put<{ message: string }>('/api/v1/users/me/password', data);
+  },
+
+  getMfaStatus: async (): Promise<ApiResponse<MfaAccountStatus>> => {
+    return api.get<MfaAccountStatus>('/api/v1/users/me/mfa');
+  },
+
+  startMfaSetup: async (
+    currentPassword: string
+  ): Promise<ApiResponse<MfaSetupStartPayload>> => {
+    return api.post<MfaSetupStartPayload>('/api/v1/users/me/mfa/setup', {
+      current_password: currentPassword,
+    });
+  },
+
+  confirmMfaSetup: async (code: string): Promise<ApiResponse<MfaBackupCodesPayload>> => {
+    return api.post<MfaBackupCodesPayload>('/api/v1/users/me/mfa/confirm', { code });
+  },
+
+  disableMfa: async (
+    currentPassword: string,
+    code: string
+  ): Promise<ApiResponse<void>> => {
+    return api.post<void>('/api/v1/users/me/mfa/disable', {
+      current_password: currentPassword,
+      code,
+    });
+  },
+
+  regenerateMfaBackupCodes: async (
+    currentPassword: string,
+    code: string
+  ): Promise<ApiResponse<MfaBackupCodesPayload>> => {
+    return api.post<MfaBackupCodesPayload>('/api/v1/users/me/mfa/backup-codes', {
+      current_password: currentPassword,
+      code,
+    });
   },
 
   /**

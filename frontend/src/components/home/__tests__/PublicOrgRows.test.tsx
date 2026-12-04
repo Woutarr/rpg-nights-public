@@ -60,6 +60,8 @@ describe('PublicOrgRows', () => {
     render(<PublicOrgRows />);
     expect(await screen.findByRole('button', { name: 'signUpForOrg:Alpha RPG' })).toBeInTheDocument();
     expect(mockHomePreview).toHaveBeenCalledWith(undefined);
+    const orgLink = screen.getByRole('link', { name: 'Alpha RPG' });
+    expect(orgLink).toHaveAttribute('href', '/alpha-rpg/auth/register');
   });
 
   it('loads only active org when authenticated member', async () => {
@@ -73,6 +75,8 @@ describe('PublicOrgRows', () => {
       expect(mockHomePreview).toHaveBeenCalledWith('org-a');
     });
     expect(screen.queryByRole('button', { name: /signUpForOrg/ })).not.toBeInTheDocument();
-    expect(screen.getByText('Preview game')).toBeInTheDocument();
+    expect(await screen.findByText('Preview game')).toBeInTheDocument();
+    const orgLink = screen.getByRole('link', { name: 'Alpha RPG' });
+    expect(orgLink).toHaveAttribute('href', '/alpha-rpg/nights');
   });
 });

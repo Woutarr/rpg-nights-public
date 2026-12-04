@@ -88,7 +88,9 @@ class AuthService:
 
         mfa_svc = SuperadminMfaService(self.db)
         if mfa_svc.mfa_required_for(user):
-            pending = mfa_svc.issue_pending_login(user)
+            pending = mfa_svc.issue_pending_login(
+                user, remember_me=bool(data.remember_me)
+            )
             return LoginResult(mfa_pending=pending)
 
         expires_delta = None

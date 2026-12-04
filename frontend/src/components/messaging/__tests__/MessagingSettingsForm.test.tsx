@@ -10,6 +10,9 @@ jest.mock('@/lib/api/endpoints/messaging', () => ({
   messagingApi: {
     getMessage: jest.fn(),
     updateMessage: jest.fn(),
+    listDiscordWebhooks: jest.fn().mockResolvedValue({ data: [] }),
+    listWhatsAppGroups: jest.fn().mockResolvedValue({ data: { candidates: [] } }),
+    listTelegramChats: jest.fn().mockResolvedValue({ data: [] }),
   },
 }));
 

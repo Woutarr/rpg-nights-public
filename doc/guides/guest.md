@@ -1,13 +1,13 @@
 # Guest guide
 
-A guest is anyone who is not signed in. You can open the home page and each public club’s landing page. **Game nights**, booking a seat, hosting a table, and the admin area need an account.
+A guest is anyone who is not signed in. You can open the home page and sign up or log in per club. **Game nights**, booking a seat, hosting a table, and the admin area need an account.
 
 ## What you can see
 
-- The home page.
-- Each public club’s page at `/{language}/{club-link}/` (for example `/en/leiden-rpg`).
+- The home page, including upcoming tables for public clubs.
+- Club **Sign up** and **Login** at `/{language}/{club-link}/auth/register` and `/{language}/{club-link}/auth/login`.
 
-If you open a game-night URL while signed out, you are sent back to the home page or to that club’s home page.
+If you open a game-night URL while signed out, you are sent to the home page, or to that club’s login page when the URL includes the club link.
 
 ## Create an account
 

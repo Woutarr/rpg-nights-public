@@ -31,7 +31,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
             id={inputId}
             type={isPassword && showPassword ? 'text' : type}
             className={cn(
-              'w-full px-4 py-2 rounded-lg transition-colors',
+              'w-full min-h-[44px] px-4 py-2 rounded-lg transition-colors',
               'bg-white dark:bg-ludis-card border',
               'text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-slate-400',
               'focus:outline-none focus:ring-2 focus:ring-ludis-primary focus:border-transparent',

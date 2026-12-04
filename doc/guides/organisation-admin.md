@@ -19,7 +19,7 @@ You cannot create clubs, change who is a super admin, or give someone else the o
 - **Open** goes to the table.
 - **Cancel** cancels a table in your club. Players lose their seats.
 - **Players** removes a confirmed player from the session.
-- Payment checkboxes record who has paid. When every confirmed player is paid, the session moves to **Completed** automatically (you can do this before the night ends). After the night’s end time, a session with any unpaid confirmed player moves to **Session completed** so it appears under **Attention → unpaid**. **Save payments & close** uses the same rules.
+- Payment checkboxes record who has paid (only for series where **Players pay for sessions in this series** is on). When every confirmed player is paid, the session moves to **Completed** automatically (you can do this before the night ends). After the night’s end time, a session with any unpaid confirmed player moves to **Session completed** so it appears under **Attention → unpaid**. **Save payments & close** uses the same rules.
 - Hosting credits are awarded separately, after the night’s end time, when credits are enabled. Unpaid sessions in **Session completed** are not auto-archived each week, so they stay visible until payments are settled.
 
 ## Payments (collectors)
@@ -49,6 +49,8 @@ A series is the repeating (or one-off) night players see under **Game nights**.
 Dates the club has not opened yet show as **Not open yet**. On each date you can **Show to players**, **Hide from players**, or **Follow series** again after an override.
 
 Each series has **Dates open for players** (1–4): how many upcoming dates in that series are visible automatically. You set this when you create the series or save it on the series row.
+
+Use **Players pay for sessions in this series** when the club does not track player payments for that night (for example a free evening). When that option is off, **Sessions** hides payment marks, **Attention → unpaid** ignores those tables, and the header **Payments** page lists only sessions from series that still collect payments. After the night ends, those sessions move straight to **Completed** without waiting for payment marks.
 
 On each date, expand a venue to close or reopen a whole venue, one room, or an individual table. Reopening the level you closed restores tables and seats cancelled at that level. Closing a venue also closes its rooms and tables for that night; you cannot close a child again until the parent is reopened.
 
@@ -94,4 +96,4 @@ Hosts spend credits from **My credits**. See the [game master guide](gm.md).
 
 **Messages** chooses what is sent. Each message type can be **daily or weekly** (weekly also picks a weekday) at a send time in the club’s timezone — except **Day-before reminder**, which only uses a send time and runs the day before each night. Types include open seats, new sessions, cancellations, available sessions (next 7 days), and the day-before lineup. Set languages and which Discord webhook, WhatsApp group, or Telegram chat receives each type.
 
-The club landing page also shows a manual copy of the digest for admins, if you need to paste it yourself.
+**Admin → Messages** includes a manual copy of each digest when you need to paste it yourself.

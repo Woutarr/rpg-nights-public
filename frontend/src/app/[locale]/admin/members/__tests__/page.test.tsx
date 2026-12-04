@@ -1,4 +1,4 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
 import AdminMembersPage from '../page';
 
 jest.mock('next-intl', () => ({
@@ -40,6 +40,8 @@ describe('AdminMembersPage', () => {
   beforeEach(() => {
     mockUseAdminOrgScope.mockReset();
     mockUseActiveOrg.mockReset();
+    mockListMembers.mockReset();
+    mockListMembers.mockResolvedValue({ data: [] });
     Object.assign(navigator, {
       clipboard: { writeText: jest.fn().mockResolvedValue(undefined) },
     });
@@ -79,6 +81,27 @@ describe('AdminMembersPage', () => {
     expect(screen.queryByRole('button', { name: 'copyInviteLink' })).not.toBeInTheDocument();
   });
 
+  it('shows add member fields only after opening the modal', async () => {
+    mockUseAdminOrgScope.mockReturnValue({
+      lockedOrgId: 'org-uuid-1',
+      showOrgPicker: false,
+    });
+    mockUseActiveOrg.mockReturnValue({
+      activeOrg: { id: 'org-uuid-1', slug: 'leiden-rpg-nights', name: 'Leiden' },
+    });
+
+    render(<AdminMembersPage />);
+
+    await screen.findByRole('button', { name: 'addMember' });
+    expect(screen.queryByLabelText('email')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: 'addMember' }));
+
+    const dialog = screen.getByRole('dialog');
+    expect(within(dialog).getByLabelText('email')).toBeInTheDocument();
+    expect(within(dialog).getByLabelText('role')).toBeInTheDocument();
+  });
+
   it('shows payment collector checkbox checked and disabled for org admins', async () => {
     mockUseAdminOrgScope.mockReturnValue({
       lockedOrgId: 'org-uuid-1',
@@ -102,7 +125,16 @@ describe('AdminMembersPage', () => {
 
     render(<AdminMembersPage />);
 
-    const box = await screen.findByRole('checkbox');
+    await screen.findByRole('button', { name: 'downloadCsv' });
+    await waitFor(() => {
+      expect(mockListMembers).toHaveBeenCalledWith('org-uuid-1');
+    });
+    await waitFor(() => {
+      expect(screen.queryByText('empty')).not.toBeInTheDocument();
+    });
+    expect(screen.getAllByText('admin@example.com').length).toBeGreaterThan(0);
+
+    const box = screen.getAllByLabelText('canCollectPayments')[0];
     expect(box).toBeChecked();
     expect(box).toBeDisabled();
   });

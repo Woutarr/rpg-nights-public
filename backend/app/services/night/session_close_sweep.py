@@ -7,7 +7,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.night.entity import NightBooking, NightOccurrence, NightTable
+from app.domain.night.entity import NightBooking, NightOccurrence, NightSeries, NightTable
 from app.domain.shared.entity import NightBookingStatus, NightTableStatus
 
 
@@ -16,14 +16,20 @@ def compute_session_close_status(
     ends_at: datetime,
     now_utc: datetime,
     confirmed_paid: list[bool],
+    player_payments_enabled: bool = True,
 ) -> str:
-    """Return the status a table should have given payments and whether the night ended."""
+    """Return table status from confirmed settlements (paid or no-show) and night end."""
     if ends_at.tzinfo is None:
         ends_at = ends_at.replace(tzinfo=timezone.utc)
     if now_utc.tzinfo is None:
         now_utc = now_utc.replace(tzinfo=timezone.utc)
 
     night_ended = ends_at <= now_utc
+
+    if not player_payments_enabled:
+        if night_ended:
+            return NightTableStatus.COMPLETED.value
+        return NightTableStatus.PUBLISHED.value
 
     if not confirmed_paid:
         if night_ended:
@@ -39,16 +45,16 @@ def compute_session_close_status(
     return NightTableStatus.PUBLISHED.value
 
 
-async def _confirmed_paid_flags(
+async def _confirmed_settled_flags(
     db: AsyncSession, night_table_id: UUID
 ) -> list[bool]:
     result = await db.execute(
-        select(NightBooking.paid).where(
+        select(NightBooking.paid, NightBooking.no_show).where(
             NightBooking.night_table_id == night_table_id,
             NightBooking.status == NightBookingStatus.CONFIRMED.value,
         )
     )
-    return [bool(row[0]) for row in result.all()]
+    return [bool(paid) or bool(no_show) for paid, no_show in result.all()]
 
 
 async def reconcile_session_close_status(
@@ -67,8 +73,14 @@ async def reconcile_session_close_status(
     )
 
     query = (
-        select(NightTable, NightOccurrence)
+        select(
+            NightTable,
+            NightOccurrence,
+            NightSeries.organization_id,
+            NightSeries.player_payments_enabled,
+        )
         .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
+        .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
         .where(
             NightTable.status.in_(eligible),
             NightTable.occurrence_id.isnot(None),
@@ -78,16 +90,29 @@ async def reconcile_session_close_status(
         query = query.where(NightTable.id == night_table_id)
 
     updated = 0
-    for table, occ in (await db.execute(query)).all():
-        paid_flags = await _confirmed_paid_flags(db, table.id)
+    for table, occ, org_id, player_payments_enabled in (await db.execute(query)).all():
+        settled_flags = await _confirmed_settled_flags(db, table.id)
+        old_status = table.status
         target = compute_session_close_status(
             ends_at=occ.ends_at,
             now_utc=now_utc,
-            confirmed_paid=paid_flags,
+            confirmed_paid=settled_flags,
+            player_payments_enabled=bool(player_payments_enabled),
         )
         if table.status != target:
             table.status = target
             updated += 1
+            from app.services.night.session_audit import record_table_status_audit
+
+            await record_table_status_audit(
+                db,
+                organization_id=org_id,
+                table=table,
+                occurrence=occ,
+                old_status=old_status,
+                new_status=target,
+                actor_id=None,
+            )
 
     if updated and commit:
         await db.commit()

@@ -64,6 +64,26 @@ async def test_booking_writes_confirmed_audit_and_list_api(
     assert body["total"] >= 1
     assert any(item["action"] == "booking.confirmed" for item in body["items"])
 
+    summary_by_session = await org_admin_client.get(
+        "/api/v1/nights/admin/session-events/summary",
+        params={
+            "organization_id": night_stack["organization_id"],
+            "search": "Audit signup",
+        },
+    )
+    assert summary_by_session.status_code == 200
+    assert summary_by_session.json()["totals"]["signups"] >= 1
+
+    list_by_session = await org_admin_client.get(
+        "/api/v1/nights/admin/session-events",
+        params={
+            "organization_id": night_stack["organization_id"],
+            "search": "Audit signup",
+        },
+    )
+    assert list_by_session.status_code == 200
+    assert list_by_session.json()["total"] >= 1
+
 
 @pytest.mark.asyncio
 async def test_no_show_payment_writes_booking_no_show_audit(
@@ -132,3 +152,18 @@ async def test_no_show_payment_writes_booking_no_show_audit(
     )
     assert summary.status_code == 200
     assert summary.json()["totals"]["no_shows"] >= 1
+
+
+@pytest.mark.asyncio
+async def test_summary_without_dates(org_admin_client: AsyncClient, night_stack: dict):
+    resp = await org_admin_client.get(
+        "/api/v1/nights/admin/session-events/summary",
+        params={"organization_id": night_stack["organization_id"]},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert "totals" in body
+    assert "players" in body
+    assert "daily" in body
+    assert "weekly" in body
+    assert "monthly" in body

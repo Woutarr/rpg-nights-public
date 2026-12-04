@@ -12,6 +12,7 @@ import {
 } from '@/lib/api/endpoints/gmCredits';
 import { formatDate, formatTime } from '@/lib/utils';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { Badge, Button, Card, ConfirmDialog, Input } from '@/components/ui';
@@ -141,17 +142,20 @@ export default function AdminGmCreditsPage() {
     }
   }, [lockedOrgId, overview, loadTransactions]);
 
-  const applyTransactionFilters = () => {
-    const parsed = txAmount.trim() === '' ? undefined : Number(txAmount);
-    if (txAmount.trim() !== '' && (!Number.isFinite(parsed) || parsed! < 0)) {
-      return;
-    }
-    setTxAppliedQ(txQ.trim());
-    setTxAppliedAmount(parsed);
-    setTxAppliedDateFrom(txDateFrom);
-    setTxAppliedDateTo(txDateTo);
-    setTxSkip(0);
-  };
+  useEffect(() => {
+    const handle = setTimeout(() => {
+      const parsed = txAmount.trim() === '' ? undefined : Number(txAmount);
+      if (txAmount.trim() !== '' && (!Number.isFinite(parsed) || parsed! < 0)) {
+        return;
+      }
+      setTxAppliedQ(txQ.trim());
+      setTxAppliedAmount(parsed);
+      setTxAppliedDateFrom(txDateFrom);
+      setTxAppliedDateTo(txDateTo);
+      setTxSkip(0);
+    }, 300);
+    return () => clearTimeout(handle);
+  }, [txQ, txAmount, txDateFrom, txDateTo]);
 
   const saveCreditPerSession = async () => {
     if (!lockedOrgId) return;
@@ -361,7 +365,7 @@ export default function AdminGmCreditsPage() {
       ) : overview ? (
         <>
           <Card className="p-4 space-y-3">
-            <motionFeatureLabel
+            <MotionFeatureLabel
               enabled={overview.gm_credits_enabled}
               labelOn={t('toggleOn')}
               labelOff={t('toggleOff')}
@@ -472,14 +476,19 @@ export default function AdminGmCreditsPage() {
                 {t('downloadCsv')}
               </Button>
             </div>
-            <Input
-              placeholder={t('searchPlaceholder')}
-              value={hostSearch}
-              onChange={(e) => {
-                setHostSearch(e.target.value);
-                setHostSkip(0);
-              }}
-            />
+            <FilterBar>
+              <FilterField size="search">
+                <Input
+                  label={t('search')}
+                  placeholder={t('searchPlaceholder')}
+                  value={hostSearch}
+                  onChange={(e) => {
+                    setHostSearch(e.target.value);
+                    setHostSkip(0);
+                  }}
+                />
+              </FilterField>
+            </FilterBar>
             <DataGrid
               columns={hostColumns}
               rows={hostRows}
@@ -583,16 +592,16 @@ export default function AdminGmCreditsPage() {
                 {t('downloadCsv')}
               </Button>
             </div>
-            <div className="flex flex-wrap items-end gap-3">
-              <div className="min-w-[10rem] flex-1 sm:max-w-xs">
+            <FilterBar>
+              <FilterField size="search">
                 <Input
                   label={t('historySearchLabel')}
                   placeholder={t('historySearchPlaceholder')}
                   value={txQ}
                   onChange={(e) => setTxQ(e.target.value)}
                 />
-              </div>
-              <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+              </FilterField>
+              <FilterField size="short">
                 <Input
                   type="number"
                   min={0}
@@ -601,33 +610,24 @@ export default function AdminGmCreditsPage() {
                   value={txAmount}
                   onChange={(e) => setTxAmount(e.target.value)}
                 />
-              </div>
-              <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+              </FilterField>
+              <FilterField size="date">
                 <Input
                   type="date"
                   label={t('historyDateFrom')}
                   value={txDateFrom}
                   onChange={(e) => setTxDateFrom(e.target.value)}
                 />
-              </div>
-              <div className="min-w-[10rem] flex-1 sm:max-w-[10rem]">
+              </FilterField>
+              <FilterField size="date">
                 <Input
                   type="date"
                   label={t('historyDateTo')}
                   value={txDateTo}
                   onChange={(e) => setTxDateTo(e.target.value)}
                 />
-              </div>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="shrink-0"
-                onClick={applyTransactionFilters}
-              >
-                {t('historyApplyFilters')}
-              </Button>
-            </div>
+              </FilterField>
+            </FilterBar>
             {txLoading ? (
               <p className="text-sm text-muted">{t('loading')}</p>
             ) : null}
@@ -670,7 +670,7 @@ export default function AdminGmCreditsPage() {
   );
 }
 
-function motionFeatureLabel({ enabled, labelOn, labelOff }: { enabled: boolean; labelOn: string; labelOff: string }) {
+function MotionFeatureLabel({ enabled, labelOn, labelOff }: { enabled: boolean; labelOn: string; labelOff: string }) {
   return (
     <p className="font-medium">
       {enabled ? labelOn : labelOff}

@@ -823,8 +823,9 @@ async def list_admin_session_events(
 )
 async def admin_session_events_summary(
     organization_id: UUID = Query(...),
-    date_from: datetime = Query(...),
-    date_to: datetime = Query(...),
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    search: Optional[str] = Query(None),
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
 ):
@@ -834,6 +835,7 @@ async def admin_session_events_summary(
         organization_id,
         date_from=date_from,
         date_to=date_to,
+        search=search,
     )
 
 

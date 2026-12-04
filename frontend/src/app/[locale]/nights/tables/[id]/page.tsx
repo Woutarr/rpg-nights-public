@@ -30,7 +30,7 @@ export default function NightTableDetailPage() {
   useEffect(() => {
     if (authLoading) return;
     if (!isAuthenticated) {
-      router.replace(orgSlug ? `/${orgSlug}` : '/');
+      router.replace(orgSlug ? `/${orgSlug}/auth/login` : '/auth/login');
     }
   }, [authLoading, isAuthenticated, orgSlug, router]);
 

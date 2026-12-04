@@ -14,6 +14,7 @@ import { ThemeToggle } from './ThemeToggle';
 import { OrgSwitcher } from './OrgSwitcher';
 import { OrgHeaderIcon } from './OrgHeaderIcon';
 import { isSuperAdmin } from '@/lib/auth/roles';
+import { resolveHomeHref } from '@/lib/homeHref';
 
 function pathMatches(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -46,7 +47,6 @@ export function Header() {
     canCollectPayments,
     displayOrgLabel,
     scopedPath,
-    showOrgSwitcher,
   } = useActiveOrg();
   const [showMyCredits, setShowMyCredits] = useState(false);
   const superAdmin = isAuthenticated && isSuperAdmin(user);
@@ -75,7 +75,12 @@ export function Header() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
   const closeMobileMenu = () => setMobileMenuOpen(false);
-  const homeHref = activeOrg ? `/${activeOrg.slug}` : orgFromPath ? `/${orgFromPath.slug}` : '/';
+  const homeHref = resolveHomeHref({
+    isAuthenticated,
+    globalRole: user?.global_role,
+    activeOrgSlug: activeOrg?.slug,
+    orgSlugFromPath: orgFromPath?.slug,
+  });
   const nightsHref = scopedPath('/nights');
   const loginHref = orgFromPath ? `/${orgFromPath.slug}/auth/login` : '/auth/login';
   const registerHref = orgFromPath ? `/${orgFromPath.slug}/auth/register` : '/auth/register';
@@ -90,6 +95,7 @@ export function Header() {
   const brandName =
     orgFromPath?.name ?? activeOrg?.name ?? displayOrgLabel ?? 'Structura Ludis';
   const hasOrgBrand = Boolean(orgFromPath ?? activeOrg);
+  const onAdminRoute = pathMatches(pathname, '/admin');
 
   return (
     <header
@@ -119,7 +125,11 @@ export function Header() {
                 {brandName}
               </span>
             </Link>
-            <OrgSwitcher />
+            {!onAdminRoute ? (
+              <div className="hidden md:flex">
+                <OrgSwitcher />
+              </div>
+            ) : null}
           </div>
 
           {/* Desktop Navigation */}
@@ -243,9 +253,11 @@ export function Header() {
             className="md:hidden py-4 border-t"
             style={{ borderColor: 'var(--color-border)' }}
           >
-            <div className="px-2 pb-3">
-              <OrgSwitcher className="w-full" />
-            </div>
+            {!onAdminRoute ? (
+              <div className="px-2 pb-3 md:hidden">
+                <OrgSwitcher className="w-full" showSeparator={false} />
+              </div>
+            ) : null}
             <nav className="flex flex-col space-y-3">
               {showClubNightsNav ? (
                 <Link

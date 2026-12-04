@@ -89,15 +89,22 @@ def decode_access_token(token: str) -> Optional[str]:
     return payload.get("sub")
 
 
-def create_mfa_pending_token(subject: str, expires_minutes: int = 10) -> str:
+def create_mfa_pending_token(
+    subject: str,
+    expires_minutes: int = 10,
+    *,
+    remember_me: bool = False,
+) -> str:
     """Short-lived token issued after password login before TOTP verification."""
     expire = datetime.now(timezone.utc) + timedelta(minutes=expires_minutes)
-    to_encode = {
+    to_encode: dict[str, Any] = {
         "sub": subject,
         "exp": expire,
         "iat": datetime.now(timezone.utc),
         "typ": MFA_PENDING_TOKEN_TYPE,
     }
+    if remember_me:
+        to_encode["remember"] = True
     return jwt.encode(
         to_encode,
         settings.SECRET_KEY,
@@ -105,9 +112,23 @@ def create_mfa_pending_token(subject: str, expires_minutes: int = 10) -> str:
     )
 
 
-def decode_mfa_pending_token(token: str) -> Optional[str]:
-    """Return user id from an MFA pending token, or None."""
+def decode_mfa_pending_payload(token: str) -> Optional[dict[str, Any]]:
+    """Return MFA pending JWT payload, or None."""
     payload = decode_token_payload(token)
     if not payload or payload.get("typ") != MFA_PENDING_TOKEN_TYPE:
         return None
+    return payload
+
+
+def decode_mfa_pending_token(token: str) -> Optional[str]:
+    """Return user id from an MFA pending token, or None."""
+    payload = decode_mfa_pending_payload(token)
+    if not payload:
+        return None
     return payload.get("sub")
+
+
+def mfa_pending_remember_me(token: str) -> bool:
+    """Whether the login that created this pending token used remember-me."""
+    payload = decode_mfa_pending_payload(token)
+    return bool(payload and payload.get("remember"))

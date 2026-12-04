@@ -56,6 +56,7 @@ describe('Header branding', () => {
   it('shows org icon and name when active org has icon_url', () => {
     render(<Header />);
     const link = screen.getByText('Leiden RPG Nights').closest('a');
+    expect(link).toHaveAttribute('href', '/');
     expect(link?.querySelector('img')).toBeTruthy();
     expect(screen.getByText('Leiden RPG Nights')).toBeInTheDocument();
     expect(screen.queryByText('Structura Ludis')).not.toBeInTheDocument();

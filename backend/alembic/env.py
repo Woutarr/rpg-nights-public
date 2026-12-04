@@ -6,11 +6,15 @@ sys.path.append(str(Path(__file__).parent.parent))
 import asyncio
 from logging.config import fileConfig
 
-from sqlalchemy import pool
+from sqlalchemy import pool, text
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import async_engine_from_config
 
 from alembic import context
+
+# Serializes startup migrations and `make db-migrate` so they cannot both
+# CREATE TABLE alembic_version on a freshly created database.
+MIGRATION_LOCK_KEY = 872394001
 
 # Import Base and settings from the application's database configuration.
 from app.core.config import settings
@@ -67,6 +71,7 @@ def do_run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
 
     with context.begin_transaction():
+        connection.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK_KEY})
         context.run_migrations()
 
 

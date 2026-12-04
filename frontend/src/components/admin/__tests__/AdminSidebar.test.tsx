@@ -6,10 +6,26 @@ jest.mock('next-intl', () => ({
 }));
 
 jest.mock('@/i18n/routing', () => ({
-  Link: ({ href, children }: { href: string; children: React.ReactNode }) => (
-    <a href={href}>{children}</a>
+  Link: ({
+    href,
+    children,
+    ...rest
+  }: { href: string; children: React.ReactNode } & Record<string, unknown>) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
   ),
   usePathname: () => '/admin/users',
+}));
+
+jest.mock('@/hooks/useAdminOrgScope', () => ({
+  useAdminOrgScope: () => ({ lockedOrgId: 'org-1' }),
+}));
+
+jest.mock('@/lib/api/endpoints/gmCredits', () => ({
+  gmCreditsApi: {
+    pendingCount: jest.fn().mockResolvedValue({ data: { pending_requested_count: 0 } }),
+  },
 }));
 
 jest.mock('@/contexts/AuthContext', () => ({
@@ -60,5 +76,12 @@ describe('AdminSidebar', () => {
     render(<AdminSidebar />);
     expect(screen.getByText('paymentLogNav').closest('a')).toHaveAttribute('href', '/admin/payment-log');
     expect(screen.queryByRole('link', { name: 'paymentsNav' })).not.toBeInTheDocument();
+  });
+
+  it('marks the current nav link with aria-current', () => {
+    mockedUseAuth.mockReturnValue({ user: { global_role: 'SUPER_ADMIN' } });
+    render(<AdminSidebar />);
+    const usersLink = screen.getByText('users').closest('a');
+    expect(usersLink).toHaveAttribute('aria-current', 'page');
   });
 });

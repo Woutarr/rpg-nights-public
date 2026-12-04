@@ -110,10 +110,10 @@ whatsapp-logs:
 DEV_DATABASE_URL ?= postgresql+asyncpg://sl_admin:sl_password@sl-db:5432/structura_ludis
 
 db-migrate:
-	@echo "Ensuring sl-db and sl-api are running..."
-	docker compose up -d sl-db sl-api
-	@until docker compose exec -T sl-api true 2>/dev/null; do sleep 1; done
-	docker exec -i -e DATABASE_URL=$(DEV_DATABASE_URL) sl_api alembic upgrade head
+	@echo "Ensuring sl-db is running..."
+	docker compose up -d sl-db
+	@echo "Running migrations..."
+	docker compose run --rm --no-deps -e DATABASE_URL=$(DEV_DATABASE_URL) sl-api alembic upgrade head
 
 db-seed:
 	@echo "Loading fixtures (use db-fixtures to reset and reload)..."
@@ -127,11 +127,11 @@ db-fixtures:
 	@echo "Dropping and recreating database..."
 	docker compose exec sl-db psql -U sl_admin -d postgres -c "DROP DATABASE IF EXISTS structura_ludis;"
 	docker compose exec sl-db psql -U sl_admin -d postgres -c "CREATE DATABASE structura_ludis;"
-	@echo "Starting backend..."
-	docker compose start sl-api
-	@sleep 3
 	@echo "Running migrations..."
-	docker exec -i -e DATABASE_URL=$(DEV_DATABASE_URL) sl_api alembic upgrade head
+	$(MAKE) db-migrate
+	@echo "Starting backend..."
+	docker compose up -d sl-api
+	@until docker compose exec -T sl-api true 2>/dev/null; do sleep 1; done
 	@echo "Loading fixtures..."
 	docker exec -i -e DATABASE_URL=$(DEV_DATABASE_URL) sl_api python -m scripts.seed_db
 	@echo ""
@@ -148,11 +148,10 @@ db-reset:
 	@echo "Dropping and recreating database..."
 	docker compose exec sl-db psql -U sl_admin -d postgres -c "DROP DATABASE IF EXISTS structura_ludis;"
 	docker compose exec sl-db psql -U sl_admin -d postgres -c "CREATE DATABASE structura_ludis;"
-	@echo "Starting backend..."
-	docker compose start sl-api
-	@sleep 3
 	@echo "Running migrations..."
 	$(MAKE) db-migrate
+	@echo "Starting backend..."
+	docker compose up -d sl-api
 
 db-shell:
 	docker compose exec sl-db psql -U sl_admin -d structura_ludis

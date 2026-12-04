@@ -116,6 +116,7 @@ class NightPaymentCollectorService:
             .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
             .where(
                 NightSeries.organization_id == organization_id,
+                NightSeries.player_payments_enabled.is_(True),
                 NightTable.status != NightTableStatus.CANCELLED.value,
                 NightOccurrence.starts_at.isnot(None),
             )
@@ -140,6 +141,7 @@ class NightPaymentCollectorService:
             .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
             .where(
                 NightSeries.organization_id == organization_id,
+                NightSeries.player_payments_enabled.is_(True),
                 NightTable.status != NightTableStatus.CANCELLED.value,
                 NightOccurrence.starts_at.isnot(None),
             )
@@ -165,6 +167,7 @@ class NightPaymentCollectorService:
             .join(UserEntity, NightTable.created_by_user_id == UserEntity.id)
             .where(
                 NightSeries.organization_id == organization_id,
+                NightSeries.player_payments_enabled.is_(True),
                 NightTable.status != NightTableStatus.CANCELLED.value,
                 NightOccurrence.starts_at >= start_utc,
                 NightOccurrence.starts_at <= end_utc,
@@ -211,6 +214,7 @@ class NightPaymentCollectorService:
                     booking_id=booking.id,
                     display_name=user.full_name or user.email,
                     paid=bool(booking.paid),
+                    no_show=bool(booking.no_show),
                 )
             )
         return players, paid_count, len(players)

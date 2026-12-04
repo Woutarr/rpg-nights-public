@@ -14,6 +14,8 @@ export type {
   Room,
   RoomTable,
   NightOccurrence,
+  NightOccurrencePlayerVisibility,
+  NightResourceBlock,
   NightSeries,
   NightSeriesFrequency,
   GameSystem,

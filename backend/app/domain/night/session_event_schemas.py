@@ -31,8 +31,24 @@ class PaginatedSessionEventsResponse(BaseModel):
     total: int
 
 
+class SessionEventDailyBucketRead(BaseModel):
+    day: date
+    signups: int = 0
+    cancellations: int = 0
+    no_shows: int = 0
+    status_changes: int = 0
+
+
 class SessionEventWeeklyBucketRead(BaseModel):
     week_start: date
+    signups: int = 0
+    cancellations: int = 0
+    no_shows: int = 0
+    status_changes: int = 0
+
+
+class SessionEventMonthlyBucketRead(BaseModel):
+    month_start: date
     signups: int = 0
     cancellations: int = 0
     no_shows: int = 0
@@ -49,5 +65,7 @@ class SessionEventPlayerRollupRead(BaseModel):
 
 class SessionEventSummaryRead(BaseModel):
     totals: dict[str, int]
+    daily: list[SessionEventDailyBucketRead]
     weekly: list[SessionEventWeeklyBucketRead]
+    monthly: list[SessionEventMonthlyBucketRead]
     players: list[SessionEventPlayerRollupRead]

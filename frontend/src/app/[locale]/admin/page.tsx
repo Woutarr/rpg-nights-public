@@ -140,7 +140,7 @@ export default function AdminDashboardPage() {
           <h3 className="text-sm font-semibold uppercase tracking-wide" style={{ color: 'var(--color-text-muted)' }}>
             {t('stats.platformSection')}
           </h3>
-          <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-2 gap-4 max-w-2xl">
             <StatCard
               label={t('stats.totalUsers')}
               value={stats.users.total || 0}

@@ -12,12 +12,17 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.core.config import settings
+from tests.db_guard import assert_safe_to_reset, ensure_test_database, resolve_test_database_url
+
+# Point this process at the test database before the app engine is created.
+# Otherwise drop_all runs against structura_ludis and deletes the login accounts.
+TEST_DATABASE_URL = resolve_test_database_url(settings.DATABASE_URL)
+settings.DATABASE_URL = TEST_DATABASE_URL
+
 from app.core.database import get_db
 from app.domain.models import Base
 from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.main import app
-
-TEST_DATABASE_URL = settings.DATABASE_URL
 
 
 @pytest.fixture(autouse=True)
@@ -26,9 +31,16 @@ def default_superadmin_mfa_off(monkeypatch):
     monkeypatch.setattr(settings, "SUPERADMIN_MFA_REQUIRED", False)
 
 
+@pytest.fixture(scope="session")
+def test_database_ready() -> str:
+    ensure_test_database(TEST_DATABASE_URL)
+    return TEST_DATABASE_URL
+
+
 @pytest.fixture
-async def test_engine():
-    engine = create_async_engine(TEST_DATABASE_URL)
+async def test_engine(test_database_ready: str):
+    assert_safe_to_reset(test_database_ready)
+    engine = create_async_engine(test_database_ready)
     yield engine
     await engine.dispose()
 

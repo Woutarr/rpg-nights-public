@@ -34,7 +34,6 @@ const StableEditorContent = memo(function StableEditorContent({ editor }: { edit
 });
 
 export function RichTextEditor({ label, value, onChange, placeholder }: RichTextEditorProps) {
-  const t = useTranslations('Nights');
   const placeholderRef = useRef(placeholder ?? '');
   const [urlMode, setUrlMode] = useState<'link' | 'image' | null>(null);
   const [urlDraft, setUrlDraft] = useState('');
@@ -217,37 +216,37 @@ function RichTextEditorToolbar({
     <div className="flex flex-wrap gap-1 p-2 border-b border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800">
       <ToolbarButton
         onClick={() => editor?.chain().focus().toggleBold().run()}
-        active={toolbar.isBold}
-        disabled={!toolbar.canBold}
+        active={Boolean(toolbar?.isBold)}
+        disabled={!toolbar?.canBold}
         label={t('editorBold')}
       >
         B
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor?.chain().focus().toggleItalic().run()}
-        active={toolbar.isItalic}
-        disabled={!toolbar.canItalic}
+        active={Boolean(toolbar?.isItalic)}
+        disabled={!toolbar?.canItalic}
         label={t('editorItalic')}
       >
         <span className="italic">I</span>
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor?.chain().focus().toggleBulletList().run()}
-        active={toolbar.isBulletList}
-        disabled={!toolbar.canBulletList}
+        active={Boolean(toolbar?.isBulletList)}
+        disabled={!toolbar?.canBulletList}
         label={t('editorBulletList')}
       >
         •
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor?.chain().focus().toggleOrderedList().run()}
-        active={toolbar.isOrderedList}
-        disabled={!toolbar.canOrderedList}
+        active={Boolean(toolbar?.isOrderedList)}
+        disabled={!toolbar?.canOrderedList}
         label={t('editorOrderedList')}
       >
         1.
       </ToolbarButton>
-      <ToolbarButton onClick={onOpenLink} active={toolbar.isLink} label={t('editorLink')}>
+      <ToolbarButton onClick={onOpenLink} active={Boolean(toolbar?.isLink)} label={t('editorLink')}>
         Link
       </ToolbarButton>
       <ToolbarButton onClick={onOpenImage} label={t('editorImage')}>
@@ -256,14 +255,14 @@ function RichTextEditorToolbar({
       <span className="w-px h-6 bg-slate-300 dark:bg-slate-600 self-center mx-0.5" aria-hidden />
       <ToolbarButton
         onClick={() => editor?.chain().focus().undo().run()}
-        disabled={!toolbar.canUndo}
+        disabled={!toolbar?.canUndo}
         label={t('editorUndo')}
       >
         ↶
       </ToolbarButton>
       <ToolbarButton
         onClick={() => editor?.chain().focus().redo().run()}
-        disabled={!toolbar.canRedo}
+        disabled={!toolbar?.canRedo}
         label={t('editorRedo')}
       >
         ↷

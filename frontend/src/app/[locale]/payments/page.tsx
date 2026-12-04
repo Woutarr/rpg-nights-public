@@ -12,6 +12,12 @@ import {
   type NightPaymentsNight,
 } from '@/lib/api/endpoints/nights';
 import { formatDate, formatTime } from '@/lib/utils';
+import { BookingSettlementCycleButton } from '@/components/nights/BookingSettlementCycleButton';
+import {
+  paymentItemFromSettlement,
+  settlementFromFlags,
+  type BookingSettlement,
+} from '@/lib/bookingSettlement';
 
 export default function PaymentsPage() {
   const t = useTranslations('Payments');
@@ -80,6 +86,15 @@ export default function PaymentsPage() {
     router,
   ]);
 
+  const settlementLabels = useMemo(
+    () => ({
+      paid: t('paid'),
+      unpaid: t('unpaid'),
+      no_show: t('noShow'),
+    }),
+    [t]
+  );
+
   const dateOptions = useMemo(() => {
     if (!night?.dates?.length) return [];
     const tz = night.organization_timezone;
@@ -132,14 +147,17 @@ export default function PaymentsPage() {
     return null;
   };
 
-  const togglePlayerPaid = async (
+  const setPlayerSettlement = async (
     session: NightPaymentCollectorSession,
     bookingId: string,
-    paid: boolean
+    settlement: BookingSettlement
   ) => {
     const prevPlayers = session.players;
+    const patch = paymentItemFromSettlement(bookingId, settlement);
     const nextPlayers = prevPlayers.map((p) =>
-      p.booking_id === bookingId ? { ...p, paid } : p
+      p.booking_id === bookingId
+        ? { ...p, paid: patch.paid, no_show: patch.no_show }
+        : p
     );
     const optimisticPaid = nextPlayers.filter((p) => p.paid).length;
     patchSession(session.night_table_id, {
@@ -150,7 +168,12 @@ export default function PaymentsPage() {
     clearRowError(session.night_table_id);
     const res = await nightsApi.collectorUpdateTablePayments(
       session.night_table_id,
-      nextPlayers.map((p) => ({ booking_id: p.booking_id, paid: p.paid }))
+      nextPlayers.map((p) =>
+        paymentItemFromSettlement(
+          p.booking_id,
+          settlementFromFlags(p.paid, p.no_show)
+        )
+      )
     );
     setBusyBooking(null);
     const err = applyPaymentResponse(session.night_table_id, res);
@@ -171,10 +194,15 @@ export default function PaymentsPage() {
       session.confirmed_count > 0 &&
       session.paid_count >= session.confirmed_count;
     const targetPaid = !allPaid;
-    const payments = session.players.map((p) => ({
-      booking_id: p.booking_id,
-      paid: targetPaid,
-    }));
+    const payments = session.players.map((p) => {
+      if (p.no_show) {
+        return paymentItemFromSettlement(p.booking_id, 'no_show');
+      }
+      return paymentItemFromSettlement(
+        p.booking_id,
+        targetPaid ? 'paid' : 'unpaid'
+      );
+    });
     setBusyTable(session.night_table_id);
     clearRowError(session.night_table_id);
     const res = await nightsApi.collectorUpdateTablePayments(
@@ -294,26 +322,19 @@ export default function PaymentsPage() {
                         <span className="text-sm text-slate-900 dark:text-white">
                           {player.display_name}
                         </span>
-                        <button
-                          type="button"
+                        <BookingSettlementCycleButton
+                          paid={player.paid}
+                          noShow={player.no_show}
                           disabled={busyBooking === player.booking_id}
-                          className="rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-ludis-primary disabled:opacity-50"
-                          onClick={() =>
-                            void togglePlayerPaid(
+                          labels={settlementLabels}
+                          onChange={(settlement) =>
+                            void setPlayerSettlement(
                               session,
                               player.booking_id,
-                              !player.paid
+                              settlement
                             )
                           }
-                        >
-                          <Badge
-                            variant={player.paid ? 'success' : 'default'}
-                            size="md"
-                            className="cursor-pointer min-w-[4.5rem] justify-center py-1.5"
-                          >
-                            {player.paid ? t('paid') : t('unpaid')}
-                          </Badge>
-                        </button>
+                        />
                       </li>
                     ))}
                   </ul>

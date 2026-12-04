@@ -1,14 +1,15 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Button, Card, Input, Select } from '@/components/ui';
+import { Button, Card, Input, Modal, Select } from '@/components/ui';
 import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
+import { FilterBar, FilterBarActions, FilterField } from '@/components/admin/FilterBar';
 import {
   organizationsApi,
   OrganizationMember,
@@ -33,21 +34,22 @@ export default function AdminMembersPage() {
   const [sort, setSort] = useState('name');
   const [skip, setSkip] = useState(0);
   const [pageSize, setPageSize] = useState(25);
+  const [addOpen, setAddOpen] = useState(false);
 
   useEffect(() => {
     if (lockedOrgId) setOrganizationId(lockedOrgId);
   }, [lockedOrgId]);
 
-  const refreshMembers = () => {
+  const refreshMembers = useCallback(() => {
     if (!organizationId) return;
-    organizationsApi.listMembers(organizationId).then((r) => {
+    void organizationsApi.listMembers(organizationId).then((r) => {
       if (r.data) setMembers(r.data);
     });
-  };
+  }, [organizationId]);
 
   useEffect(() => {
     refreshMembers();
-  }, [organizationId]);
+  }, [refreshMembers]);
 
   const roleOptions: { value: OrganizationMemberRole; label: string }[] = [
     { value: 'GM', label: t('roleGm') },
@@ -59,6 +61,18 @@ export default function AdminMembersPage() {
     { value: 'ADMIN', label: t('roleAdmin') },
     ...roleOptions,
   ];
+
+  const closeAddModal = () => {
+    setAddOpen(false);
+    setError('');
+    setEmail('');
+    setRole('GM');
+  };
+
+  const openAddModal = () => {
+    setError('');
+    setAddOpen(true);
+  };
 
   const addMember = async () => {
     setError('');
@@ -76,7 +90,7 @@ export default function AdminMembersPage() {
       setError(res.error.message);
       return;
     }
-    setEmail('');
+    closeAddModal();
     refreshMembers();
   };
 
@@ -184,70 +198,63 @@ export default function AdminMembersPage() {
 
       {organizationId && (
         <>
-          <Card className="p-4 space-y-3">
-            <h3 className="font-medium text-slate-900 dark:text-white">{t('addMember')}</h3>
-            <div className="flex flex-wrap gap-2 items-end">
-              <Input
-                label={t('email')}
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                type="email"
-              />
-              <Select
-                label={t('role')}
-                value={role}
-                onChange={(e) => setRole(e.target.value as OrganizationMemberRole)}
-                options={roleOptions}
-              />
-              <Button onClick={addMember} disabled={loading}>
-                {t('add')}
-              </Button>
-            </div>
-            {error && <p className="text-red-600 text-sm">{error}</p>}
-          </Card>
-
           <Card className="p-4 space-y-4">
-            <div className="flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center sm:justify-between">
-              <h3 className="font-medium text-slate-900 dark:text-white">{t('listTitle')}</h3>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={() =>
-                  downloadCsvRows(
-                    ['name', 'email', 'role', 'can_collect_payments'],
-                    filteredMembers.map((m) => [
-                      m.full_name || '',
-                      m.email,
-                      m.role,
-                      m.role === 'ADMIN' || Boolean(m.can_collect_payments),
-                    ]),
-                    'members.csv'
-                  )
-                }
-              >
-                {t('downloadCsv')}
-              </Button>
-            </div>
-            <div className="flex flex-wrap gap-3">
-              <Input
-                placeholder={t('searchPlaceholder')}
-                value={search}
-                onChange={(e) => {
-                  setSearch(e.target.value);
-                  setSkip(0);
-                }}
-              />
-              <Select
-                value={roleFilter}
-                onChange={(e) => {
-                  setRoleFilter(e.target.value);
-                  setSkip(0);
-                }}
-                options={roleFilterOptions}
-                aria-label={t('role')}
-              />
-            </div>
+            <FilterBar>
+              <FilterField size="search">
+                <Input
+                  label={t('search')}
+                  placeholder={t('searchPlaceholder')}
+                  value={search}
+                  onChange={(e) => {
+                    setSearch(e.target.value);
+                    setSkip(0);
+                  }}
+                />
+              </FilterField>
+              <FilterField size="select">
+                <Select
+                  label={t('role')}
+                  value={roleFilter}
+                  onChange={(e) => {
+                    setRoleFilter(e.target.value);
+                    setSkip(0);
+                  }}
+                  options={roleFilterOptions}
+                />
+              </FilterField>
+              <FilterBarActions>
+                <div className="flex w-full flex-wrap gap-2 sm:w-auto sm:justify-end">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="min-h-[44px] whitespace-nowrap"
+                    onClick={() =>
+                      downloadCsvRows(
+                        ['name', 'email', 'role', 'can_collect_payments'],
+                        filteredMembers.map((m) => [
+                          m.full_name || '',
+                          m.email,
+                          m.role,
+                          m.role === 'ADMIN' || Boolean(m.can_collect_payments),
+                        ]),
+                        'members.csv'
+                      )
+                    }
+                  >
+                    {t('downloadCsv')}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    className="min-h-[44px] whitespace-nowrap"
+                    onClick={openAddModal}
+                  >
+                    {t('addMember')}
+                  </Button>
+                </div>
+              </FilterBarActions>
+            </FilterBar>
             <DataGrid
               columns={columns}
               rows={memberRows}
@@ -270,6 +277,41 @@ export default function AdminMembersPage() {
               nextLabel={tc('next')}
             />
           </Card>
+
+          <Modal
+            isOpen={addOpen}
+            onClose={closeAddModal}
+            title={t('addMember')}
+            footer={
+              <div className="flex justify-end gap-3">
+                <Button type="button" variant="ghost" onClick={closeAddModal} disabled={loading}>
+                  {tc('cancel')}
+                </Button>
+                <Button type="button" onClick={() => void addMember()} disabled={loading} isLoading={loading}>
+                  {t('add')}
+                </Button>
+              </div>
+            }
+          >
+            <div className="space-y-4">
+              <Input
+                name="member-email"
+                label={t('email')}
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                type="email"
+                autoComplete="email"
+              />
+              <Select
+                name="member-role"
+                label={t('role')}
+                value={role}
+                onChange={(e) => setRole(e.target.value as OrganizationMemberRole)}
+                options={roleOptions}
+              />
+              {error ? <p className="text-red-600 text-sm">{error}</p> : null}
+            </div>
+          </Modal>
         </>
       )}
     </div>

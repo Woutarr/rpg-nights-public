@@ -21,7 +21,7 @@ const nightPayload = {
       confirmed_count: 1,
       paid_count: 0,
       players: [
-        { booking_id: 'b1', display_name: 'Bob', paid: false },
+        { booking_id: 'b1', display_name: 'Bob', paid: false, no_show: false },
       ],
     },
   ],
@@ -104,7 +104,9 @@ describe('PaymentsPage', () => {
     await waitFor(() => expect(screen.getByText('D&D')).toBeInTheDocument());
     fireEvent.click(screen.getByRole('button', { name: 'setTableUnpaid' }));
     await waitFor(() =>
-      expect(mockPay).toHaveBeenCalledWith('t1', [{ booking_id: 'b1', paid: false }])
+      expect(mockPay).toHaveBeenCalledWith('t1', [
+        { booking_id: 'b1', paid: false, no_show: false },
+      ])
     );
   });
 
@@ -114,7 +116,9 @@ describe('PaymentsPage', () => {
     fireEvent.click(screen.getByText('expand'));
     fireEvent.click(screen.getByRole('button', { name: 'unpaid' }));
     await waitFor(() =>
-      expect(mockPay).toHaveBeenCalledWith('t1', [{ booking_id: 'b1', paid: true }])
+      expect(mockPay).toHaveBeenCalledWith('t1', [
+        { booking_id: 'b1', paid: true, no_show: false },
+      ])
     );
     await waitFor(() => {
       expect(screen.getByText(/paidSummary/)).toHaveTextContent('1');

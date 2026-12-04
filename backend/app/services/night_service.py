@@ -154,6 +154,7 @@ class NightService:
             week_of_month=data.week_of_month,
             waitlist_enabled=data.waitlist_enabled,
             visible_occurrence_count=data.visible_occurrence_count,
+            player_payments_enabled=data.player_payments_enabled,
         )
         self.db.add(series)
         await self.db.commit()
@@ -269,6 +270,7 @@ class NightService:
         )
         email_booking_ids: list[str] = []
         for table in tables.scalars().all():
+            old_table_status = table.status
             table.status_before_cancel = table.status
             table.cancel_cause = NightCancelCause.OCCURRENCE.value
             table.status = NightTableStatus.CANCELLED.value
@@ -281,9 +283,25 @@ class NightService:
             )
             for booking in active_bookings.scalars().all():
                 email_booking_ids.append(str(booking.id))
+                prior = booking.status
                 booking.status_before_cancel = booking.status
                 booking.cancel_cause = NightCancelCause.OCCURRENCE.value
                 booking.status = NightBookingStatus.CANCELLED.value
+                await self._audit_booking(
+                    action="booking.cancelled",
+                    booking=booking,
+                    table=table,
+                    actor_id=None,
+                    cancel_cause=NightCancelCause.OCCURRENCE.value,
+                    old_status=prior,
+                    new_status=NightBookingStatus.CANCELLED.value,
+                )
+            await self._audit_table_status(
+                table,
+                old_table_status,
+                table.status,
+                actor_id=None,
+            )
         await self.db.commit()
         for bid in email_booking_ids:
             self._queue_email("occurrence_cancelled", booking_id=bid)
@@ -1264,11 +1282,20 @@ class NightService:
             return booking
         was_confirmed = booking.status == NightBookingStatus.CONFIRMED.value
         table_id = booking.night_table_id
+        old_booking_status = booking.status
         booking.status = NightBookingStatus.CANCELLED.value
         await self.db.flush()
         promoted_id: Optional[UUID] = None
         if was_confirmed:
             promoted_id = await self._promote_waitlist(table_id)
+        await self._audit_booking(
+            action="booking.removed",
+            booking=booking,
+            table=table,
+            actor_id=user.id,
+            old_status=old_booking_status,
+            new_status=NightBookingStatus.CANCELLED.value,
+        )
         await self.db.commit()
         await self.db.refresh(booking)
         if was_confirmed:
@@ -1341,9 +1368,13 @@ class NightService:
                 detail="gm_schedule_overlap",
             )
         await self._materialize_draft_roster(table, occ, now_utc=now_utc)
+        old_status = table.status
         table.status = NightTableStatus.PUBLISHED.value
         table.published_at = now_utc
         table.room_table_reserved_at = None
+        await self._audit_table_status(
+            table, old_status, table.status, user.id if admin_publish else user.id
+        )
         await self.db.commit()
         await self.db.refresh(table)
         return table
@@ -1495,6 +1526,7 @@ class NightService:
                 detail="You cannot cancel this table",
             )
 
+        old_table_status = table.status
         table.status_before_cancel = table.status
         table.cancel_cause = NightCancelCause.ADMIN.value
         table.status = NightTableStatus.CANCELLED.value
@@ -1507,9 +1539,22 @@ class NightService:
         )
         booking_rows = list(bookings.scalars().all())
         for booking in booking_rows:
+            prior = booking.status
             booking.status_before_cancel = booking.status
             booking.cancel_cause = NightCancelCause.ADMIN.value
             booking.status = NightBookingStatus.CANCELLED.value
+            await self._audit_booking(
+                action="booking.cancelled",
+                booking=booking,
+                table=table,
+                actor_id=user.id,
+                cancel_cause=NightCancelCause.ADMIN.value,
+                old_status=prior,
+                new_status=NightBookingStatus.CANCELLED.value,
+            )
+        await self._audit_table_status(
+            table, old_table_status, table.status, user.id
+        )
         from app.services.night_table_image_service import NightTableImageService
 
         await NightTableImageService(self.db).purge_uploaded_cover(table)
@@ -1568,6 +1613,7 @@ class NightService:
                 exclude_table_id=table.id,
             )
 
+        old_table_status = table.status
         table.status = restore_status
         table.cancelled_at = None
         table.status_before_cancel = None
@@ -1590,6 +1636,9 @@ class NightService:
             if booking.status != NightBookingStatus.CANCELLED.value:
                 restored_booking_ids.append(str(booking.id))
 
+        await self._audit_table_status(
+            table, old_table_status, table.status, user.id
+        )
         await self.db.commit()
         for bid in restored_booking_ids:
             self._queue_email("booking_confirmed", booking_id=bid)
@@ -1621,10 +1670,20 @@ class NightService:
             )
         )
         confirmed_list = list(confirmed.scalars().all())
-        payment_map = {p.booking_id: p.paid for p in data.payments}
+        payment_map = {
+            p.booking_id: (p.paid, p.no_show) for p in data.payments
+        }
         for booking in confirmed_list:
-            if booking.id in payment_map:
-                booking.paid = payment_map[booking.id]
+            if booking.id not in payment_map:
+                continue
+            paid, no_show = payment_map[booking.id]
+            if paid and no_show:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="paid and no_show cannot both be true",
+                )
+            booking.paid = paid
+            booking.no_show = no_show
         return confirmed_list
 
     async def _assert_collector_may_manage_table(
@@ -1646,7 +1705,8 @@ class NightService:
         table: NightTable,
         confirmed_list: list[NightBooking],
         old_paid: dict[UUID, bool],
-        payment_map: dict[UUID, bool],
+        old_no_show: dict[UUID, bool],
+        payment_map: dict[UUID, tuple[bool, bool]],
         actor: User,
         organization_id: UUID,
     ) -> None:
@@ -1664,9 +1724,10 @@ class NightService:
         for booking in confirmed_list:
             if booking.id not in payment_map:
                 continue
-            new_paid = payment_map[booking.id]
-            old = old_paid.get(booking.id)
-            if old == new_paid:
+            new_paid, new_no_show = payment_map[booking.id]
+            old_p = old_paid.get(booking.id, False)
+            old_n = old_no_show.get(booking.id, False)
+            if old_p == new_paid and old_n == new_no_show:
                 continue
             user_row = users_by_id.get(booking.user_id)
             player_name = (
@@ -1677,14 +1738,19 @@ class NightService:
                 "table_title": table.title,
                 "night_table_id": str(table.id),
             }
+            action = (
+                "booking.no_show"
+                if new_no_show and not old_n
+                else "PAYMENT"
+            )
             await audit.record_org_action(
                 actor_id=actor.id,
                 organization_id=organization_id,
-                action="PAYMENT",
+                action=action,
                 entity_type="night_booking",
                 entity_id=booking.id,
-                old_data={**shared, "paid": old},
-                new_data={**shared, "paid": new_paid},
+                old_data={**shared, "paid": old_p, "no_show": old_n},
+                new_data={**shared, "paid": new_paid, "no_show": new_no_show},
             )
 
     async def _commit_payment_updates(
@@ -1695,6 +1761,11 @@ class NightService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="Payments cannot be updated for this table",
             )
+        if not await self._table_player_payments_enabled(table):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Player payments are disabled for this series",
+            )
         confirmed = await self.db.execute(
             select(NightBooking).where(
                 NightBooking.night_table_id == table.id,
@@ -1703,7 +1774,10 @@ class NightService:
         )
         confirmed_list = list(confirmed.scalars().all())
         old_paid = {b.id: b.paid for b in confirmed_list}
-        payment_map = {p.booking_id: p.paid for p in data.payments}
+        old_no_show = {b.id: b.no_show for b in confirmed_list}
+        payment_map = {
+            p.booking_id: (p.paid, p.no_show) for p in data.payments
+        }
         org_id = await self._table_organization_id(table)
 
         await self._apply_payment_updates(table, data)
@@ -1712,6 +1786,7 @@ class NightService:
                 table=table,
                 confirmed_list=confirmed_list,
                 old_paid=old_paid,
+                old_no_show=old_no_show,
                 payment_map=payment_map,
                 actor=actor,
                 organization_id=org_id,
@@ -1830,7 +1905,9 @@ class NightService:
                 exclude_table_id=table.id,
             )
 
+        old_status = current
         table.status = target
+        await self._audit_table_status(table, old_status, target, user.id)
         await self.db.commit()
         await self.db.refresh(table)
         return table
@@ -1852,18 +1929,7 @@ class NightService:
                 detail="This table cannot be closed",
             )
 
-        await self._apply_payment_updates(table, data)
-
-        from app.services.night.session_close_sweep import reconcile_session_close_status
-
-        now_utc = datetime.now(tz=ZoneInfo("UTC"))
-        await reconcile_session_close_status(
-            self.db,
-            now_utc=now_utc,
-            night_table_id=table.id,
-            commit=False,
-        )
-        await self.db.commit()
+        await self._commit_payment_updates(table, data, user)
         await self.db.refresh(table)
         return table
 
@@ -1872,6 +1938,88 @@ class NightService:
             return None
         occ = await self._get_occurrence(table.occurrence_id)
         return occ.series.organization_id
+
+    async def _table_player_payments_enabled(self, table: NightTable) -> bool:
+        if not table.occurrence_id:
+            return True
+        occ = await self._get_occurrence(table.occurrence_id)
+        return bool(occ.series.player_payments_enabled)
+
+    async def _occurrence_for_table(
+        self, table: NightTable
+    ) -> Optional[NightOccurrence]:
+        if not table.occurrence_id:
+            return None
+        return await self._get_occurrence(table.occurrence_id)
+
+    async def _player_for_booking(self, user_id: UUID) -> User:
+        result = await self.db.execute(select(User).where(User.id == user_id))
+        user = result.scalar_one_or_none()
+        if user is None:
+            raise HTTPException(status_code=404, detail="User not found")
+        return user
+
+    async def _audit_table_status(
+        self,
+        table: NightTable,
+        old_status: str,
+        new_status: str,
+        actor_id: Optional[UUID],
+    ) -> None:
+        from app.services.night.session_audit import record_table_status_audit
+
+        org_id = await self._table_organization_id(table)
+        if not org_id:
+            return
+        occ = await self._occurrence_for_table(table)
+        await record_table_status_audit(
+            self.db,
+            organization_id=org_id,
+            table=table,
+            occurrence=occ,
+            old_status=old_status,
+            new_status=new_status,
+            actor_id=actor_id,
+        )
+
+    async def _audit_booking(
+        self,
+        *,
+        action: str,
+        booking: NightBooking,
+        table: NightTable,
+        actor_id: Optional[UUID],
+        cancel_cause: Optional[str] = None,
+        old_status: Optional[str] = None,
+        new_status: Optional[str] = None,
+    ) -> None:
+        from app.services.night.session_audit import record_booking_audit
+
+        org_id = await self._table_organization_id(table)
+        if not org_id:
+            return
+        occ = await self._occurrence_for_table(table)
+        player = await self._player_for_booking(booking.user_id)
+        extra_old: dict = {}
+        extra_new: dict = {}
+        if cancel_cause:
+            extra_new["cancel_cause"] = cancel_cause
+        if old_status is not None:
+            extra_old["status"] = old_status
+        if new_status is not None:
+            extra_new["status"] = new_status
+        await record_booking_audit(
+            self.db,
+            organization_id=org_id,
+            action=action,
+            booking=booking,
+            table=table,
+            occurrence=occ,
+            player=player,
+            actor_id=actor_id,
+            old_data=extra_old or None,
+            new_data=extra_new or None,
+        )
 
     async def venue_path_for_room_table(
         self, room_table_id: Optional[UUID]
@@ -1935,6 +2083,7 @@ class NightService:
                 NightTable,
                 NightOccurrence,
                 Organization,
+                NightSeries,
             )
             .join(NightTable, NightBooking.night_table_id == NightTable.id)
             .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
@@ -1948,13 +2097,14 @@ class NightService:
             .order_by(NightOccurrence.starts_at.desc())
         )
         rows: list[dict] = []
-        for booking, table, occ, org in result.all():
+        for booking, table, occ, org, series in result.all():
             rows.append(
                 {
                     "id": booking.id,
                     "night_table_id": booking.night_table_id,
                     "status": booking.status,
                     "paid": booking.paid,
+                    "player_payments_enabled": bool(series.player_payments_enabled),
                     "table_title": table.title,
                     "occurrence_starts_at": occ.starts_at,
                     "occurrence_ends_at": occ.ends_at,
@@ -2120,7 +2270,8 @@ class NightService:
             query = query.where(NightTable.status == NightTableStatus.CANCELLED.value)
         elif attention == "unpaid":
             query = query.where(
-                NightTable.status == NightTableStatus.SESSION_COMPLETED.value
+                NightTable.status == NightTableStatus.SESSION_COMPLETED.value,
+                NightSeries.player_payments_enabled.is_(True),
             )
         elif attention == "started":
             now_utc = datetime.now(tz=ZoneInfo("UTC"))
@@ -2327,6 +2478,18 @@ class NightService:
         await self.db.flush()
         if booking_status == NightBookingStatus.CONFIRMED.value:
             await self._sync_last_full_at(night_table_id)
+        audit_action = (
+            "booking.confirmed"
+            if booking_status == NightBookingStatus.CONFIRMED.value
+            else "booking.waitlisted"
+        )
+        await self._audit_booking(
+            action=audit_action,
+            booking=booking,
+            table=table,
+            actor_id=user.id,
+            new_status=booking_status,
+        )
         await self.db.commit()
         await self.db.refresh(booking)
         if booking_status == NightBookingStatus.CONFIRMED.value:
@@ -2349,12 +2512,23 @@ class NightService:
 
         was_confirmed = booking.status == NightBookingStatus.CONFIRMED.value
         table_id = booking.night_table_id
+        old_booking_status = booking.status
+        table = await self._get_night_table(table_id)
         booking.status = NightBookingStatus.CANCELLED.value
         await self.db.flush()
 
         promoted_id: Optional[UUID] = None
         if was_confirmed:
             promoted_id = await self._promote_waitlist(table_id)
+
+        await self._audit_booking(
+            action="booking.cancelled",
+            booking=booking,
+            table=table,
+            actor_id=user.id,
+            old_status=old_booking_status,
+            new_status=NightBookingStatus.CANCELLED.value,
+        )
 
         await self.db.commit()
         await self.db.refresh(booking)
@@ -2395,9 +2569,18 @@ class NightService:
             )
             if overlap:
                 continue
+            old_status = next_booking.status
             next_booking.status = NightBookingStatus.CONFIRMED.value
             await self.db.flush()
             await self._sync_last_full_at(night_table_id)
+            await self._audit_booking(
+                action="booking.promoted",
+                booking=next_booking,
+                table=table,
+                actor_id=None,
+                old_status=old_status,
+                new_status=NightBookingStatus.CONFIRMED.value,
+            )
             return next_booking.id
         return None
 

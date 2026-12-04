@@ -16,7 +16,7 @@ export default function OrgNightsPage() {
   useEffect(() => {
     if (isLoading) return;
     if (!isAuthenticated) {
-      router.replace(`/${org.slug}`);
+      router.replace(`/${org.slug}/auth/login`);
     }
   }, [isLoading, isAuthenticated, org.slug, router]);
 

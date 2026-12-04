@@ -6,7 +6,8 @@ import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/i18n/routing';
 import { adminApi, AdminUser, GlobalRole } from '@/lib/api';
 import { organizationsApi, Organization } from '@/lib/api/endpoints/organizations';
-import { Card, Input, Select, Badge, Button, ConfirmDialog } from '@/components/ui';
+import { Card, Input, Select, Badge, Button, ConfirmDialog, Modal } from '@/components/ui';
+import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import {
   OrgMembershipEntry,
   UserOrganizationMembershipEditor,
@@ -15,6 +16,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { AddUserModal } from '@/components/admin/AddUserModal';
+import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 
 const ROLES: GlobalRole[] = ['SUPER_ADMIN', 'USER'];
 
@@ -118,14 +120,6 @@ export default function AdminUsersPage() {
 
     setIsLoading(false);
   }, [roleFilter, statusFilter, debouncedSearch, orgFilter, userPage, userSort]);
-
-  const toggleUserSort = (key: 'name' | 'email') => {
-    setUserSort((current) => {
-      if (current === key) return `-${key}`;
-      if (current === `-${key}`) return key;
-      return key;
-    });
-  };
 
   const downloadCsv = async () => {
     setDownloadingCsv(true);
@@ -272,6 +266,122 @@ export default function AdminUsersPage() {
     { value: 'inactive', label: t('inactiveUsers') },
   ];
 
+  const userColumns = useMemo((): DataGridColumn<AdminUser>[] => {
+    return [
+      {
+        id: 'name',
+        header: t('name'),
+        sortable: true,
+        sortKey: 'name',
+        mobileLabel: t('name'),
+        cell: (user) => (
+          <span style={{ color: 'var(--color-text-primary)' }}>{user.full_name || '—'}</span>
+        ),
+      },
+      {
+        id: 'email',
+        header: t('email'),
+        sortable: true,
+        sortKey: 'email',
+        cell: (user) => (
+          <div>
+            <span style={{ color: 'var(--color-text-secondary)' }}>{user.email}</span>
+            {isPendingInvite(user) ? (
+              <Badge variant="warning" className="ml-2">
+                {t('pendingInvite')}
+              </Badge>
+            ) : !user.email_verified ? (
+              <span className="ml-2 text-xs" style={{ color: 'var(--color-text-warning)' }}>
+                ({t('unverified')})
+              </span>
+            ) : null}
+          </div>
+        ),
+      },
+      {
+        id: 'role',
+        header: t('role'),
+        cell: (user) => (
+          <Select
+            options={ROLES.map((role) => ({
+              value: role,
+              label: tRoles(role),
+            }))}
+            value={user.global_role}
+            onChange={(e) => handleRoleChange(user, e.target.value as GlobalRole)}
+            className="w-40"
+          />
+        ),
+      },
+      {
+        id: 'organization',
+        header: t('organization'),
+        hideOnMobile: true,
+        cell: (user) =>
+          user.id === currentUser?.id ? (
+            '—'
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => void openOrgManage(user)}>
+              {(user.organizations?.length ?? 0) > 0
+                ? t('manageOrganizationsCount', {
+                    count: user.organizations?.length ?? 0,
+                  })
+                : organizationSummary(user)
+                  ? t('manageOrganizationsShort', {
+                      label: organizationSummary(user) ?? '',
+                    })
+                  : t('manageOrganizations')}
+            </Button>
+          ),
+      },
+      {
+        id: 'status',
+        header: t('status'),
+        cell: (user) => (
+          <Badge variant={user.is_active ? 'success' : 'danger'}>
+            {user.is_active ? t('active') : t('inactive')}
+          </Badge>
+        ),
+      },
+      {
+        id: 'lastLogin',
+        header: t('lastLogin'),
+        hideUntilXl: true,
+        cell: (user) => (
+          <span style={{ color: 'var(--color-text-muted)' }}>
+            {user.last_login ? new Date(user.last_login).toLocaleString() : '—'}
+          </span>
+        ),
+      },
+      {
+        id: 'actions',
+        header: t('actions'),
+        className: 'text-right',
+        cell: (user) =>
+          user.id === currentUser?.id ? (
+            <span className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
+              {t('currentUser')}
+            </span>
+          ) : (
+            <div className="flex flex-col items-end gap-1">
+              {isPendingInvite(user) ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void handleResendInvite(user)}
+                >
+                  {t('resendInvite')}
+                </Button>
+              ) : null}
+              <Button variant="ghost" size="sm" onClick={() => handleStatusToggle(user)}>
+                {user.is_active ? t('deactivate') : t('activate')}
+              </Button>
+            </div>
+          ),
+      },
+    ];
+  }, [t, tRoles, currentUser]);
+
   if (error) {
     return (
       <Card>
@@ -304,224 +414,65 @@ export default function AdminUsersPage() {
         }
       />
 
-      <div className="flex flex-col sm:flex-row gap-4 flex-wrap">
-        <div className="flex-1 min-w-[12rem]">
-          <Input
-            placeholder={t('searchPlaceholder')}
-            value={searchInput}
-            onChange={(e) => setSearchInput(e.target.value)}
-          />
-        </div>
-        <div className="w-full sm:w-48">
-          <Select
-            options={orgOptions}
-            value={orgFilter}
-            onChange={(e) => setOrgFilter(e.target.value)}
-            aria-label={t('organization')}
-          />
-        </div>
-        <div className="w-full sm:w-48">
-          <Select
-            options={roleOptions}
-            value={roleFilter}
-            onChange={(e) => setRoleFilter(e.target.value)}
-          />
-        </div>
-        <div className="w-full sm:w-48">
-          <Select
-            options={statusOptions}
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          />
-        </div>
-      </div>
-
-      <Card>
-        <Card.Content className="p-0">
-          {isLoading ? (
-            <div className="p-6 space-y-4">
-              {[1, 2, 3].map((i) => (
-                <div
-                  key={i}
-                  className="h-12 rounded"
-                  style={{ backgroundColor: 'var(--color-bg-secondary)' }}
-                />
-              ))}
-            </div>
-          ) : users.length === 0 ? (
-            <div className="p-6 text-center">
-              <p style={{ color: 'var(--color-text-muted)' }}>{t('noUsers')}</p>
-            </div>
-          ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full">
-                <thead>
-                  <tr
-                    className="border-b"
-                    style={{ borderColor: 'var(--color-border)' }}
-                  >
-                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      <button type="button" className="hover:underline" onClick={() => toggleUserSort('name')}>
-                        {t('name')}
-                        {userSort === 'name' || userSort === '-name' ? (
-                          <span className="ml-1">{userSort.startsWith('-') ? '↓' : '↑'}</span>
-                        ) : null}
-                      </button>
-                    </th>
-                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      <button type="button" className="hover:underline" onClick={() => toggleUserSort('email')}>
-                        {t('email')}
-                        {userSort === 'email' || userSort === '-email' ? (
-                          <span className="ml-1">{userSort.startsWith('-') ? '↓' : '↑'}</span>
-                        ) : null}
-                      </button>
-                    </th>
-                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('role')}
-                    </th>
-                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('organization')}
-                    </th>
-                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('status')}
-                    </th>
-                    <th className="text-left p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('lastLogin')}
-                    </th>
-                    <th className="text-right p-4 font-medium" style={{ color: 'var(--color-text-secondary)' }}>
-                      {t('actions')}
-                    </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {users.map((user) => (
-                    <tr
-                      key={user.id}
-                      className="border-b last:border-0 hover:bg-slate-50 dark:hover:bg-slate-800/50"
-                      style={{ borderColor: 'var(--color-border)' }}
-                    >
-                      <td className="p-4">
-                        <span style={{ color: 'var(--color-text-primary)' }}>
-                          {user.full_name || '-'}
-                        </span>
-                      </td>
-                      <td className="p-4">
-                        <span style={{ color: 'var(--color-text-secondary)' }}>
-                          {user.email}
-                        </span>
-                        {isPendingInvite(user) ? (
-                          <Badge variant="warning" className="ml-2">
-                            {t('pendingInvite')}
-                          </Badge>
-                        ) : !user.email_verified ? (
-                          <span className="ml-2 text-xs" style={{ color: 'var(--color-text-warning)' }}>
-                            ({t('unverified')})
-                          </span>
-                        ) : null}
-                      </td>
-                      <td className="p-4">
-                        <Select
-                          options={ROLES.map((role) => ({
-                            value: role,
-                            label: tRoles(role),
-                          }))}
-                          value={user.global_role}
-                          onChange={(e) =>
-                            handleRoleChange(user, e.target.value as GlobalRole)
-                          }
-                          className="w-40"
-                        />
-                      </td>
-                      <td className="p-4 text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-                        {user.id === currentUser?.id ? (
-                          '—'
-                        ) : (
-                          <Button variant="ghost" size="sm" onClick={() => openOrgManage(user)}>
-                            {(user.organizations?.length ?? 0) > 0
-                              ? t('manageOrganizationsCount', {
-                                  count: user.organizations?.length ?? 0,
-                                })
-                              : organizationSummary(user)
-                                ? t('manageOrganizationsShort', {
-                                    label: organizationSummary(user) ?? '',
-                                  })
-                                : t('manageOrganizations')}
-                          </Button>
-                        )}
-                      </td>
-                      <td className="p-4">
-                        <Badge variant={user.is_active ? 'success' : 'danger'}>
-                          {user.is_active ? t('active') : t('inactive')}
-                        </Badge>
-                      </td>
-                      <td className="p-4">
-                        <span style={{ color: 'var(--color-text-muted)' }}>
-                          {user.last_login
-                            ? new Date(user.last_login).toLocaleString()
-                            : '-'}
-                        </span>
-                      </td>
-                      <td className="p-4 text-right">
-                        {user.id === currentUser?.id ? (
-                          <span className="text-sm" style={{ color: 'var(--color-text-muted)' }}>
-                            {t('currentUser')}
-                          </span>
-                        ) : (
-                          <div className="flex flex-col items-end gap-1">
-                            {isPendingInvite(user) ? (
-                              <Button
-                                variant="ghost"
-                                size="sm"
-                                onClick={() => void handleResendInvite(user)}
-                              >
-                                {t('resendInvite')}
-                              </Button>
-                            ) : null}
-                            <Button
-                              variant="ghost"
-                              size="sm"
-                              onClick={() => handleStatusToggle(user)}
-                            >
-                              {user.is_active ? t('deactivate') : t('activate')}
-                            </Button>
-                          </div>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          )}
-        </Card.Content>
+      <Card className="p-4">
+        <FilterBar>
+          <FilterField size="search">
+            <Input
+              label={t('search')}
+              placeholder={t('searchPlaceholder')}
+              value={searchInput}
+              onChange={(e) => setSearchInput(e.target.value)}
+            />
+          </FilterField>
+          <FilterField size="select">
+            <Select
+              label={t('organization')}
+              options={orgOptions}
+              value={orgFilter}
+              onChange={(e) => setOrgFilter(e.target.value)}
+            />
+          </FilterField>
+          <FilterField size="select">
+            <Select
+              label={t('role')}
+              options={roleOptions}
+              value={roleFilter}
+              onChange={(e) => setRoleFilter(e.target.value)}
+            />
+          </FilterField>
+          <FilterField size="select">
+            <Select
+              label={t('status')}
+              options={statusOptions}
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            />
+          </FilterField>
+        </FilterBar>
       </Card>
 
-      {userTotal > pageSize && (
-        <div className="flex items-center justify-between text-sm">
-          <span>
-            {userPage * pageSize + 1}–{Math.min((userPage + 1) * pageSize, userTotal)} /{' '}
-            {userTotal}
-          </span>
-          <div className="flex gap-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={userPage === 0}
-              onClick={() => setUserPage((p) => Math.max(0, p - 1))}
-            >
-              {tCommon('previous')}
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              disabled={(userPage + 1) * pageSize >= userTotal}
-              onClick={() => setUserPage((p) => p + 1)}
-            >
-              {tCommon('next')}
-            </Button>
-          </div>
-        </div>
-      )}
+      <Card className="p-4">
+        {isLoading ? (
+          <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+            {tCommon('loading')}
+          </p>
+        ) : (
+          <DataGrid
+            rows={users}
+            columns={userColumns}
+            rowKey={(user) => user.id}
+            sort={userSort}
+            onSortChange={setUserSort}
+            total={userTotal}
+            skip={userPage * pageSize}
+            pageSize={pageSize}
+            onPageChange={(skip) => setUserPage(Math.floor(skip / pageSize))}
+            emptyMessage={t('noUsers')}
+            previousLabel={tCommon('previous')}
+            nextLabel={tCommon('next')}
+          />
+        )}
+      </Card>
 
       <ConfirmDialog
         isOpen={!!roleChangeUser && !!newRole}
@@ -540,21 +491,41 @@ export default function AdminUsersPage() {
         isLoading={isSubmitting}
       />
 
-      <ConfirmDialog
+      <Modal
         isOpen={!!orgManageUser}
         onClose={() => {
           setOrgManageUser(null);
           setOrgMembershipDraft([]);
         }}
-        onConfirm={saveOrgMemberships}
         title={t('organizationsModalTitle', {
           name: orgManageUser?.full_name || orgManageUser?.email || '',
         })}
-        message={t('organizationsModalHint')}
-        confirmLabel={tCommon('save')}
-        cancelLabel={tCommon('cancel')}
-        isLoading={isSubmitting}
+        footer={
+          <div className="flex justify-end gap-3">
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={isSubmitting}
+              onClick={() => {
+                setOrgManageUser(null);
+                setOrgMembershipDraft([]);
+              }}
+            >
+              {tCommon('cancel')}
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void saveOrgMemberships()}
+              isLoading={isSubmitting}
+            >
+              {tCommon('save')}
+            </Button>
+          </div>
+        }
       >
+        <p className="text-sm mb-4" style={{ color: 'var(--color-text-secondary)' }}>
+          {t('organizationsModalHint')}
+        </p>
         <UserOrganizationMembershipEditor
           organizations={organizations}
           value={orgMembershipDraft}
@@ -564,7 +535,7 @@ export default function AdminUsersPage() {
           membershipRoleLabel={t('membershipRole')}
           disabled={isSubmitting}
         />
-      </ConfirmDialog>
+      </Modal>
 
       <AddUserModal
         isOpen={showAddUser}

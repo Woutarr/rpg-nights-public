@@ -77,7 +77,7 @@ export const organizationsApi = {
     ),
 
   listPublic: () =>
-    api.get<Pick<Organization, 'id' | 'name' | 'slug'>>('/api/v1/organizations/public'),
+    api.get<Pick<Organization, 'id' | 'name' | 'slug'>[]>('/api/v1/organizations/public'),
 
   homePreview: (organizationId?: string) => {
     const qs = organizationId ? `?organization_id=${encodeURIComponent(organizationId)}` : '';

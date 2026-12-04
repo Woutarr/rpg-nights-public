@@ -1,5 +1,5 @@
 import { api } from '../client';
-import { WhatsAppIntegration, WhatsAppGroupSelect } from './messaging';
+import { WhatsAppIntegration } from './messaging';
 
 export interface MessagingOverviewRow {
   organization_id: string;

@@ -158,6 +158,37 @@ describe('AdminSessionsPage', () => {
     expect(presetSelect.value).toBe('unpaid');
   });
 
+  it('hides payment editor when series has player payments disabled', async () => {
+    const freeRow = {
+      ...publishedRow,
+      id: 'table-free',
+      title: 'Free Night',
+      player_payments_enabled: false,
+    };
+    mockList.mockResolvedValue({ data: { items: [freeRow], total: 1 } });
+    mockDetail.mockResolvedValue({
+      data: {
+        ...detailWithPlayer,
+        id: 'table-free',
+        title: 'Free Night',
+        player_payments_enabled: false,
+        confirmed_players: [
+          {
+            user_id: 'u1',
+            display_name: 'Bob',
+            paid: null,
+            booking_id: null,
+          },
+        ],
+      },
+    });
+    render(<AdminSessionsPage />);
+    fireEvent.click(await screen.findByText('Free Night'));
+    await waitFor(() => expect(mockDetail).toHaveBeenCalled());
+    expect(screen.queryByRole('button', { name: 'unpaid' })).not.toBeInTheDocument();
+    expect(screen.getByText('—')).toBeInTheDocument();
+  });
+
   it('does not refetch the grid when toggling a payment pill', async () => {
     render(<AdminSessionsPage />);
     const cells = await screen.findAllByText('D&D Night');

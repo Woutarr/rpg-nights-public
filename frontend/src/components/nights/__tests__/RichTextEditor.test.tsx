@@ -3,12 +3,12 @@ import { RichTextEditor } from '../RichTextEditor';
 
 const run = jest.fn();
 const chainMock = {
-  focus: jest.fn(() => chainMock),
+  focus: jest.fn(),
   toggleBold: jest.fn(() => ({ run })),
   toggleItalic: jest.fn(() => ({ run })),
   toggleBulletList: jest.fn(() => ({ run })),
   toggleOrderedList: jest.fn(() => ({ run })),
-  extendMarkRange: jest.fn(() => chainMock),
+  extendMarkRange: jest.fn(),
   setLink: jest.fn(() => ({ run })),
   unsetLink: jest.fn(() => ({ run })),
   setImage: jest.fn(() => ({ run })),
@@ -16,6 +16,8 @@ const chainMock = {
   redo: jest.fn(() => ({ run })),
   run: jest.fn(),
 };
+chainMock.focus.mockImplementation(() => chainMock);
+chainMock.extendMarkRange.mockImplementation(() => chainMock);
 
 const editorMock = {
   isDestroyed: false,

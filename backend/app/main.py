@@ -21,6 +21,7 @@ from app.api.v1.endpoint import (
     whatsapp_internal,
 )
 from app.core.database import AsyncSessionLocal
+from app.core.migrations import should_migrate_on_startup, upgrade_head
 from app.services.gdpr import process_due_account_deletions
 
 
@@ -68,6 +69,10 @@ def _register_messaging_dispatchers() -> None:
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    # Model changes used to leave the dev schema behind until `make db-fixtures`.
+    # Apply pending migrations before serving login, and skip test databases.
+    if should_migrate_on_startup():
+        await asyncio.to_thread(upgrade_head)
     _register_messaging_dispatchers()
     gdpr_task = asyncio.create_task(_gdpr_deletion_worker())
     messaging_task = asyncio.create_task(_messaging_scheduler_worker())

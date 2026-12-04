@@ -1,52 +1,55 @@
-import { render, screen, waitFor } from '@testing-library/react';
-import OrgLandingPage from '../page';
+import { render, waitFor } from '@testing-library/react';
+import OrgSlugHomeRedirect from '../page';
 
-jest.mock('next-intl', () => ({
-  useTranslations: () => (key: string) => key,
-  useLocale: () => 'en',
-}));
+const mockReplace = jest.fn();
 
 jest.mock('@/i18n/routing', () => ({
-  Link: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
-  ),
+  useRouter: () => ({ replace: mockReplace }),
 }));
 
 jest.mock('@/contexts/OrgContext', () => ({
   useOrg: () => ({ id: 'org-1', slug: 'test-org', name: 'Test Org' }),
 }));
 
+const mockAuth = jest.fn();
 jest.mock('@/contexts/AuthContext', () => ({
-  useAuth: () => ({
-    isAuthenticated: false,
-    isLoading: false,
-    user: null,
-    orgMemberships: [],
-  }),
+  useAuth: () => mockAuth(),
 }));
 
-jest.mock('@/lib/api/endpoints/nights', () => ({
-  nightsApi: {
-    listOpenOccurrences: jest.fn().mockResolvedValue({ data: [] }),
-  },
-}));
-
-jest.mock('@/lib/api/endpoints/organizations', () => ({
-  organizationsApi: {
-    joinBySlug: jest.fn(),
-  },
-}));
-
-describe('OrgLandingPage', () => {
-  it('renders welcome copy', async () => {
-    render(<OrgLandingPage />);
-    await waitFor(() => expect(screen.getByText('welcome')).toBeInTheDocument());
+describe('OrgSlugHomeRedirect', () => {
+  beforeEach(() => {
+    mockReplace.mockClear();
   });
 
-  it('shows register and login for guests without upcoming nights card', async () => {
-    render(<OrgLandingPage />);
-    await waitFor(() => expect(screen.getByText('register')).toBeInTheDocument());
-    expect(screen.getByText('login')).toBeInTheDocument();
-    expect(screen.queryByText('upcomingNights')).not.toBeInTheDocument();
+  it('redirects guests to home', async () => {
+    mockAuth.mockReturnValue({
+      isAuthenticated: false,
+      isLoading: false,
+      user: null,
+    });
+    render(<OrgSlugHomeRedirect />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/'));
+  });
+
+  it('redirects signed-in members to org nights', async () => {
+    mockAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      user: { global_role: 'USER' },
+    });
+    render(<OrgSlugHomeRedirect />);
+    await waitFor(() =>
+      expect(mockReplace).toHaveBeenCalledWith('/test-org/nights')
+    );
+  });
+
+  it('redirects super admins to admin', async () => {
+    mockAuth.mockReturnValue({
+      isAuthenticated: true,
+      isLoading: false,
+      user: { global_role: 'SUPER_ADMIN' },
+    });
+    render(<OrgSlugHomeRedirect />);
+    await waitFor(() => expect(mockReplace).toHaveBeenCalledWith('/admin'));
   });
 });

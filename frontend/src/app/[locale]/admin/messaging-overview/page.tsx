@@ -4,7 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
-import { Badge, Button, Card, Input, Modal } from '@/components/ui';
+import { Badge, Button, Card, ConfirmDialog, Input, Modal } from '@/components/ui';
 import { downloadCsvRows } from '@/lib/csv';
 import { filterRowsBySearch, sortRows } from '@/lib/clientList';
 import {
@@ -15,9 +15,11 @@ import { WhatsAppAdminTargetModal } from '@/components/messaging/WhatsAppAdminTa
 import { OpenSeatDigestPanel } from '@/components/messaging/OpenSeatDigestPanel';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 
 export default function MessagingOverviewPage() {
   const t = useTranslations('Messaging.adminOverview');
+  const tc = useTranslations('Common');
   const { user } = useAuth();
   const router = useRouter();
   const { setActiveOrgBySlug } = useActiveOrg();
@@ -98,11 +100,16 @@ export default function MessagingOverviewPage() {
         }
       />
       <Card className="p-4 overflow-x-auto space-y-3">
-        <Input
-          placeholder={t('searchPlaceholder')}
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-        />
+        <FilterBar>
+          <FilterField size="search">
+            <Input
+              label={t('search')}
+              placeholder={t('searchPlaceholder')}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </FilterField>
+        </FilterBar>
         {loading ? (
           <p>{t('loading')}</p>
         ) : (
@@ -148,7 +155,8 @@ export default function MessagingOverviewPage() {
                       ? `${row.last_digest_date} (${row.last_digest_outcome})`
                       : '—'}
                   </td>
-                  <td className="py-2 space-x-1">
+                  <td className="py-2">
+                    <div className="flex flex-wrap items-center gap-2">
                     {row.whatsapp_ui_status === 'SETUP_REQUESTED' ? (
                       <Button
                         size="sm"
@@ -203,11 +211,12 @@ export default function MessagingOverviewPage() {
                       size="sm"
                       onClick={() => {
                         setActiveOrgBySlug(row.organization_slug);
-                        router.push('/admin/messaging');
+                        router.push('/admin/messaging/channels');
                       }}
                     >
                       {t('openOrg')}
                     </Button>
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -236,24 +245,22 @@ export default function MessagingOverviewPage() {
         ) : null}
       </Modal>
 
-      <Modal
-        isOpen={Boolean(confirmRevoke)}
+      <ConfirmDialog
+        isOpen={confirmRevoke !== null}
         onClose={() => setConfirmRevoke(null)}
+        onConfirm={() => {
+          if (!confirmRevoke) return;
+          void messagingAdminApi.revoke(confirmRevoke).then(() => {
+            setConfirmRevoke(null);
+            void load();
+          });
+        }}
         title={t('confirmRevokeTitle')}
-      >
-        <Button
-          variant="danger"
-          onClick={() => {
-            if (!confirmRevoke) return;
-            void messagingAdminApi.revoke(confirmRevoke).then(() => {
-              setConfirmRevoke(null);
-              void load();
-            });
-          }}
-        >
-          {t('confirmRevoke')}
-        </Button>
-      </Modal>
+        message={t('confirmRevoke')}
+        confirmLabel={t('confirmRevoke')}
+        cancelLabel={tc('cancel')}
+        variant="danger"
+      />
     </div>
   );
 }

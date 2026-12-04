@@ -12,12 +12,12 @@ export function AdminPageHeader({ title, description, actions }: AdminPageHeader
   return (
     <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between mb-6">
       <div className="min-w-0">
-        <h2
+        <h1
           className="text-xl font-semibold"
           style={{ color: 'var(--color-text-primary)' }}
         >
           {title}
-        </h2>
+        </h1>
         {description ? (
           <p className="text-sm mt-1" style={{ color: 'var(--color-text-secondary)' }}>
             {description}

@@ -1,7 +1,6 @@
 'use client';
 
 import { useEffect } from 'react';
-import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useRouter } from '@/i18n/routing';
@@ -12,7 +11,6 @@ interface AdminLayoutProps {
 }
 
 export default function AdminLayout({ children }: AdminLayoutProps) {
-  const t = useTranslations('SuperAdmin');
   const router = useRouter();
   const { isLoading: authLoading, isAuthenticated } = useAuth();
   const { canAccessAdmin } = useActiveOrg();
@@ -42,16 +40,9 @@ export default function AdminLayout({ children }: AdminLayoutProps) {
 
   return (
     <div className="w-full min-w-0">
-      <h1
-        className="text-2xl font-bold mb-6"
-        style={{ color: 'var(--color-text-primary)' }}
-      >
-        {t('title')}
-      </h1>
-
       <div className="flex flex-col gap-6 lg:flex-row lg:items-start">
         <AdminSidebar />
-        <main className="flex-1 min-w-0 pb-8">{children}</main>
+        <div className="flex-1 min-w-0 pb-8">{children}</div>
       </div>
     </div>
   );

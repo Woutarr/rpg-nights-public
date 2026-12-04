@@ -89,7 +89,7 @@ describe('AdminGmCreditsPage', () => {
     });
 
     expect(screen.getAllByText('1–1 of 1').length).toBeGreaterThan(0);
-    expect(screen.getByText('downloadCsv')).toBeInTheDocument();
+    expect(screen.getAllByText('downloadCsv').length).toBeGreaterThan(0);
     expect(screen.getByText('historyTitle')).toBeInTheDocument();
     expect(screen.getByText('historyDateFrom')).toBeInTheDocument();
     expect(screen.getByText('historyDateTo')).toBeInTheDocument();

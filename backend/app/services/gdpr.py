@@ -46,6 +46,7 @@ async def build_user_data_export(db: AsyncSession, user: User) -> dict[str, Any]
                 "night_table_id": str(b.night_table_id),
                 "status": b.status,
                 "paid": b.paid,
+                "no_show": b.no_show,
                 "created_at": b.created_at.isoformat() if b.created_at else None,
             }
             for b in bookings.scalars().all()

@@ -252,6 +252,7 @@ erDiagram
         date occurs_on "nullable"
         boolean waitlist_enabled
         int visible_occurrence_count "1-4"
+        boolean player_payments_enabled
         datetime created_at
         datetime updated_at
     }
@@ -312,6 +313,7 @@ erDiagram
         uuid user_id FK
         enum status "CONFIRMED|WAITING_LIST|CANCELLED"
         boolean paid
+        boolean no_show
         string status_before_cancel "nullable"
         string cancel_cause "nullable"
         datetime created_at

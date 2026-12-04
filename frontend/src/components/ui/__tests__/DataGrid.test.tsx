@@ -29,7 +29,7 @@ describe('DataGrid', () => {
         nextLabel="Next"
       />
     );
-    expect(screen.getByText('Alpha')).toBeInTheDocument();
+    expect(screen.getAllByText('Alpha').length).toBeGreaterThan(0);
     fireEvent.click(screen.getByText('Next'));
     expect(onPageChange).toHaveBeenCalledWith(5);
   });
@@ -52,7 +52,10 @@ describe('DataGrid', () => {
         nextLabel="Next"
       />
     );
-    const selected = screen.getByText('Alpha').closest('tr');
+    const selected = screen
+      .getAllByText('Alpha')
+      .map((el) => el.closest('tr'))
+      .find((row) => row !== null);
     expect(selected).toHaveAttribute('aria-selected', 'true');
   });
 

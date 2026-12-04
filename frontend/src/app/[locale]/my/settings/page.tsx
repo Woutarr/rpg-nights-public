@@ -5,7 +5,13 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from '@/i18n/routing';
 import { Card } from '@/components/ui';
-import { ProfileForm, PasswordForm, EmailChangeForm, PrivacySection } from '@/components/settings';
+import {
+  ProfileForm,
+  PasswordForm,
+  EmailChangeForm,
+  PrivacySection,
+  TwoFactorSection,
+} from '@/components/settings';
 
 type TabId = 'profile' | 'security' | 'privacy';
 
@@ -102,6 +108,15 @@ export default function SettingsPage() {
                   {t('changePassword')}
                 </h3>
                 <PasswordForm />
+              </div>
+
+              <hr style={{ borderColor: 'var(--color-border)' }} />
+
+              <div>
+                <h3 className="text-lg font-medium mb-4" style={{ color: 'var(--color-text-primary)' }}>
+                  {t('twoFactorTitle')}
+                </h3>
+                <TwoFactorSection />
               </div>
             </div>
           )}

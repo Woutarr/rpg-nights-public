@@ -67,6 +67,7 @@ class NightSeriesCreate(BaseModel):
     occurs_on: Optional[date] = None
     waitlist_enabled: bool = True
     visible_occurrence_count: int = Field(default=1, ge=1, le=4)
+    player_payments_enabled: bool = True
 
     @model_validator(mode="after")
     def validate_recurrence_fields(self) -> NightSeriesCreate:
@@ -102,6 +103,7 @@ class NightSeriesUpdate(BaseModel):
     week_of_month: Optional[int] = Field(None, ge=-1, le=4)
     waitlist_enabled: Optional[bool] = None
     visible_occurrence_count: Optional[int] = Field(None, ge=1, le=4)
+    player_payments_enabled: Optional[bool] = None
 
 
 class NightSeriesRead(BaseModel):
@@ -120,6 +122,7 @@ class NightSeriesRead(BaseModel):
     week_of_month: Optional[int] = None
     waitlist_enabled: bool = True
     visible_occurrence_count: int = 1
+    player_payments_enabled: bool = True
 
 
 class NightOccurrenceRead(BaseModel):
@@ -289,7 +292,14 @@ class NightTableUpdate(BaseModel):
 
 class NightBookingPaymentItem(BaseModel):
     booking_id: UUID
-    paid: bool
+    paid: bool = False
+    no_show: bool = False
+
+    @model_validator(mode="after")
+    def settlement_exclusive(self) -> "NightBookingPaymentItem":
+        if self.paid and self.no_show:
+            raise ValueError("paid and no_show cannot both be true")
+        return self
 
 
 class NightTableCloseRequest(BaseModel):
@@ -388,6 +398,7 @@ class MyNightBookingRead(BaseModel):
     night_table_id: UUID
     status: str
     paid: bool
+    player_payments_enabled: bool = True
     table_title: str
     occurrence_starts_at: datetime
     occurrence_ends_at: datetime
@@ -422,10 +433,12 @@ class NightHistoryParticipantRead(BaseModel):
     user_id: UUID
     display_name: str
     paid: Optional[bool] = None
+    no_show: Optional[bool] = None
     booking_id: Optional[UUID] = None
 
 
 class NightHistoryDetailRead(NightHistoryItemRead):
+    player_payments_enabled: bool = True
     description: Optional[str] = None
     language: Optional[str] = None
     min_age: Optional[int] = None
@@ -440,6 +453,7 @@ class NightHistoryDetailRead(NightHistoryItemRead):
 class NightHistoryAdminRead(NightHistoryItemRead):
     host_user_id: UUID
     paid_count: int = 0
+    player_payments_enabled: bool = True
     can_restore: bool = False
 
 
@@ -464,6 +478,7 @@ class NightPaymentCollectorPlayerRead(BaseModel):
     booking_id: UUID
     display_name: str
     paid: bool
+    no_show: bool = False
 
 
 class NightPaymentCollectorSessionRead(BaseModel):

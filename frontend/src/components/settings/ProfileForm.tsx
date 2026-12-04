@@ -33,7 +33,7 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
   const [success, setSuccess] = useState(false);
 
   const localeOptions = useMemo(() => {
-    const options = [...BASE_LOCALE_OPTIONS];
+    const options: { value: string; label: string }[] = [...BASE_LOCALE_OPTIONS];
     const current = user?.locale;
     if (current && !options.some((o) => o.value === current)) {
       options.push({

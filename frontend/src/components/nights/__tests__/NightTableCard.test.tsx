@@ -49,9 +49,8 @@ describe('NightTableCard', () => {
         }}
       />
     );
-    const img = document.querySelector('img');
-    expect(img).toHaveAttribute('src', '/api/v1/media/abc/content');
-    expect(img).toHaveClass('h-12', 'w-12');
+    expect(document.querySelector('img')).not.toBeInTheDocument();
+    expect(screen.getByText('D&D')).toBeInTheDocument();
   });
 
   it('prefers cover image over system image', () => {

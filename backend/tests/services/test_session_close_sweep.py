@@ -6,7 +6,7 @@ from zoneinfo import ZoneInfo
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.domain.night.entity import NightOccurrence, NightTable
+from app.domain.night.entity import NightOccurrence, NightSeries, NightTable
 from app.domain.night.schemas import NightTableCreate
 from app.domain.shared.entity import NightTableStatus
 from app.domain.user.entity import User
@@ -52,12 +52,57 @@ def test_compute_unpaid_before_end_stays_published():
     )
 
 
+def test_compute_no_show_counts_as_settled():
+    now = datetime(2026, 1, 10, 23, 0, tzinfo=ZoneInfo("UTC"))
+    ends = now - timedelta(hours=1)
+    assert (
+        compute_session_close_status(
+            ends_at=ends, now_utc=now, confirmed_paid=[False]
+        )
+        == NightTableStatus.SESSION_COMPLETED.value
+    )
+    assert (
+        compute_session_close_status(
+            ends_at=ends, now_utc=now, confirmed_paid=[True]
+        )
+        == NightTableStatus.COMPLETED.value
+    )
+
+
 def test_compute_ended_no_players_is_completed():
     now = datetime(2026, 1, 10, 23, 0, tzinfo=ZoneInfo("UTC"))
     ends = now - timedelta(hours=1)
     assert (
         compute_session_close_status(ends_at=ends, now_utc=now, confirmed_paid=[])
         == NightTableStatus.COMPLETED.value
+    )
+
+
+def test_compute_free_series_after_end_is_completed_even_if_unpaid():
+    now = datetime(2026, 1, 10, 23, 0, tzinfo=ZoneInfo("UTC"))
+    ends = now - timedelta(hours=1)
+    assert (
+        compute_session_close_status(
+            ends_at=ends,
+            now_utc=now,
+            confirmed_paid=[False],
+            player_payments_enabled=False,
+        )
+        == NightTableStatus.COMPLETED.value
+    )
+
+
+def test_compute_free_series_before_end_stays_published():
+    now = datetime(2026, 1, 10, 18, 0, tzinfo=ZoneInfo("UTC"))
+    ends = now + timedelta(hours=4)
+    assert (
+        compute_session_close_status(
+            ends_at=ends,
+            now_utc=now,
+            confirmed_paid=[False],
+            player_payments_enabled=False,
+        )
+        == NightTableStatus.PUBLISHED.value
     )
 
 
@@ -96,6 +141,47 @@ async def test_reconcile_ended_unpaid_published_to_session_completed(
     assert updated >= 1
     refreshed = await db_session.get(NightTable, table.id)
     assert refreshed.status == NightTableStatus.SESSION_COMPLETED.value
+
+
+@pytest.mark.asyncio
+async def test_reconcile_ended_unpaid_free_series_to_completed(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+):
+    series = await db_session.get(NightSeries, UUID(night_stack["series_id"]))
+    series.player_payments_enabled = False
+    await db_session.commit()
+
+    service = NightService(db_session)
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    start = night_stack["occurrence_start"]
+    now_utc = (start - timedelta(days=1)).astimezone(ZoneInfo("UTC"))
+    table = await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="Free sweep",
+            title="Free series",
+            language="en",
+            max_players=4,
+            publish=True,
+        ),
+        gm,
+        now_utc=now_utc,
+    )
+    player = await db_session.get(User, UUID(second_test_user["id"]))
+    await service.book_table(table.id, player)
+
+    occ = await db_session.get(NightOccurrence, UUID(night_stack["occurrence_id"]))
+    occ.ends_at = datetime.now(tz=ZoneInfo("UTC")) - timedelta(hours=1)
+    await db_session.commit()
+
+    updated = await reconcile_session_close_status(db_session)
+    assert updated >= 1
+    refreshed = await db_session.get(NightTable, table.id)
+    assert refreshed.status == NightTableStatus.COMPLETED.value
 
 
 @pytest.mark.asyncio

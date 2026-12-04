@@ -11,89 +11,133 @@ import { Button, Card, Input, Select } from '@/components/ui';
 import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
+import { FilterBar, FilterBarActions, FilterField } from '@/components/admin/FilterBar';
+import { SessionLogActivityChart } from '@/components/admin/SessionLogActivityChart';
 import { downloadCsvRows } from '@/lib/csv';
-import { filterRowsBySearch, paginateRows, sortRows } from '@/lib/clientList';
+import { paginateRows, sortRows } from '@/lib/clientList';
+import {
+  activityBucketsForGrain,
+  type ChartGrain,
+} from '@/lib/sessionLogActivityChart';
 import { formatDate, formatTime } from '@/lib/utils';
-
-function defaultDateTo() {
-  return new Date().toISOString().slice(0, 10);
-}
-
-function defaultDateFrom() {
-  const d = new Date();
-  d.setDate(d.getDate() - 90);
-  return d.toISOString().slice(0, 10);
-}
 
 function toUtcIso(dateStr: string, endOfDay: boolean) {
   const suffix = endOfDay ? 'T23:59:59.999Z' : 'T00:00:00.000Z';
   return new Date(`${dateStr}${suffix}`).toISOString();
 }
 
+const CHART_GRAIN_OPTIONS = ['daily', 'weekly', 'monthly'] as const;
+
+const EVENT_SORT_OPTIONS = [
+  '-created_at',
+  'created_at',
+  'action',
+  '-action',
+  'player_name',
+  '-player_name',
+  'table_title',
+  '-table_title',
+] as const;
+
 export default function AdminSessionLogPage() {
   const t = useTranslations('SuperAdmin.sessionLog');
   const tc = useTranslations('Common');
   const { lockedOrgId, isAllOrganizations } = useAdminOrgScope();
 
-  const [dateFrom, setDateFrom] = useState(defaultDateFrom);
-  const [dateTo, setDateTo] = useState(defaultDateTo);
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
   const [actionFilter, setActionFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [debouncedSearch, setDebouncedSearch] = useState('');
   const [rows, setRows] = useState<SessionEventEntry[]>([]);
   const [total, setTotal] = useState(0);
   const [summary, setSummary] = useState<SessionEventSummary | null>(null);
   const [skip, setSkip] = useState(0);
   const [pageSize, setPageSize] = useState(50);
-  const [loading, setLoading] = useState(false);
-  const [downloading, setDownloading] = useState(false);
+  const [summaryLoading, setSummaryLoading] = useState(false);
+  const [eventsLoading, setEventsLoading] = useState(false);
+  const [eventsDownloading, setEventsDownloading] = useState(false);
   const [sort, setSort] = useState('-created_at');
   const [playerSearch, setPlayerSearch] = useState('');
+  const [debouncedPlayerSearch, setDebouncedPlayerSearch] = useState('');
+  const [chartGrain, setChartGrain] = useState<ChartGrain>('weekly');
   const [playerSort, setPlayerSort] = useState('-no_shows');
   const [playerSkip, setPlayerSkip] = useState(0);
   const [playerPageSize, setPlayerPageSize] = useState(25);
 
   useEffect(() => {
-    setSkip(0);
-  }, [lockedOrgId, dateFrom, dateTo, actionFilter, search, sort]);
+    const handle = setTimeout(() => setDebouncedSearch(search.trim()), 300);
+    return () => clearTimeout(handle);
+  }, [search]);
 
-  const load = useCallback(async () => {
+  useEffect(() => {
+    const handle = setTimeout(() => setDebouncedPlayerSearch(playerSearch.trim()), 300);
+    return () => clearTimeout(handle);
+  }, [playerSearch]);
+
+  useEffect(() => {
+    setSkip(0);
+  }, [lockedOrgId, dateFrom, dateTo, actionFilter, debouncedSearch, sort]);
+
+  useEffect(() => {
+    setPlayerSkip(0);
+  }, [lockedOrgId, dateFrom, dateTo, debouncedPlayerSearch, playerSort]);
+
+  const dateRangeParams = useMemo(
+    () => ({
+      date_from: dateFrom ? toUtcIso(dateFrom, false) : undefined,
+      date_to: dateTo ? toUtcIso(dateTo, true) : undefined,
+    }),
+    [dateFrom, dateTo]
+  );
+
+  const loadSummary = useCallback(async () => {
     if (!lockedOrgId) {
-      setRows([]);
-      setTotal(0);
       setSummary(null);
       return;
     }
-    setLoading(true);
-    const params = {
-      date_from: toUtcIso(dateFrom, false),
-      date_to: toUtcIso(dateTo, true),
+    setSummaryLoading(true);
+    const summaryRes = await nightsApi.getAdminSessionEventSummary(
+      lockedOrgId,
+      dateRangeParams.date_from,
+      dateRangeParams.date_to,
+      debouncedPlayerSearch || undefined
+    );
+    if (summaryRes.data) {
+      setSummary(summaryRes.data);
+    }
+    setSummaryLoading(false);
+  }, [lockedOrgId, dateRangeParams, debouncedPlayerSearch]);
+
+  const loadEvents = useCallback(async () => {
+    if (!lockedOrgId) {
+      setRows([]);
+      setTotal(0);
+      return;
+    }
+    setEventsLoading(true);
+    const listRes = await nightsApi.listAdminSessionEvents(lockedOrgId, {
+      ...dateRangeParams,
       action: actionFilter || undefined,
-      search: search.trim() || undefined,
+      search: debouncedSearch || undefined,
       sort,
       skip,
       limit: pageSize,
-    };
-    const [listRes, summaryRes] = await Promise.all([
-      nightsApi.listAdminSessionEvents(lockedOrgId, params),
-      nightsApi.getAdminSessionEventSummary(
-        lockedOrgId,
-        toUtcIso(dateFrom, false),
-        toUtcIso(dateTo, true)
-      ),
-    ]);
+    });
     if (listRes.data) {
       setRows(listRes.data.items);
       setTotal(listRes.data.total);
     }
-    if (summaryRes.data) {
-      setSummary(summaryRes.data);
-    }
-    setLoading(false);
-  }, [lockedOrgId, dateFrom, dateTo, actionFilter, search, sort, skip, pageSize]);
+    setEventsLoading(false);
+  }, [lockedOrgId, dateRangeParams, actionFilter, debouncedSearch, sort, skip, pageSize]);
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void loadSummary();
+  }, [loadSummary]);
+
+  useEffect(() => {
+    void loadEvents();
+  }, [loadEvents]);
 
   const actionOptions = useMemo(
     () => [
@@ -104,6 +148,42 @@ export default function AdminSessionLogPage() {
       { value: 'table.status_changed', label: t('eventStatus') },
     ],
     [t]
+  );
+
+  const eventSortOptions = useMemo(
+    () => [
+      { value: '-created_at', label: t('sortNewest') },
+      { value: 'created_at', label: t('sortOldest') },
+      { value: 'action', label: t('sortEvent') },
+      { value: 'player_name', label: t('sortPlayer') },
+      { value: 'table_title', label: t('sortTable') },
+    ],
+    [t]
+  );
+
+  const actionLabelByKey = useMemo(
+    () =>
+      ({
+        'booking.confirmed': t('eventSignup'),
+        'booking.cancelled': t('eventCancel'),
+        'booking.no_show': t('eventNoShow'),
+        'table.status_changed': t('eventStatus'),
+      }) satisfies Record<
+        | 'booking.confirmed'
+        | 'booking.cancelled'
+        | 'booking.no_show'
+        | 'table.status_changed',
+        string
+      >,
+    [t]
+  );
+
+  const formatAction = useCallback(
+    (action: string) =>
+      action in actionLabelByKey
+        ? actionLabelByKey[action as keyof typeof actionLabelByKey]
+        : action,
+    [actionLabelByKey]
   );
 
   const columns = useMemo((): DataGridColumn<SessionEventEntry>[] => {
@@ -124,7 +204,7 @@ export default function AdminSessionLogPage() {
         header: t('colEvent'),
         sortable: true,
         sortKey: 'action',
-        cell: (row) => row.action,
+        cell: (row) => formatAction(row.action),
       },
       {
         id: 'player',
@@ -148,11 +228,11 @@ export default function AdminSessionLogPage() {
           if (row.status_before || row.status_after) {
             return `${row.status_before || '—'} → ${row.status_after || '—'}`;
           }
-          return '—';
+          return t('changeNone');
         },
       },
     ];
-  }, [t]);
+  }, [t, formatAction]);
 
   type PlayerRollup = SessionEventSummary['players'][0];
 
@@ -189,64 +269,85 @@ export default function AdminSessionLogPage() {
     ];
   }, [t]);
 
-  const filteredPlayers = useMemo(() => {
+  const sortedPlayers = useMemo(() => {
     const base = summary?.players ?? [];
-    const searched = filterRowsBySearch(base, playerSearch, (row) => row.player_name);
-    return sortRows(searched, playerSort, (row, key) => {
+    return sortRows(base, playerSort, (row, key) => {
       if (key === 'player_name') return row.player_name;
       return row[key as 'signups' | 'cancellations' | 'no_shows'] ?? 0;
     });
-  }, [summary?.players, playerSearch, playerSort]);
+  }, [summary?.players, playerSort]);
 
-  const playerPageRows = useMemo(
-    () => paginateRows(filteredPlayers, playerSkip, playerPageSize),
-    [filteredPlayers, playerSkip, playerPageSize]
+  const chartBuckets = useMemo(
+    () => activityBucketsForGrain(summary, chartGrain),
+    [summary, chartGrain]
   );
 
-  const downloadCsv = async () => {
+  const chartGrainOptions = useMemo(
+    () => [
+      { value: 'daily', label: t('chartGrainDaily') },
+      { value: 'weekly', label: t('chartGrainWeekly') },
+      { value: 'monthly', label: t('chartGrainMonthly') },
+    ],
+    [t]
+  );
+
+  const playerPageRows = useMemo(
+    () => paginateRows(sortedPlayers, playerSkip, playerPageSize),
+    [sortedPlayers, playerSkip, playerPageSize]
+  );
+
+  const chartDateHint = useMemo(() => {
+    if (dateFrom && dateTo) {
+      return t('chartDateHint', { from: dateFrom, to: dateTo });
+    }
+    if (dateFrom) {
+      return t('chartDateHint', { from: dateFrom, to: '…' });
+    }
+    if (dateTo) {
+      return t('chartDateHint', { from: '…', to: dateTo });
+    }
+    return t('chartDateHintAll');
+  }, [dateFrom, dateTo, t]);
+
+  const chartTitleByGrain = useMemo(
+    () =>
+      ({
+        daily: t('dailyTrend'),
+        weekly: t('weeklyTrend'),
+        monthly: t('monthlyTrend'),
+      }) satisfies Record<ChartGrain, string>,
+    [t]
+  );
+
+  const chartLabels = useMemo(
+    () => ({
+      chartTitle: chartTitleByGrain[chartGrain],
+      emptyChart: t('emptyWeekly'),
+      statSignups: t('statSignups'),
+      statCancellations: t('statCancellations'),
+      statNoShows: t('statNoShows'),
+    }),
+    [t, chartGrain, chartTitleByGrain]
+  );
+
+  const downloadEventsCsv = async () => {
     if (!lockedOrgId) return;
-    setDownloading(true);
+    setEventsDownloading(true);
     try {
       await nightsApi.downloadAdminSessionEventsCsv(lockedOrgId, {
-        date_from: toUtcIso(dateFrom, false),
-        date_to: toUtcIso(dateTo, true),
+        ...dateRangeParams,
         action: actionFilter || undefined,
-        search: search.trim() || undefined,
+        search: debouncedSearch || undefined,
         sort,
       });
     } finally {
-      setDownloading(false);
+      setEventsDownloading(false);
     }
   };
 
-  const weeklyMax = useMemo(() => {
-    if (!summary?.weekly.length) return 1;
-    return Math.max(
-      1,
-      ...summary.weekly.map((w) =>
-        Math.max(w.signups, w.cancellations, w.no_shows)
-      )
-    );
-  }, [summary]);
-
   return (
     <div className="space-y-6">
-      <AdminPageHeader
-        title={t('title')}
-        description={t('description')}
-        actions={
-          lockedOrgId ? (
-            <Button
-              type="button"
-              variant="outline"
-              disabled={downloading}
-              onClick={() => void downloadCsv()}
-            >
-              {t('downloadCsv')}
-            </Button>
-          ) : null
-        }
-      />
+      <AdminPageHeader title={t('title')} description={t('description')} />
 
       {!lockedOrgId || isAllOrganizations ? (
         <Card className="p-4 text-slate-600 dark:text-slate-300">{t('selectOrgHint')}</Card>
@@ -264,174 +365,172 @@ export default function AdminSessionLogPage() {
                   {t(key as 'statSignups')}
                 </p>
                 <p className="text-2xl font-semibold text-slate-900 dark:text-white">
-                  {value as number}
+                  {summaryLoading && !summary ? '…' : (value as number)}
                 </p>
               </Card>
             ))}
           </div>
 
-          <Card className="p-4 space-y-4">
-            <div className="flex flex-wrap gap-3">
-              <Input
-                type="date"
-                label={t('dateFrom')}
-                value={dateFrom}
-                onChange={(e) => setDateFrom(e.target.value)}
-              />
-              <Input
-                type="date"
-                label={t('dateTo')}
-                value={dateTo}
-                onChange={(e) => setDateTo(e.target.value)}
-              />
-              <Select
-                label={t('filterEvent')}
-                value={actionFilter}
-                onChange={(e) => setActionFilter(e.target.value)}
-                options={actionOptions}
-              />
-              <Input
-                label={t('search')}
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder={t('searchPlaceholder')}
-              />
+          <Card className="p-4 space-y-4" data-testid="session-log-player-section">
+            <div data-testid="session-log-date-filters">
+              <FilterBar>
+                <FilterField size="date">
+                  <Input
+                    type="date"
+                    label={t('dateFrom')}
+                    value={dateFrom}
+                    onChange={(e) => setDateFrom(e.target.value)}
+                  />
+                </FilterField>
+                <FilterField size="date">
+                  <Input
+                    type="date"
+                    label={t('dateTo')}
+                    value={dateTo}
+                    onChange={(e) => setDateTo(e.target.value)}
+                  />
+                </FilterField>
+                <FilterField size="search">
+                  <Input
+                    label={t('search')}
+                    value={playerSearch}
+                    onChange={(e) => {
+                      setPlayerSearch(e.target.value);
+                      setPlayerSkip(0);
+                    }}
+                    placeholder={t('searchPlaceholderRollup')}
+                  />
+                </FilterField>
+                <FilterField size="select">
+                  <Select
+                    label={t('chartGrain')}
+                    value={CHART_GRAIN_OPTIONS.includes(chartGrain) ? chartGrain : 'weekly'}
+                    onChange={(e) => setChartGrain(e.target.value as ChartGrain)}
+                    options={chartGrainOptions}
+                  />
+                </FilterField>
+                <FilterBarActions>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="min-h-[44px]"
+                    onClick={() =>
+                      downloadCsvRows(
+                        ['player', 'signups', 'cancellations', 'no_shows'],
+                        sortedPlayers.map((row) => [
+                          row.player_name,
+                          row.signups,
+                          row.cancellations,
+                          row.no_shows,
+                        ]),
+                        'session-log-players.csv'
+                      )
+                    }
+                  >
+                    {t('downloadCsv')}
+                  </Button>
+                </FilterBarActions>
+              </FilterBar>
             </div>
-
-            <div>
-              <h2 className="text-sm font-medium text-slate-900 dark:text-white mb-3">
-                {t('weeklyTrend')}
-              </h2>
-              {summary?.weekly.length ? (
-                <ul className="space-y-2">
-                  {summary.weekly.map((week) => (
-                    <li key={week.week_start} className="text-sm">
-                      <div className="flex justify-between text-slate-600 dark:text-slate-300 mb-1">
-                        <span>{week.week_start}</span>
-                        <span>
-                          {t('weekTotals', {
-                            signups: week.signups,
-                            cancellations: week.cancellations,
-                            noShows: week.no_shows,
-                          })}
-                        </span>
-                      </div>
-                      <div className="flex h-3 gap-0.5 rounded overflow-hidden bg-slate-100 dark:bg-slate-800">
-                        <div
-                          className="bg-emerald-500"
-                          style={{
-                            width: `${(week.signups / weeklyMax) * 100}%`,
-                          }}
-                          title={t('statSignups')}
-                        />
-                        <div
-                          className="bg-amber-500"
-                          style={{
-                            width: `${(week.cancellations / weeklyMax) * 100}%`,
-                          }}
-                          title={t('statCancellations')}
-                        />
-                        <div
-                          className="bg-red-500"
-                          style={{
-                            width: `${(week.no_shows / weeklyMax) * 100}%`,
-                          }}
-                          title={t('statNoShows')}
-                        />
-                      </div>
-                    </li>
-                  ))}
-                </ul>
-              ) : (
-                <p className="text-sm text-slate-500">{t('emptyWeekly')}</p>
-              )}
-            </div>
+            <SessionLogActivityChart
+              buckets={chartBuckets}
+              grain={chartGrain}
+              chartDateHint={chartDateHint}
+              labels={chartLabels}
+            />
+            <DataGrid
+              columns={playerColumns}
+              rows={playerPageRows}
+              rowKey={(row) => row.player_user_id}
+              sort={playerSort}
+              onSortChange={(s) => {
+                setPlayerSort(s);
+                setPlayerSkip(0);
+              }}
+              total={sortedPlayers.length}
+              skip={playerSkip}
+              pageSize={playerPageSize}
+              onPageChange={setPlayerSkip}
+              onPageSizeChange={(size) => {
+                setPlayerPageSize(size);
+                setPlayerSkip(0);
+              }}
+              emptyMessage={t('empty')}
+              previousLabel={tc('previous')}
+              nextLabel={tc('next')}
+            />
           </Card>
 
-          {summary?.players.length ? (
-            <Card className="p-4 space-y-3">
-              <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-                <h2 className="text-sm font-medium text-slate-900 dark:text-white">
-                  {t('playerRollup')}
-                </h2>
+          <Card className="p-4 space-y-4" data-testid="session-log-events">
+            <h2 className="text-sm font-medium text-slate-900 dark:text-white">{t('eventsTitle')}</h2>
+            <FilterBar>
+              <FilterField size="select">
+                <Select
+                  label={t('filterEvent')}
+                  value={actionFilter}
+                  onChange={(e) => setActionFilter(e.target.value)}
+                  options={actionOptions}
+                />
+              </FilterField>
+              <FilterField size="search">
+                <Input
+                  label={t('search')}
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder={t('searchPlaceholderEvents')}
+                />
+              </FilterField>
+              <FilterField size="select">
+                <Select
+                  label={t('sortBy')}
+                  value={EVENT_SORT_OPTIONS.includes(sort as (typeof EVENT_SORT_OPTIONS)[number]) ? sort : '-created_at'}
+                  onChange={(e) => {
+                    setSort(e.target.value);
+                    setSkip(0);
+                  }}
+                  options={eventSortOptions}
+                />
+              </FilterField>
+              <FilterBarActions>
                 <Button
                   type="button"
                   variant="secondary"
                   size="sm"
-                  onClick={() =>
-                    downloadCsvRows(
-                      ['player', 'signups', 'cancellations', 'no_shows'],
-                      filteredPlayers.map((row) => [
-                        row.player_name,
-                        row.signups,
-                        row.cancellations,
-                        row.no_shows,
-                      ]),
-                      'session-log-players.csv'
-                    )
-                  }
+                  className="min-h-[44px]"
+                  disabled={eventsDownloading}
+                  onClick={() => void downloadEventsCsv()}
                 >
                   {t('downloadCsv')}
                 </Button>
-              </div>
-              <Input
-                label={t('search')}
-                value={playerSearch}
-                onChange={(e) => {
-                  setPlayerSearch(e.target.value);
-                  setPlayerSkip(0);
-                }}
-                placeholder={t('searchPlaceholder')}
-              />
-              <DataGrid
-                columns={playerColumns}
-                rows={playerPageRows}
-                rowKey={(row) => row.player_user_id}
-                sort={playerSort}
-                onSortChange={(s) => {
-                  setPlayerSort(s);
-                  setPlayerSkip(0);
-                }}
-                total={filteredPlayers.length}
-                skip={playerSkip}
-                pageSize={playerPageSize}
-                onPageChange={setPlayerSkip}
-                onPageSizeChange={(size) => {
-                  setPlayerPageSize(size);
-                  setPlayerSkip(0);
-                }}
-                emptyMessage={t('empty')}
-                previousLabel={tc('previous')}
-                nextLabel={tc('next')}
-              />
-            </Card>
-          ) : null}
-
-          {loading ? (
-            <p className="text-sm text-slate-600 dark:text-slate-300">{tc('loading')}</p>
-          ) : null}
-          <DataGrid
-            columns={columns}
-            rows={rows}
-            rowKey={(row) => row.id}
-            sort={sort}
-            onSortChange={(s) => {
-              setSort(s);
-              setSkip(0);
-            }}
-            total={total}
-            skip={skip}
-            pageSize={pageSize}
-            onPageChange={setSkip}
-            onPageSizeChange={(size) => {
-              setPageSize(size);
-              setSkip(0);
-            }}
-            emptyMessage={t('empty')}
-            previousLabel={tc('previous')}
-            nextLabel={tc('next')}
-            pageSummary={(from, to, tot) => t('pageSummary', { from, to, total: tot })}
-          />
+              </FilterBarActions>
+            </FilterBar>
+            {eventsLoading ? (
+              <p className="text-sm text-slate-600 dark:text-slate-300">{tc('loading')}</p>
+            ) : null}
+            <DataGrid
+              columns={columns}
+              rows={rows}
+              rowKey={(row) => row.id}
+              sort={sort}
+              onSortChange={(s) => {
+                setSort(s);
+                setSkip(0);
+              }}
+              total={total}
+              skip={skip}
+              pageSize={pageSize}
+              onPageChange={setSkip}
+              onPageSizeChange={(size) => {
+                setPageSize(size);
+                setSkip(0);
+              }}
+              emptyMessage={t('empty')}
+              previousLabel={tc('previous')}
+              nextLabel={tc('next')}
+              pageSummary={(from, to, tot) => t('pageSummary', { from, to, total: tot })}
+            />
+          </Card>
         </>
       )}
     </div>

@@ -50,6 +50,7 @@ function membershipToSelectable(m: {
   organization_id: string;
   organization_name: string;
   organization_slug: string;
+  icon_url?: string | null;
 }): SelectableOrg {
   return {
     id: m.organization_id,

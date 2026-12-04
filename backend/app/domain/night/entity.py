@@ -120,6 +120,7 @@ class NightSeries(Base, UUIDMixin, TimestampMixin):
     week_of_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     waitlist_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     visible_occurrence_count: Mapped[int] = mapped_column(Integer, default=1)
+    player_payments_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
 
     organization: Mapped["Organization"] = relationship()
     occurrences: Mapped[list["NightOccurrence"]] = relationship(
@@ -244,6 +245,7 @@ class NightBooking(Base, UUIDMixin, TimestampMixin):
         String(20), default=NightBookingStatus.CONFIRMED.value
     )
     paid: Mapped[bool] = mapped_column(Boolean, default=False)
+    no_show: Mapped[bool] = mapped_column(Boolean, default=False)
     status_before_cancel: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     cancel_cause: Mapped[Optional[str]] = mapped_column(String(32), nullable=True)
 

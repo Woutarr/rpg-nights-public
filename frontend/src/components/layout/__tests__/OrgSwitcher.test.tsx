@@ -36,6 +36,29 @@ describe('OrgSwitcher', () => {
     expect(container.firstChild).toBeNull();
   });
 
+  it('can appear after the first render without changing hook order', () => {
+    mockedUseActiveOrg.mockReturnValue({
+      showOrgSwitcher: false,
+      selectableOrgs: [],
+      switcherValue: 'alpha',
+      setActiveOrgBySlug: mockSetActiveOrgBySlug,
+    });
+    const { rerender } = render(<OrgSwitcher />);
+    expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
+
+    mockedUseActiveOrg.mockReturnValue({
+      showOrgSwitcher: true,
+      selectableOrgs: [
+        { id: '1', name: 'Alpha', slug: 'alpha' },
+        { id: '2', name: 'Beta', slug: 'beta' },
+      ],
+      switcherValue: 'alpha',
+      setActiveOrgBySlug: mockSetActiveOrgBySlug,
+    });
+    rerender(<OrgSwitcher />);
+    expect(screen.getByRole('combobox')).toBeInTheDocument();
+  });
+
   it('lists organisations and handles change', () => {
     mockedUseActiveOrg.mockReturnValue({
       showOrgSwitcher: true,
