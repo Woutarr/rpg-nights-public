@@ -42,7 +42,6 @@ export interface User {
   last_login: string | null;
   privacy_accepted_at: string | null;
   email_notifications?: boolean;
-  marketing_emails?: boolean;
   deletion_requested_at?: string | null;
   created_at: string;
   updated_at: string | null;

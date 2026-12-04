@@ -42,7 +42,6 @@ export const userApi = {
 
   updatePreferences: async (data: {
     email_notifications?: boolean;
-    marketing_emails?: boolean;
   }): Promise<ApiResponse<User>> => {
     return api.patch<User>('/api/v1/users/me/preferences', data);
   },

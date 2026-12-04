@@ -78,7 +78,8 @@ export default async function LocaleLayout({
                       className="mx-auto w-full max-w-[96rem] px-4 sm:px-6 text-center text-sm"
                       style={{ color: 'var(--color-text-muted)' }}
                     >
-                      Structura Ludis &copy; {new Date().getFullYear()}
+                      RPG Nights — forked from Structura Ludis &copy;{' '}
+                      {new Date().getFullYear()} · AGPL-3.0
                     </div>
                   </footer>
                 </div>

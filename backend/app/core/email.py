@@ -6,14 +6,22 @@ Supports multiple email backends: SMTP, Gmail API, Console (for testing).
 import logging
 import smtplib
 from abc import ABC, abstractmethod
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
-from typing import Optional
+from typing import List, Optional
 
 from app.core.config import settings
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass
+class EmailAttachment:
+    """Binary email attachment."""
+    filename: str
+    content: bytes
+    mime_type: str = "application/octet-stream"
 
 
 @dataclass
@@ -25,6 +33,53 @@ class EmailMessage:
     body_html: str
     body_text: Optional[str] = None
     reply_to: Optional[str] = None
+    attachments: List[EmailAttachment] = field(default_factory=list)
+
+
+def _build_mime_message(message: EmailMessage) -> MIMEMultipart:
+    if message.attachments:
+        root = MIMEMultipart("mixed")
+        body_root: MIMEMultipart = MIMEMultipart("alternative")
+    else:
+        root = MIMEMultipart("alternative")
+        body_root = root
+
+    root["Subject"] = message.subject
+    root["From"] = f"{settings.EMAIL_FROM_NAME} <{settings.EMAIL_FROM_ADDRESS}>"
+    root["To"] = (
+        f"{message.to_name} <{message.to_email}>"
+        if message.to_name
+        else message.to_email
+    )
+    if message.reply_to:
+        root["Reply-To"] = message.reply_to
+
+    if message.body_text:
+        body_root.attach(MIMEText(message.body_text, "plain", "utf-8"))
+    body_root.attach(MIMEText(message.body_html, "html", "utf-8"))
+
+    if message.attachments:
+        root.attach(body_root)
+        for attachment in message.attachments:
+            maintype, _, subtype = attachment.mime_type.partition("/")
+            if maintype == "text" and subtype:
+                part = MIMEText(
+                    attachment.content.decode("utf-8"), subtype, "utf-8"
+                )
+            else:
+                part = MIMEText(
+                    attachment.content.decode("utf-8", errors="replace"),
+                    "plain",
+                    "utf-8",
+                )
+            part.add_header(
+                "Content-Disposition",
+                "attachment",
+                filename=attachment.filename,
+            )
+            root.attach(part)
+
+    return root
 
 
 class EmailBackend(ABC):
@@ -50,6 +105,7 @@ class ConsoleEmailBackend(EmailBackend):
     """
 
     async def send(self, message: EmailMessage) -> bool:
+        attachment_names = ", ".join(a.filename for a in message.attachments) or "none"
         logger.info(
             "\n" + "=" * 60 + "\n"
             "EMAIL (Console Backend)\n"
@@ -57,6 +113,7 @@ class ConsoleEmailBackend(EmailBackend):
             f"To: {message.to_name} <{message.to_email}>\n"
             f"Subject: {message.subject}\n"
             f"Reply-To: {message.reply_to or 'N/A'}\n"
+            f"Attachments: {attachment_names}\n"
             "-" * 60 + "\n"
             f"{message.body_text or message.body_html}\n"
             "=" * 60
@@ -89,22 +146,7 @@ class SMTPEmailBackend(EmailBackend):
 
     async def send(self, message: EmailMessage) -> bool:
         try:
-            # Create message
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = message.subject
-            msg["From"] = f"{settings.EMAIL_FROM_NAME} <{settings.EMAIL_FROM_ADDRESS}>"
-            msg["To"] = (
-                f"{message.to_name} <{message.to_email}>"
-                if message.to_name
-                else message.to_email
-            )
-            if message.reply_to:
-                msg["Reply-To"] = message.reply_to
-
-            # Attach text and HTML parts
-            if message.body_text:
-                msg.attach(MIMEText(message.body_text, "plain", "utf-8"))
-            msg.attach(MIMEText(message.body_html, "html", "utf-8"))
+            msg = _build_mime_message(message)
 
             # Connect and send
             if self.use_ssl:
@@ -197,24 +239,8 @@ class GmailAPIBackend(EmailBackend):
     async def send(self, message: EmailMessage) -> bool:
         try:
             import base64
-            from email.mime.multipart import MIMEMultipart
-            from email.mime.text import MIMEText
 
-            # Create message
-            msg = MIMEMultipart("alternative")
-            msg["Subject"] = message.subject
-            msg["From"] = f"{settings.EMAIL_FROM_NAME} <{settings.EMAIL_FROM_ADDRESS}>"
-            msg["To"] = (
-                f"{message.to_name} <{message.to_email}>"
-                if message.to_name
-                else message.to_email
-            )
-            if message.reply_to:
-                msg["Reply-To"] = message.reply_to
-
-            if message.body_text:
-                msg.attach(MIMEText(message.body_text, "plain", "utf-8"))
-            msg.attach(MIMEText(message.body_html, "html", "utf-8"))
+            msg = _build_mime_message(message)
 
             # Encode and send
             raw = base64.urlsafe_b64encode(msg.as_bytes()).decode()
@@ -272,6 +298,28 @@ class SendGridBackend(EmailBackend):
             if message.reply_to:
                 from sendgrid.helpers.mail import ReplyTo
                 mail.reply_to = ReplyTo(message.reply_to)
+
+            if message.attachments:
+                import base64
+
+                from sendgrid.helpers.mail import (
+                    Attachment,
+                    Disposition,
+                    FileContent,
+                    FileName,
+                    FileType,
+                )
+
+                for attachment in message.attachments:
+                    encoded = base64.b64encode(attachment.content).decode()
+                    mail.add_attachment(
+                        Attachment(
+                            FileContent(encoded),
+                            FileName(attachment.filename),
+                            FileType(attachment.mime_type),
+                            Disposition("attachment"),
+                        )
+                    )
 
             response = sg.send(mail)
 

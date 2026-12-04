@@ -93,7 +93,7 @@ export function Header() {
 
   const brandIconUrl = orgFromPath?.icon_url ?? activeOrg?.icon_url ?? null;
   const brandName =
-    orgFromPath?.name ?? activeOrg?.name ?? displayOrgLabel ?? 'Structura Ludis';
+    orgFromPath?.name ?? activeOrg?.name ?? displayOrgLabel ?? 'RPG Nights';
   const hasOrgBrand = Boolean(orgFromPath ?? activeOrg);
   const onAdminRoute = pathMatches(pathname, '/admin');
 

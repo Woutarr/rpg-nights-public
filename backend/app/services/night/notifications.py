@@ -11,8 +11,9 @@ from sqlalchemy.orm import selectinload
 
 from app.core.config import settings
 from app.core.database import AsyncSessionLocal
-from app.core.email import EmailMessage, get_email_backend
+from app.core.email import EmailAttachment, EmailMessage, get_email_backend
 from app.core.i18n import resolve_ui_locale
+from app.core.ical import build_booking_ics
 from app.core.templates import format_datetime, render_night_booking_email
 from app.domain.night.entity import NightBooking, NightOccurrence, NightTable
 from app.domain.organization.entity import Organization
@@ -32,6 +33,17 @@ NIGHT_EMAIL_KINDS = frozenset(
     }
 )
 
+PLAYER_SEAT_ICS_KINDS = frozenset(
+    {
+        "booking_confirmed",
+        "booking_promoted",
+        "table_cancelled",
+        "occurrence_cancelled",
+    }
+)
+
+ICS_CANCEL_KINDS = frozenset({"table_cancelled", "occurrence_cancelled"})
+
 
 def _resolve_locale(user: User) -> str:
     loc = (user.locale or "en").lower()
@@ -40,6 +52,10 @@ def _resolve_locale(user: User) -> str:
     if loc.startswith("fr"):
         return "fr"
     return "en"
+
+
+def _user_wants_booking_email(user: User) -> bool:
+    return bool(user.email_notifications)
 
 
 def _table_url(org_slug: Optional[str], table_id: UUID, locale: str) -> str:
@@ -98,14 +114,48 @@ async def _venue_path(session, room_table_id: Optional[UUID]) -> Optional[str]:
     return f"{venue_name} · {room_name} · {label}"
 
 
-async def _send_email(to_address: str, subject: str, html: str) -> None:
+def _booking_ics_attachment(
+    *,
+    booking_id: UUID,
+    table_title: str,
+    occ: NightOccurrence,
+    where_text: Optional[str],
+    action_url: str,
+    cancel: bool,
+) -> EmailAttachment:
+    ics_body = build_booking_ics(
+        booking_id=booking_id,
+        summary=table_title,
+        starts_at=occ.starts_at,
+        ends_at=occ.ends_at,
+        location=where_text,
+        url=action_url,
+        cancel=cancel,
+    )
+    return EmailAttachment(
+        filename="club-night.ics",
+        content=ics_body.encode("utf-8"),
+        mime_type="text/calendar",
+    )
+
+
+async def _send_email(
+    to_address: str,
+    subject: str,
+    html: str,
+    *,
+    to_name: Optional[str] = None,
+    attachments: Optional[list[EmailAttachment]] = None,
+) -> None:
     try:
         backend = get_email_backend()
         await backend.send(
             EmailMessage(
-                to=to_address,
+                to_email=to_address,
+                to_name=to_name,
                 subject=subject,
-                html_body=html,
+                body_html=html,
+                attachments=attachments or [],
             )
         )
     except Exception:
@@ -128,7 +178,9 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
             ctx = await _load_booking_context(session, booking_id)
             if not ctx:
                 return
-            _booking, table, occ, org, player = ctx
+            booking, table, occ, org, player = ctx
+            if not _user_wants_booking_email(player):
+                return
             locale = _resolve_locale(player)
             date_str, time_str = format_datetime(
                 occ.starts_at, locale, org.timezone
@@ -138,16 +190,76 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
             template_key = kind if kind != "table_cancelled" else "table_cancelled"
             if kind == "booking_promoted":
                 template_key = "booking_promoted"
+            action_url = _table_url(org.slug, table.id, locale)
             subject, html = render_night_booking_email(
                 template_key,
                 locale,
                 table_title=table.title,
                 when_text=when_text,
                 where_text=where_text,
-                action_url=_table_url(org.slug, table.id, locale),
+                action_url=action_url,
                 user_name=player.full_name,
             )
-            await _send_email(player.email, subject, html)
+            attachments: list[EmailAttachment] = []
+            if kind in PLAYER_SEAT_ICS_KINDS:
+                attachments.append(
+                    _booking_ics_attachment(
+                        booking_id=booking.id,
+                        table_title=table.title,
+                        occ=occ,
+                        where_text=where_text,
+                        action_url=action_url,
+                        cancel=kind in ICS_CANCEL_KINDS,
+                    )
+                )
+            await _send_email(
+                player.email,
+                subject,
+                html,
+                to_name=player.full_name,
+                attachments=attachments,
+            )
+            return
+
+        if kind == "occurrence_cancelled":
+            booking_id = UUID(payload["booking_id"])
+            ctx = await _load_booking_context(session, booking_id)
+            if not ctx:
+                return
+            booking, table, occ, org, player = ctx
+            if not _user_wants_booking_email(player):
+                return
+            locale = _resolve_locale(player)
+            date_str, time_str = format_datetime(
+                occ.starts_at, locale, org.timezone
+            )
+            action_url = _table_url(org.slug, table.id, locale)
+            where_text = await _venue_path(session, table.room_table_id)
+            subject, html = render_night_booking_email(
+                "occurrence_cancelled",
+                locale,
+                table_title=table.title,
+                when_text=f"{date_str} {time_str}",
+                where_text=where_text,
+                action_url=action_url,
+                user_name=player.full_name,
+            )
+            await _send_email(
+                player.email,
+                subject,
+                html,
+                to_name=player.full_name,
+                attachments=[
+                    _booking_ics_attachment(
+                        booking_id=booking.id,
+                        table_title=table.title,
+                        occ=occ,
+                        where_text=where_text,
+                        action_url=action_url,
+                        cancel=True,
+                    )
+                ],
+            )
             return
 
         if kind == "booking_promoted_gm":
@@ -157,7 +269,7 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 return
             _booking, table, occ, org, player = ctx
             host = await session.get(User, table.created_by_user_id)
-            if not host:
+            if not host or not _user_wants_booking_email(host):
                 return
             locale = _resolve_locale(host)
             date_str, time_str = format_datetime(
@@ -174,7 +286,7 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 user_name=host.full_name,
                 intro_extra={"player_name": player_name},
             )
-            await _send_email(host.email, subject, html)
+            await _send_email(host.email, subject, html, to_name=host.full_name)
             return
 
         if kind == "booking_cancelled_gm":
@@ -184,7 +296,7 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 return
             _booking, table, occ, org, player = ctx
             host = await session.get(User, table.created_by_user_id)
-            if not host:
+            if not host or not _user_wants_booking_email(host):
                 return
             locale = _resolve_locale(host)
             date_str, time_str = format_datetime(
@@ -201,29 +313,8 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 user_name=host.full_name,
                 intro_extra={"player_name": player_name},
             )
-            await _send_email(host.email, subject, html)
+            await _send_email(host.email, subject, html, to_name=host.full_name)
             return
-
-        if kind == "occurrence_cancelled":
-            booking_id = UUID(payload["booking_id"])
-            ctx = await _load_booking_context(session, booking_id)
-            if not ctx:
-                return
-            _booking, table, occ, org, player = ctx
-            locale = _resolve_locale(player)
-            date_str, time_str = format_datetime(
-                occ.starts_at, locale, org.timezone
-            )
-            subject, html = render_night_booking_email(
-                "occurrence_cancelled",
-                locale,
-                table_title=table.title,
-                when_text=f"{date_str} {time_str}",
-                where_text=await _venue_path(session, table.room_table_id),
-                action_url=_table_url(org.slug, table.id, locale),
-                user_name=player.full_name,
-            )
-            await _send_email(player.email, subject, html)
 
 
 def schedule_night_email_tasks(

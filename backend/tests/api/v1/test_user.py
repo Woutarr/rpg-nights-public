@@ -193,7 +193,9 @@ class TestGdprUserEndpoints:
     async def test_update_preferences(self, auth_client: AsyncClient):
         response = await auth_client.patch(
             "/api/v1/users/me/preferences",
-            json={"marketing_emails": True},
+            json={"email_notifications": False},
         )
         assert response.status_code == 200
-        assert response.json()["marketing_emails"] is True
+        body = response.json()
+        assert body["email_notifications"] is False
+        assert "marketing_emails" not in body

@@ -16,7 +16,6 @@ export function PrivacySection() {
   const [emailNotifications, setEmailNotifications] = useState(
     user?.email_notifications !== false
   );
-  const [marketingEmails, setMarketingEmails] = useState(!!user?.marketing_emails);
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return t('notAccepted');
@@ -42,23 +41,13 @@ export function PrivacySection() {
 
       <div className="space-y-3">
         <Checkbox
+          id="booking-email-notifications"
           label={t('emailNotifications')}
           checked={emailNotifications}
           onChange={async (e) => {
             const checked = e.target.checked;
             setEmailNotifications(checked);
             const res = await userApi.updatePreferences({ email_notifications: checked });
-            if (res.error) showError(res.error.message);
-            else await refreshUser?.();
-          }}
-        />
-        <Checkbox
-          label={t('marketingEmails')}
-          checked={marketingEmails}
-          onChange={async (e) => {
-            const checked = e.target.checked;
-            setMarketingEmails(checked);
-            const res = await userApi.updatePreferences({ marketing_emails: checked });
             if (res.error) showError(res.error.message);
             else await refreshUser?.();
           }}

@@ -77,7 +77,6 @@ class User(Base, TimestampMixin):
     )
 
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
-    marketing_emails: Mapped[bool] = mapped_column(Boolean, default=False)
     deletion_requested_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

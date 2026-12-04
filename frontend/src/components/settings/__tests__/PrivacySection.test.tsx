@@ -30,4 +30,10 @@ describe('PrivacySection', () => {
     render(<PrivacySection />);
     expect(screen.getByText('downloadData')).toBeInTheDocument();
   });
+
+  it('shows booking email preference toggle', () => {
+    render(<PrivacySection />);
+    expect(screen.getByLabelText('emailNotifications')).toBeInTheDocument();
+    expect(screen.queryByLabelText('marketingEmails')).not.toBeInTheDocument();
+  });
 });

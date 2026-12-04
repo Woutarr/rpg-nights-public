@@ -36,7 +36,6 @@ class UserRead(UserBase):
     last_login: Optional[datetime] = None
     privacy_accepted_at: Optional[datetime] = None
     email_notifications: bool = True
-    marketing_emails: bool = False
     deletion_requested_at: Optional[datetime] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
@@ -81,7 +80,6 @@ class UserStatusUpdate(BaseModel):
 
 class UserPreferencesUpdate(BaseModel):
     email_notifications: Optional[bool] = None
-    marketing_emails: Optional[bool] = None
 
 
 class UserDeletionRequest(BaseModel):
