@@ -45,8 +45,8 @@ Transactional email templates also support **en**, **nl**, and **fr** (backend).
 
 ```bash
 # 1. Clone the repo
-git clone https://github.com/Woutarr/rpg-nights.git
-cd rpg-nights
+git clone https://github.com/Woutarr/rpg-nights-public.git
+cd rpg-nights-public
 
 # 2. Copy environment file
 cp .env.example .env
