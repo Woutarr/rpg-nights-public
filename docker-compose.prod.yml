@@ -1,0 +1,91 @@
+# Production stack. Passwords and tokens are read from .env, which is not in git.
+services:
+  sl-db:
+    image: postgres:16-alpine
+    container_name: sl_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-sl_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-structura_ludis}
+    volumes:
+      - sl_postgres_data:/var/lib/postgresql/data
+    networks:
+      - sl-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sl_admin} -d ${POSTGRES_DB:-structura_ludis}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  sl-api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile.prod
+    container_name: sl_api
+    restart: unless-stopped
+    depends_on:
+      sl-db:
+        condition: service_healthy
+    env_file:
+      - .env
+    environment:
+      MEDIA_ROOT: /app/media
+      WHATSAPP_SIDECAR_URL: http://sl-whatsapp:3001
+    volumes:
+      - sl_media_data:/app/media
+    networks:
+      - sl-network
+
+  sl-whatsapp:
+    build: ./whatsapp
+    container_name: sl_whatsapp
+    restart: unless-stopped
+    depends_on:
+      sl-api:
+        condition: service_started
+    environment:
+      API_URL: http://sl-api:8000
+      WHATSAPP_INTERNAL_TOKEN: ${WHATSAPP_INTERNAL_TOKEN:?Set WHATSAPP_INTERNAL_TOKEN in .env}
+      PORT: "3001"
+    networks:
+      - sl-network
+
+  sl-frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile.prod
+    container_name: sl_frontend
+    restart: unless-stopped
+    depends_on:
+      - sl-api
+    environment:
+      API_URL: http://sl-api:8000
+    networks:
+      - sl-network
+
+  sl-caddy:
+    image: caddy:2-alpine
+    container_name: sl_caddy
+    restart: unless-stopped
+    depends_on:
+      - sl-frontend
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - sl_caddy_data:/data
+      - sl_caddy_config:/config
+    networks:
+      - sl-network
+
+networks:
+  sl-network:
+    driver: bridge
+
+volumes:
+  sl_postgres_data:
+  sl_media_data:
+  sl_caddy_data:
+  sl_caddy_config:

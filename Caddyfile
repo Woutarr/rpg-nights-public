@@ -1,0 +1,4 @@
+# Public site names only. Certificates are obtained by Caddy at runtime.
+rpgnights.nl, www.rpgnights.nl {
+	reverse_proxy sl-frontend:3000
+}

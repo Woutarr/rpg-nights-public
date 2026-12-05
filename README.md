@@ -196,6 +196,16 @@ rpg-nights/
 
 ---
 
+## Production
+
+`docker-compose.prod.yml` and `Caddyfile` contain no passwords. They read secrets from a `.env` file on the server (see `.env.example`). Do not commit `.env`.
+
+```bash
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Caddy serves `rpgnights.nl` and `www.rpgnights.nl` and reverse-proxies to the frontend. Postgres is not published on the host.
+
 ## License
 
 This project is licensed under the **GNU Affero General Public License v3.0** (AGPL-3.0).
