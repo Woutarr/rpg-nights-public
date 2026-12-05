@@ -86,7 +86,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="Structura Ludis API",
+    title="RPG Nights API",
     version="0.1.0",
     description="Backend for club night and organisation management",
     redirect_slashes=False,

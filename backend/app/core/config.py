@@ -20,7 +20,7 @@ class Settings(BaseSettings):
     )
 
     # Application
-    APP_NAME: str = "Structura Ludis"
+    APP_NAME: str = "RPG Nights"
     DEBUG: bool = False
 
     # Database
@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     EMAIL_BACKEND: str = "console"
     EMAIL_ENABLED: bool = False  # Set to True to actually send emails
     EMAIL_FROM_ADDRESS: str = "noreply@structuraludis.com"
-    EMAIL_FROM_NAME: str = "Structura Ludis"
+    EMAIL_FROM_NAME: str = "RPG Nights"
 
     # SMTP settings (for EMAIL_BACKEND=smtp)
     # Dev: use Mailpit at localhost:1025 (docker-compose service sl-mail)

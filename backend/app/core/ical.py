@@ -45,7 +45,7 @@ def build_booking_ics(
     lines = [
         "BEGIN:VCALENDAR",
         "VERSION:2.0",
-        "PRODID:-//Structura Ludis//Club Night//EN",
+        "PRODID:-//RPG Nights//Club Night//EN",
         f"METHOD:{method}",
         "CALSCALE:GREGORIAN",
         "BEGIN:VEVENT",

@@ -35,7 +35,7 @@ Global role changes (`PATCH /api/v1/admin/users/{id}/role`) accept only **USER**
 
 ## UI navigation (header)
 
-Logged-in users see organisation context in the header next to **Structura Ludis**:
+Logged-in users see organisation context in the header next to the active organisation name (or **RPG Nights** when none is selected):
 
 - **One organisation:** no switcher; navigation and data are scoped to that org (URL `/{org-slug}/...`).
 - **Multiple organisations:** a dropdown lists memberships; changing selection navigates to the same route under the chosen slug and persists the choice in `localStorage` for unscoped routes (`/my/bookings`, `/my/history`, `/admin/*`).

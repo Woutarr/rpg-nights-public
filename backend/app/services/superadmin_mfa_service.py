@@ -28,7 +28,7 @@ from app.services.audit_service import AuditService
 
 
 BACKUP_CODE_COUNT = 10
-TOTP_ISSUER = "Structura Ludis"
+TOTP_ISSUER = "RPG Nights"
 
 
 class MfaError(Exception):

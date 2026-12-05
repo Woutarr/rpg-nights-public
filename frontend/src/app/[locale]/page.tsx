@@ -16,7 +16,7 @@ export default function HomePage() {
       {/* Hero Section */}
       <section className="text-center py-12">
         <h1 className="text-4xl md:text-5xl font-bold mb-4">
-          <span className="text-gradient">Structura Ludis</span>
+          <span className="text-gradient">RPG Nights</span>
         </h1>
         <p className="text-xl text-slate-600 dark:text-slate-400 max-w-2xl mx-auto mb-8">
           {t('subtitle')}
