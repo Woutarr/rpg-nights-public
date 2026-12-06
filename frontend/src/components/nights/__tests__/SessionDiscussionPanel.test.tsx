@@ -85,7 +85,7 @@ describe('SessionDiscussionPanel', () => {
   it('shows post error when send fails', async () => {
     mockedApi.postDiscussion.mockResolvedValue({
       data: null,
-      error: { status: 500, message: 'Post failed', detail: null },
+      error: { status: 500, message: 'Post failed' },
     });
 
     render(<SessionDiscussionPanel nightTableId="table-1" />);
