@@ -233,7 +233,7 @@ export function NightTableFormFields({
             />
             {seriesMinRequired && (
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t('seriesMinAgeFloor', { age: seriesAgeBounds.seriesMinAge })}
+                {t('seriesMinAgeFloor', { age: seriesAgeBounds.seriesMinAge ?? 0 })}
               </p>
             )}
             <Checkbox
@@ -271,7 +271,7 @@ export function NightTableFormFields({
             )}
             {seriesMaxRequired && (
               <p className="text-xs text-slate-500 dark:text-slate-400">
-                {t('seriesMaxAgeCeiling', { age: seriesAgeBounds.seriesMaxAge })}
+                {t('seriesMaxAgeCeiling', { age: seriesAgeBounds.seriesMaxAge ?? 0 })}
               </p>
             )}
           </>

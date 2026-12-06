@@ -212,5 +212,5 @@ export function mapNightTableApiError(
     return { fieldErrors };
   }
 
-  return { formError: message };
+  return { fieldErrors, formError: message };
 }

@@ -1,6 +1,9 @@
 import type { Metadata } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
-import { DEFAULT_APP_ICON_PATH } from '@/lib/branding/appIcon';
+import {
+  DEFAULT_APP_ICON_PATH,
+  DEFAULT_SOURCE_REPOSITORY_URL,
+} from '@/lib/branding/appIcon';
 import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { Inter } from 'next/font/google';
@@ -103,7 +106,7 @@ export default async function LocaleLayout({
                       <a
                         href={
                           process.env.NEXT_PUBLIC_SOURCE_REPOSITORY_URL ??
-                          'https://github.com/Woutarr/rpg-nights-public'
+                          DEFAULT_SOURCE_REPOSITORY_URL
                         }
                         className="underline hover:opacity-80"
                         target="_blank"

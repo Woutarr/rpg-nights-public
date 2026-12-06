@@ -26,6 +26,8 @@ export type {
   NightTableParticipant,
   NightTableAdminRow,
   NightTableAdminBooking,
+  SessionDiscussion,
+  SessionDiscussionPost,
 } from './endpoints/nights';
 export { organizationsApi } from './endpoints/organizations';
 export { messagingApi } from './endpoints/messaging';
