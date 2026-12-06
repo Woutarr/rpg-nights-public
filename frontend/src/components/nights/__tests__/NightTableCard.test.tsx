@@ -9,8 +9,18 @@ jest.mock('next-intl', () => ({
 }));
 
 jest.mock('@/i18n/routing', () => ({
-  Link: ({ children, href }: { children: React.ReactNode; href: string }) => (
-    <a href={href}>{children}</a>
+  Link: ({
+    children,
+    href,
+    ...rest
+  }: {
+    children: React.ReactNode;
+    href: string;
+    'aria-label'?: string;
+  }) => (
+    <a href={href} {...rest}>
+      {children}
+    </a>
   ),
 }));
 
@@ -31,13 +41,14 @@ const baseTable = {
 };
 
 describe('NightTableCard', () => {
-  it('links to table detail', () => {
+  it('wraps the card in a single link to table detail', () => {
     render(<NightTableCard table={baseTable} />);
-    expect(screen.getByRole('link', { name: 'Curse of Strahd' })).toHaveAttribute(
-      'href',
-      '/nights/tables/abc'
-    );
+    const links = screen.getAllByRole('link');
+    expect(links).toHaveLength(1);
+    expect(links[0]).toHaveAttribute('href', '/nights/tables/abc');
+    expect(links[0]).toHaveAttribute('aria-label', 'Curse of Strahd');
     expect(screen.getByText(/Hall · Basement · T1/)).toBeInTheDocument();
+    expect(screen.queryByText('viewTable')).not.toBeInTheDocument();
   });
 
   it('shows game system image when URL is set', () => {

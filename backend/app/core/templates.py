@@ -66,6 +66,8 @@ EMAIL_STRINGS = {
         "night_where_label": "Where",
         "night_view_table": "View table",
         "night_closing": "See you at the table!",
+        "night_calendar_attachment_add": "A calendar file (club-night.ics) is attached so you can add this session to your calendar.",
+        "night_calendar_attachment_cancel": "A calendar file (club-night.ics) is attached so you can remove this session from your calendar.",
         "booking_confirmed_subject": "Your seat is confirmed",
         "booking_confirmed_greeting": "Booking confirmed",
         "booking_confirmed_intro": "You have a confirmed seat at the following club night table.",
@@ -106,6 +108,8 @@ EMAIL_STRINGS = {
         "night_where_label": "Waar",
         "night_view_table": "Bekijk tafel",
         "night_closing": "Tot op de clubavond!",
+        "night_calendar_attachment_add": "Er is een agenda-bestand (club-night.ics) bijgevoegd om deze sessie aan je agenda toe te voegen.",
+        "night_calendar_attachment_cancel": "Er is een agenda-bestand (club-night.ics) bijgevoegd om deze sessie uit je agenda te verwijderen.",
         "booking_confirmed_subject": "Je plaats is bevestigd",
         "booking_confirmed_greeting": "Reservering bevestigd",
         "booking_confirmed_intro": "Je hebt een bevestigde plaats aan de volgende tafel.",
@@ -189,6 +193,8 @@ EMAIL_STRINGS = {
         "night_where_label": "Où",
         "night_view_table": "Voir la table",
         "night_closing": "À bientôt autour de la table !",
+        "night_calendar_attachment_add": "Un fichier calendrier (club-night.ics) est joint pour ajouter cette session à votre agenda.",
+        "night_calendar_attachment_cancel": "Un fichier calendrier (club-night.ics) est joint pour retirer cette session de votre agenda.",
         "booking_confirmed_subject": "Votre place est confirmée",
         "booking_confirmed_greeting": "Réservation confirmée",
         "booking_confirmed_intro": "Vous avez une place confirmée à la table suivante.",
@@ -215,6 +221,17 @@ EMAIL_STRINGS = {
         "discussion_digest_intro": "Il y a de nouveaux messages dans la discussion de la session ci-dessous. Ouvrez la table pour les lire.",
     },
 }
+
+
+def night_calendar_attachment_note(
+    locale: str, *, cancel: bool
+) -> str:
+    key = (
+        "night_calendar_attachment_cancel"
+        if cancel
+        else "night_calendar_attachment_add"
+    )
+    return get_string(key, locale)
 
 
 def get_string(key: str, locale: str = "en", **kwargs: Any) -> str:
@@ -369,6 +386,7 @@ def render_night_booking_email(
     action_url: Optional[str] = None,
     user_name: Optional[str] = None,
     intro_extra: Optional[dict[str, Any]] = None,
+    calendar_note: Optional[str] = None,
 ) -> tuple[str, str]:
     intro = get_string(f"{template_key}_intro", locale, **(intro_extra or {}))
     return render_email_template(
@@ -387,5 +405,6 @@ def render_night_booking_email(
         where_text=where_text,
         action_url=action_url,
         action_button_text=get_string("night_view_table", locale) if action_url else None,
+        calendar_note=calendar_note,
         closing_text=get_string("night_closing", locale),
     )

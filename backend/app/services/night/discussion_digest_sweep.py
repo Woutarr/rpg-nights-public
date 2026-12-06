@@ -4,7 +4,7 @@ from __future__ import annotations
 import logging
 from datetime import date, datetime, timezone
 from typing import Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 from sqlalchemy import and_, exists, select
@@ -80,24 +80,21 @@ async def mark_discussion_seen(
     db: AsyncSession, night_table_id: UUID, user_id: UUID
 ) -> None:
     now = datetime.now(tz=timezone.utc)
-    result = await db.execute(
-        select(SessionDiscussionCursor).where(
-            SessionDiscussionCursor.night_table_id == night_table_id,
-            SessionDiscussionCursor.user_id == user_id,
+    stmt = (
+        insert(SessionDiscussionCursor)
+        .values(
+            id=uuid4(),
+            night_table_id=night_table_id,
+            user_id=user_id,
+            last_seen_at=now,
+            last_notified_at=None,
+        )
+        .on_conflict_do_update(
+            constraint="uq_session_discussion_cursors_table_user",
+            set_={"last_seen_at": now},
         )
     )
-    row = result.scalar_one_or_none()
-    if row is None:
-        db.add(
-            SessionDiscussionCursor(
-                night_table_id=night_table_id,
-                user_id=user_id,
-                last_seen_at=now,
-                last_notified_at=None,
-            )
-        )
-    else:
-        row.last_seen_at = now
+    await db.execute(stmt)
     await db.flush()
 
 
@@ -180,18 +177,21 @@ async def _record_digest_sent(
     user_id: UUID,
     notified_at: datetime,
 ) -> None:
-    cursor = await _load_cursor(db, night_table_id, user_id)
-    if cursor is None:
-        db.add(
-            SessionDiscussionCursor(
-                night_table_id=night_table_id,
-                user_id=user_id,
-                last_seen_at=_EPOCH,
-                last_notified_at=notified_at,
-            )
+    stmt = (
+        insert(SessionDiscussionCursor)
+        .values(
+            id=uuid4(),
+            night_table_id=night_table_id,
+            user_id=user_id,
+            last_seen_at=_EPOCH,
+            last_notified_at=notified_at,
         )
-    else:
-        cursor.last_notified_at = notified_at
+        .on_conflict_do_update(
+            constraint="uq_session_discussion_cursors_table_user",
+            set_={"last_notified_at": notified_at},
+        )
+    )
+    await db.execute(stmt)
     await db.flush()
 
 

@@ -1,16 +1,21 @@
 """Hourly session discussion digest emails."""
 from __future__ import annotations
 
-from datetime import datetime, timedelta
+import asyncio
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, patch
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
 import pytest
 from sqlalchemy import select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from app.domain.night.entity import SessionDiscussionMute, SessionDiscussionPost
+from app.domain.night.entity import (
+    SessionDiscussionCursor,
+    SessionDiscussionMute,
+    SessionDiscussionPost,
+)
 from app.domain.night.schemas import (
     NightTableCreate,
     SessionDiscussionMuteUpdate,
@@ -21,6 +26,8 @@ from app.domain.user.entity import User
 from app.services.night.discussion_digest_sweep import (
     DISCUSSION_DIGEST_HOUR_END,
     DISCUSSION_DIGEST_HOUR_START,
+    _record_digest_sent,
+    mark_discussion_seen,
     run_discussion_digest_for_org,
     run_discussion_digest_sweeps,
 )
@@ -530,6 +537,146 @@ async def test_mute_toggle_back_to_default_removes_override_row(
         )
     )
     assert row.scalar_one_or_none() is None
+
+
+@pytest.mark.asyncio
+async def test_concurrent_mark_discussion_seen_one_cursor(
+    test_engine,
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+):
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    gm_user = await db_session.get(User, UUID(test_user["id"]))
+    table = await _published_table(db_session, night_stack, gm_user)
+    await db_session.commit()
+
+    session_factory = async_sessionmaker(
+        bind=test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+    async def mark_seen() -> None:
+        async with session_factory() as session:
+            await mark_discussion_seen(session, table.id, gm_user.id)
+            await session.commit()
+
+    await asyncio.gather(mark_seen(), mark_seen())
+
+    result = await db_session.execute(
+        select(SessionDiscussionCursor).where(
+            SessionDiscussionCursor.night_table_id == table.id,
+            SessionDiscussionCursor.user_id == gm_user.id,
+        )
+    )
+    rows = list(result.scalars().all())
+    assert len(rows) == 1
+    seen = rows[0].last_seen_at
+    assert seen is not None
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    assert seen > datetime(2020, 1, 1, tzinfo=timezone.utc)
+
+
+@pytest.mark.asyncio
+async def test_concurrent_seen_and_digest_record_preserves_both_fields(
+    test_engine,
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+):
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    gm_user = await db_session.get(User, UUID(test_user["id"]))
+    table = await _published_table(db_session, night_stack, gm_user)
+    await db_session.commit()
+
+    notified_at = datetime(2026, 6, 15, 11, 0, tzinfo=timezone.utc)
+    session_factory = async_sessionmaker(
+        bind=test_engine,
+        class_=AsyncSession,
+        expire_on_commit=False,
+    )
+
+    async def record_digest() -> None:
+        async with session_factory() as session:
+            await _record_digest_sent(session, table.id, gm_user.id, notified_at)
+            await session.commit()
+
+    async def mark_seen() -> None:
+        async with session_factory() as session:
+            await mark_discussion_seen(session, table.id, gm_user.id)
+            await session.commit()
+
+    await asyncio.gather(record_digest(), mark_seen())
+
+    async with session_factory() as read_session:
+        result = await read_session.execute(
+            select(SessionDiscussionCursor).where(
+                SessionDiscussionCursor.night_table_id == table.id,
+                SessionDiscussionCursor.user_id == gm_user.id,
+            )
+        )
+        row = result.scalar_one()
+    assert row.last_notified_at == notified_at
+    assert row.last_seen_at is not None
+    epoch = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    seen = row.last_seen_at
+    if seen.tzinfo is None:
+        seen = seen.replace(tzinfo=timezone.utc)
+    assert seen > epoch
+
+
+@pytest.mark.asyncio
+async def test_create_post_persists_updated_at(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+):
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    gm_user = await db_session.get(User, UUID(test_user["id"]))
+    table = await _published_table(db_session, night_stack, gm_user)
+    discussion = SessionDiscussionService(db_session)
+    post = await discussion.create_post(
+        table,
+        gm_user,
+        SessionDiscussionPostCreate(body="Persist timestamps"),
+    )
+    await db_session.flush()
+    row = await db_session.get(SessionDiscussionPost, post.id)
+    assert row is not None
+    assert row.updated_at is not None
+
+
+@pytest.mark.asyncio
+async def test_mute_opt_out_persists_updated_at(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+):
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    gm_user = await db_session.get(User, UUID(test_user["id"]))
+    player = await db_session.get(User, UUID(second_test_user["id"]))
+    assert player.discussion_email_default is True
+    table = await _published_table(db_session, night_stack, gm_user)
+    await NightService(db_session).book_table(table.id, player)
+    await db_session.commit()
+
+    discussion = SessionDiscussionService(db_session)
+    await discussion.set_mute(
+        table, player, SessionDiscussionMuteUpdate(muted=True)
+    )
+    await db_session.flush()
+    result = await db_session.execute(
+        select(SessionDiscussionMute).where(
+            SessionDiscussionMute.night_table_id == table.id,
+            SessionDiscussionMute.user_id == player.id,
+        )
+    )
+    mute = result.scalar_one()
+    assert mute.emails_enabled is False
+    assert mute.updated_at is not None
 
 
 def test_digest_window_constants():

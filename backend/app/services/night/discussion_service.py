@@ -1,6 +1,7 @@
 """Per-session discussion threads."""
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from typing import Optional
 from uuid import UUID
 
@@ -86,10 +87,12 @@ class SessionDiscussionService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Message cannot be empty",
             )
+        now = datetime.now(tz=timezone.utc)
         post = SessionDiscussionPost(
             night_table_id=table.id,
             author_user_id=author.id,
             body=body,
+            updated_at=now,
         )
         self._db.add(post)
         await self._db.flush()
@@ -113,6 +116,7 @@ class SessionDiscussionService:
         row = result.scalar_one_or_none()
         desired_enabled = not data.muted
         use_default = bool(user.discussion_email_default)
+        now = datetime.now(tz=timezone.utc)
         if desired_enabled == use_default:
             if row is not None:
                 await self._db.delete(row)
@@ -122,10 +126,12 @@ class SessionDiscussionService:
                     night_table_id=table.id,
                     user_id=user.id,
                     emails_enabled=desired_enabled,
+                    updated_at=now,
                 )
             )
         else:
             row.emails_enabled = desired_enabled
+            row.updated_at = now
         await self._db.flush()
         return await self.get_thread(table, user)
 

@@ -14,7 +14,11 @@ from app.core.database import AsyncSessionLocal
 from app.core.email import EmailAttachment, EmailMessage, get_email_backend
 from app.core.i18n import resolve_ui_locale
 from app.core.ical import build_booking_ics
-from app.core.templates import format_datetime, render_night_booking_email
+from app.core.templates import (
+    format_datetime,
+    night_calendar_attachment_note,
+    render_night_booking_email,
+)
 from app.domain.night.entity import NightBooking, NightOccurrence, NightTable
 from app.domain.organization.entity import Organization
 from app.domain.user.entity import User
@@ -191,6 +195,7 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
             if kind == "booking_promoted":
                 template_key = "booking_promoted"
             action_url = _table_url(org.slug, table.id, locale)
+            includes_ics = kind in PLAYER_SEAT_ICS_KINDS
             subject, html = render_night_booking_email(
                 template_key,
                 locale,
@@ -199,9 +204,16 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 where_text=where_text,
                 action_url=action_url,
                 user_name=player.full_name,
+                calendar_note=(
+                    night_calendar_attachment_note(
+                        locale, cancel=kind in ICS_CANCEL_KINDS
+                    )
+                    if includes_ics
+                    else None
+                ),
             )
             attachments: list[EmailAttachment] = []
-            if kind in PLAYER_SEAT_ICS_KINDS:
+            if includes_ics:
                 attachments.append(
                     _booking_ics_attachment(
                         booking_id=booking.id,
@@ -243,6 +255,7 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 where_text=where_text,
                 action_url=action_url,
                 user_name=player.full_name,
+                calendar_note=night_calendar_attachment_note(locale, cancel=True),
             )
             await _send_email(
                 player.email,

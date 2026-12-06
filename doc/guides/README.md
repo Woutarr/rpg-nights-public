@@ -19,7 +19,7 @@ Technical permission rules live in [`doc/roles-and-permissions.md`](../roles-and
 Every account has a **global role**:
 
 - **Player** is the normal account.
-- **Super admin** is the platform owner.
+- **Super admin** is the platform owner. Super admins work from **Admin**, not from **Game nights** or **My history**.
 
 Club work uses an **organisation role** on top of that:
 
@@ -27,6 +27,6 @@ Club work uses an **organisation role** on top of that:
 - **GM** can host tables for that club.
 - **Org admin** can run the club (venues, nights, members, messaging) and can also host tables.
 
-If you belong to more than one club, the organisation menu in the header switches which club you are looking at. The choice is remembered for **My history**, **My credits**, and **Admin**.
+If you belong to more than one club, the organisation menu in the header switches which club you are looking at. The choice is remembered for **My history**, **My credits**, **Payments**, and **Admin**.
 
 Times on game nights are shown in that organisation’s timezone.

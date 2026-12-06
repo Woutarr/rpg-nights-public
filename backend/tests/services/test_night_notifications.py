@@ -117,6 +117,10 @@ async def test_booking_confirmed_includes_ics_attachment():
         )
 
     send_mock.assert_called_once()
+    html = send_mock.call_args.args[2]
+    assert "club-night.ics" in html
+    assert "View table" in html
+    assert "color: #ffffff" in html
     attachments = send_mock.call_args.kwargs["attachments"]
     assert len(attachments) == 1
     assert attachments[0].filename == "club-night.ics"
@@ -205,3 +209,52 @@ def test_render_night_booking_nl_locale():
     assert "bevestigd" in subject.lower() or "Bevestigd" in subject
     assert "D&amp;D" in html
     assert "Jan" in html
+
+
+def test_render_night_booking_button_visible_in_gmail_friendly_html():
+    from app.core.templates import render_night_booking_email
+
+    _, html = render_night_booking_email(
+        "booking_confirmed",
+        "en",
+        table_title="Test Table",
+        when_text="Jan 1, 2026 8:00 PM",
+        action_url="http://localhost:3000/en/org/nights/tables/x",
+    )
+    assert "View table" in html
+    assert "color: #ffffff" in html
+
+
+def test_render_night_booking_calendar_note_add_and_cancel():
+    from app.core.templates import (
+        night_calendar_attachment_note,
+        render_night_booking_email,
+    )
+
+    _, add_html = render_night_booking_email(
+        "booking_confirmed",
+        "en",
+        table_title="Table",
+        calendar_note=night_calendar_attachment_note("en", cancel=False),
+    )
+    assert "club-night.ics" in add_html
+    assert "add this session" in add_html.lower()
+
+    _, cancel_html = render_night_booking_email(
+        "table_cancelled",
+        "en",
+        table_title="Table",
+        calendar_note=night_calendar_attachment_note("en", cancel=True),
+    )
+    assert "remove this session" in cancel_html.lower()
+
+
+def test_render_night_booking_waitlist_omits_calendar_note():
+    from app.core.templates import render_night_booking_email
+
+    _, html = render_night_booking_email(
+        "booking_waitlisted",
+        "en",
+        table_title="Full",
+    )
+    assert "club-night.ics" not in html

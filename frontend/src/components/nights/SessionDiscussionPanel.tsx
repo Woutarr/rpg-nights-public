@@ -1,30 +1,94 @@
 'use client';
 
-import { useCallback, useEffect, useState } from 'react';
-import { useTranslations } from 'next-intl';
-import { nightsApi, SessionDiscussion } from '@/lib/api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useLocale, useTranslations } from 'next-intl';
+import { nightsApi, SessionDiscussion, SessionDiscussionPost } from '@/lib/api';
 import { Button, Checkbox } from '@/components/ui';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { useAuth } from '@/contexts/AuthContext';
+import { cn, formatTime } from '@/lib/utils';
 
 interface SessionDiscussionPanelProps {
   nightTableId: string;
 }
 
+function DiscussionBubble({
+  post,
+  isOwn,
+  locale,
+}: {
+  post: SessionDiscussionPost;
+  isOwn: boolean;
+  locale: string;
+}) {
+  const time = formatTime(post.created_at, locale);
+
+  if (isOwn) {
+    return (
+      <li
+        className="flex justify-end"
+        data-testid="discussion-message-own"
+      >
+        <div className="max-w-[min(85%,28rem)]">
+          <div className="rounded-2xl rounded-br-md bg-primary px-3 py-2 text-sm text-white whitespace-pre-wrap shadow-sm">
+            {post.body}
+          </div>
+          <p className="mt-1 text-right text-xs text-slate-500 dark:text-slate-400">{time}</p>
+        </div>
+      </li>
+    );
+  }
+
+  return (
+    <li
+      className="flex gap-2 justify-start"
+      data-testid="discussion-message-other"
+    >
+      <UserAvatar
+        src={post.author_avatar_url}
+        name={post.author_display_name}
+        size={32}
+        className="mt-0.5 shrink-0"
+      />
+      <div className="min-w-0 max-w-[min(85%,28rem)]">
+        <p className="mb-0.5 text-xs font-medium text-slate-600 dark:text-slate-300">
+          {post.author_display_name}
+        </p>
+        <div className="rounded-2xl rounded-bl-md bg-slate-100 px-3 py-2 text-sm text-slate-900 dark:bg-slate-800 dark:text-slate-100 whitespace-pre-wrap shadow-sm">
+          {post.body}
+        </div>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">{time}</p>
+      </div>
+    </li>
+  );
+}
+
 export function SessionDiscussionPanel({ nightTableId }: SessionDiscussionPanelProps) {
   const t = useTranslations('Nights');
+  const locale = useLocale();
+  const { user } = useAuth();
   const [thread, setThread] = useState<SessionDiscussion | null>(null);
   const [body, setBody] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [muteError, setMuteError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+  }, []);
 
   const load = useCallback(async () => {
     const res = await nightsApi.getDiscussion(nightTableId);
     if (res.error) {
-      setError(res.error.message);
+      setLoadError(res.error.message);
       setThread(null);
       return;
     }
-    setError(null);
+    setLoadError(null);
     setThread(res.data);
   }, [nightTableId]);
 
@@ -32,78 +96,121 @@ export function SessionDiscussionPanel({ nightTableId }: SessionDiscussionPanelP
     void load();
   }, [load]);
 
+  useEffect(() => {
+    if (thread?.posts.length) {
+      scrollToBottom();
+    }
+  }, [thread?.posts.length, scrollToBottom]);
+
   const submit = async () => {
     if (!body.trim()) return;
     setSubmitting(true);
+    setActionError(null);
     const res = await nightsApi.postDiscussion(nightTableId, body.trim());
     setSubmitting(false);
     if (res.error) {
-      setError(res.error.message);
+      setActionError(res.error.message);
       return;
     }
     setBody('');
     await load();
+    requestAnimationFrame(() => scrollToBottom());
   };
 
   const toggleMute = async (muted: boolean) => {
+    setMuteError(null);
     const res = await nightsApi.setDiscussionMute(nightTableId, muted);
+    if (res.error) {
+      setMuteError(res.error.message);
+      return;
+    }
     if (res.data) setThread(res.data);
   };
 
-  if (error && !thread) {
-    return <p className="text-sm text-red-600 dark:text-red-400">{error}</p>;
+  const handleComposerKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    if (e.key !== 'Enter' || e.shiftKey) return;
+    e.preventDefault();
+    void submit();
+  };
+
+  if (loadError && !thread) {
+    return <p className="text-sm text-red-600 dark:text-red-400">{loadError}</p>;
   }
   if (!thread) {
     return <p className="text-sm text-slate-500">{t('discussionLoading')}</p>;
   }
 
   return (
-    <div className="space-y-4">
+    <div className="flex flex-col gap-3">
       {thread.read_only && (
         <p className="text-sm text-slate-500 dark:text-slate-400">{t('discussionReadOnly')}</p>
       )}
-      <ul className="space-y-3">
-        {thread.posts.length === 0 ? (
-          <li className="text-sm text-slate-500">{t('discussionEmpty')}</li>
-        ) : (
-          thread.posts.map((post) => (
-            <li key={post.id} className="flex gap-3">
-              <UserAvatar
-                src={post.author_avatar_url}
-                name={post.author_display_name}
-                size={36}
+
+      <div
+        ref={scrollRef}
+        className="max-h-96 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-700 dark:bg-slate-900/40"
+        aria-label={t('discussionTab')}
+      >
+        <ul className="space-y-3">
+          {thread.posts.length === 0 ? (
+            <li className="py-8 text-center text-sm text-slate-500">{t('discussionEmpty')}</li>
+          ) : (
+            thread.posts.map((post) => (
+              <DiscussionBubble
+                key={post.id}
+                post={post}
+                isOwn={user?.id === post.author_user_id}
+                locale={locale}
               />
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-slate-900 dark:text-white">
-                  {post.author_display_name}
-                </p>
-                <p className="text-sm text-slate-700 dark:text-slate-200 whitespace-pre-wrap">
-                  {post.body}
-                </p>
-              </div>
-            </li>
-          ))
-        )}
-      </ul>
+            ))
+          )}
+        </ul>
+      </div>
+
       {thread.can_post && (
         <div className="space-y-2">
-          <textarea
-            className="w-full min-h-[96px] rounded-lg border px-3 py-2 text-sm dark:bg-slate-900 dark:border-slate-700"
-            value={body}
-            onChange={(e) => setBody(e.target.value)}
-            placeholder={t('discussionPlaceholder')}
-            maxLength={4000}
-          />
-          <Button type="button" onClick={() => void submit()} disabled={submitting}>
-            {t('discussionPost')}
-          </Button>
+          <div className="flex gap-2 items-end">
+            <textarea
+              className={cn(
+                'min-h-[44px] max-h-40 flex-1 resize-y rounded-2xl border px-3 py-2 text-sm',
+                'dark:bg-slate-900 dark:border-slate-700'
+              )}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+              onKeyDown={handleComposerKeyDown}
+              placeholder={t('discussionPlaceholder')}
+              maxLength={4000}
+              rows={1}
+              aria-label={t('discussionPlaceholder')}
+            />
+            <Button
+              type="button"
+              onClick={() => void submit()}
+              disabled={submitting || !body.trim()}
+              className="shrink-0 rounded-full px-4"
+            >
+              {t('discussionSend')}
+            </Button>
+          </div>
+          {actionError && (
+            <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+              {actionError}
+            </p>
+          )}
         </div>
       )}
+
       <Checkbox
+        id={`discussion-email-${nightTableId}`}
         label={t('discussionEmailOptIn')}
         checked={!thread.discussion_email_muted}
         onChange={(e) => void toggleMute(!e.target.checked)}
       />
+      {muteError && (
+        <p className="text-sm text-red-600 dark:text-red-400" role="alert">
+          {muteError}
+        </p>
+      )}
     </div>
   );
 }

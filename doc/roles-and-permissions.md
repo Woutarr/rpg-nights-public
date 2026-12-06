@@ -45,8 +45,9 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 
 | Area | Guest | USER | Org ADMIN / GM | SUPER_ADMIN |
 |------|-------|------|----------------|-------------|
-| Club nights (header) | Yes | Yes | Yes | **No** (Admin only) |
-| My history / My credits | No | Yes (player / host) | Yes | **No** (use Admin session history and GM credits) |
+| Club nights (header) | No (home preview only) | Yes | Yes | **No** (Admin only) |
+| My history / My credits | No | Yes (player / host) | Yes | **No** (use Admin sessions and GM credits) |
+| Payments | No | When **Can collect payments** | Org **ADMIN**, or GM/MEMBER with flag | Yes (org in scope) |
 | Settings | No | Yes | Yes | Yes |
 | Admin | No | No | Org **ADMIN** for active org | Yes |
 
@@ -54,7 +55,7 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 
 `frontend/src/app/[locale]/admin/layout.tsx` uses a grouped sidebar:
 
-- **Organisation:** sessions, series, venues, members, **GM credits**, organisation settings (display name and derived invite slug, header icon, event timezone; scoped via org switcher in the sidebar).
+- **Organisation:** sessions, series, venues, members, **GM credits**, organisation settings (display name and derived invite slug, header icon, event timezone, homepage visibility; scoped via org switcher in the sidebar).
 - **Logs:** payment log and session log (org admins and super admins); **email log**, organisation activity, and platform activity (**SUPER_ADMIN** only).
 - **Messaging → Channels:** Discord, WhatsApp, and Telegram integrations (`/admin/messaging/channels`).
 - **Messaging → Messages:** per-message schedules and previews (`/admin/messaging/messages`).
@@ -112,7 +113,7 @@ With org **GM** or **ADMIN** membership: suggest and host club night tables for 
 
 Full platform access: all orgs, user global roles (**USER** / **SUPER_ADMIN**), organisation memberships, and unrestricted night operations where implemented. Can email password-reset links to activated users from **Admin → Users** (`POST /api/v1/admin/users/{id}/password-reset`); pending invites use **Resend invite** instead.
 
-**Personal player UI:** Header links **My history** and **My credits** are hidden; direct visits to `/my/history` and `/my/credits` redirect to `/admin`. Session history and GM credit management use **Admin → Organisation** (`/admin/history`, `/admin/credits`).
+**Personal player UI:** Header links **My history** and **My credits** are hidden; direct visits to `/my/history` and `/my/credits` redirect to `/admin`. Session history and GM credit management use **Admin → Sessions** (`/admin/sessions`) and **Admin → GM credits** (`/admin/credits`).
 
 ---
 
@@ -125,8 +126,8 @@ A **past** table is one whose occurrence has ended (UTC), and the table and occu
 | **Player** | `/my/history` → **Played** tab | `GET /api/v1/nights/history/played` (confirmed bookings only) |
 | **GM / org ADMIN** | `/my/history` → **Ran as GM** tab (if host-capable) | `GET /api/v1/nights/history/hosted` |
 | **GM / org ADMIN** | `/my/credits` (when org credits on or user has balance/history) | `GET /api/v1/users/me/gm-credits` |
-| **Org ADMIN** | `/admin/history` datagrid (own orgs) | `GET /api/v1/nights/admin/history` |
+| **Org ADMIN** | `/admin/sessions` datagrid (own orgs; upcoming and past) | `GET /api/v1/nights/admin/history` |
 | **Payment collector** (org **ADMIN**, or **GM** / **MEMBER** with flag) | Header **Payments** → `/payments` (org-scoped) | `GET /api/v1/nights/payments`, `POST /api/v1/nights/payments/tables/{id}` |
 | **SUPER_ADMIN** | Same datagrid, all orgs + org filter (not `/my/history`) | Same, optional `organization_id` |
 
-**Session detail** (`GET /api/v1/nights/history/tables/{id}`): accessible to **SUPER_ADMIN**, org **ADMIN** of the table’s org, the host, or a user with a **CONFIRMED** booking on that table. `/my/history` and `/admin/history` show detail in an inline panel beside the list (stacked on narrow viewports). Payment flags on players in that detail are visible to **SUPER_ADMIN** and org **ADMIN** only (hosts and players see the same roster without payment badges).
+**Session detail** (`GET /api/v1/nights/history/tables/{id}`): accessible to **SUPER_ADMIN**, org **ADMIN** of the table’s org, the host, or a user with a **CONFIRMED** booking on that table. `/my/history` and `/admin/sessions` show detail in an inline panel beside the list (stacked on narrow viewports). Payment flags on players in that detail are visible to **SUPER_ADMIN** and org **ADMIN** only (hosts and players see the same roster without payment badges). Players with a confirmed seat, the host, and accepted co-GMs also have a **Discussion** tab on the live table page.
