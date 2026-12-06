@@ -45,7 +45,7 @@ def test_render_single_language_whatsapp_style():
     digest = _sample_digest()
     parts = render_open_seat_digest(digest, languages=["en"])
     assert len(parts) == 1
-    assert "The following table(s) opened up today:" in parts[0]
+    assert "The following table opened up today:" in parts[0]
     assert "*Table 0*" in parts[0]
     assert "3/5 available" in parts[0]
     assert "/en/test-org/nights/tables/" in parts[0]
@@ -55,8 +55,8 @@ def test_render_bilingual_combined():
     digest = _sample_digest()
     parts = render_open_seat_digest(digest, languages=["en", "nl"])
     assert len(parts) == 1
-    assert "The following table(s) opened up today:" in parts[0]
-    assert "De volgende tafel(s) zijn vandaag vrijgekomen:" in parts[0]
+    assert "The following table opened up today:" in parts[0]
+    assert "De volgende tafel is vandaag vrijgekomen:" in parts[0]
     assert "\n\n---\n\n" in parts[0]
 
 
@@ -91,6 +91,12 @@ def test_render_discord_uses_link_markdown():
     )
     assert "](" in parts[0]
     assert "*Table 0*" not in parts[0]
+
+
+def test_render_plural_header_for_multiple_tables():
+    digest = _sample_digest(table_count=2)
+    parts = render_open_seat_digest(digest, languages=["en"])
+    assert "The following tables opened up today:" in parts[0]
 
 
 def test_render_splits_when_over_limit():

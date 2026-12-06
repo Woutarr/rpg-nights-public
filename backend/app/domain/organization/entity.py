@@ -43,6 +43,9 @@ class Organization(Base, TimestampMixin):
     )
     gm_credits_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     gm_credit_per_session: Mapped[int] = mapped_column(Integer, default=1)
+    max_waitlist: Mapped[int] = mapped_column(
+        Integer, default=99, server_default="99"
+    )
 
     organization_memberships: Mapped[List["OrganizationMembership"]] = relationship(
         back_populates="organization", cascade="all, delete-orphan"

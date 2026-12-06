@@ -57,12 +57,28 @@ describe('NightBookingButton', () => {
   it('shows waitlist when full', () => {
     render(
       <NightBookingButton
-        table={{ ...baseTable, confirmed_count: 4 }}
+        table={{ ...baseTable, confirmed_count: 4, max_waitlist: 99 }}
         isAuthenticated
         onBook={jest.fn()}
       />
     );
     expect(screen.getByText('joinWaitlist')).toBeInTheDocument();
+  });
+
+  it('shows full when waitlist is at capacity', () => {
+    render(
+      <NightBookingButton
+        table={{
+          ...baseTable,
+          confirmed_count: 4,
+          waitlist_count: 2,
+          max_waitlist: 2,
+        }}
+        isAuthenticated
+        onBook={jest.fn()}
+      />
+    );
+    expect(screen.getByText('full')).toBeInTheDocument();
   });
 
   it('hides book for host', () => {

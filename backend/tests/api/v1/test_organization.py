@@ -322,3 +322,47 @@ class TestOrganizationProfile:
             json={"name": "Hack"},
         )
         assert response.status_code == 403
+
+
+class TestOrganizationWaitlist:
+    """PATCH /api/v1/organizations/{id}/waitlist (org admin)."""
+
+    async def test_org_admin_updates_waitlist(
+        self,
+        org_admin_client: AsyncClient,
+        test_organization: dict,
+    ):
+        org_id = test_organization["id"]
+        response = await org_admin_client.patch(
+            f"/api/v1/organizations/{org_id}/waitlist",
+            json={"max_waitlist": 42},
+        )
+        assert response.status_code == 200
+        assert response.json()["max_waitlist"] == 42
+
+    async def test_rejects_above_ceiling(
+        self,
+        org_admin_client: AsyncClient,
+        test_organization: dict,
+    ):
+        org_id = test_organization["id"]
+        response = await org_admin_client.patch(
+            f"/api/v1/organizations/{org_id}/waitlist",
+            json={"max_waitlist": 100},
+        )
+        assert response.status_code == 422
+
+    async def test_forbidden_for_org_admin_on_other_org(
+        self, org_admin_client: AsyncClient, admin_client: AsyncClient
+    ):
+        other = await admin_client.post(
+            "/api/v1/organizations/",
+            json={"name": "Other WL", "slug": "other-org-waitlist"},
+        )
+        assert other.status_code == 201
+        other_id = other.json()["id"]
+        response = await org_admin_client.patch(
+            f"/api/v1/organizations/{other_id}/waitlist",
+            json={"max_waitlist": 5},
+        )
+        assert response.status_code == 403

@@ -33,6 +33,7 @@ const mockGet = jest.fn();
 const mockUpdateTimezone = jest.fn();
 const mockUpdateProfile = jest.fn();
 const mockUpdatePublicFlag = jest.fn();
+const mockUpdateWaitlist = jest.fn();
 
 jest.mock('@/lib/api/endpoints/organizations', () => ({
   organizationsApi: {
@@ -40,6 +41,7 @@ jest.mock('@/lib/api/endpoints/organizations', () => ({
     updateTimezone: (...args: unknown[]) => mockUpdateTimezone(...args),
     updateProfile: (...args: unknown[]) => mockUpdateProfile(...args),
     updatePublicFlag: (...args: unknown[]) => mockUpdatePublicFlag(...args),
+    updateWaitlist: (...args: unknown[]) => mockUpdateWaitlist(...args),
     uploadIcon: jest.fn(),
     deleteIcon: jest.fn(),
   },
@@ -60,6 +62,7 @@ const sampleOrg = {
   slug: 'leiden-rpg',
   is_public: false,
   timezone: 'Europe/Amsterdam',
+  max_waitlist: 99,
   icon_url: null,
   created_at: '2026-01-01T00:00:00Z',
 };
@@ -82,6 +85,9 @@ describe('AdminOrganizationSettingsPage', () => {
     mockUpdatePublicFlag.mockResolvedValue({
       data: { ...sampleOrg, is_public: true },
     });
+    mockUpdateWaitlist.mockResolvedValue({
+      data: { ...sampleOrg, max_waitlist: 50 },
+    });
   });
 
   it('shows editable name after load', async () => {
@@ -100,11 +106,23 @@ describe('AdminOrganizationSettingsPage', () => {
     await screen.findByDisplayValue('Leiden RPG');
     const nameInput = screen.getByDisplayValue('Leiden RPG');
     fireEvent.change(nameInput, { target: { value: 'New Name' } });
-    fireEvent.click(screen.getByRole('button', { name: 'save' }));
+    fireEvent.click(screen.getAllByRole('button', { name: 'save' })[0]);
     await waitFor(() => {
       expect(mockUpdateProfile).toHaveBeenCalledWith('org-1', { name: 'New Name' });
     });
     expect(mockSetActiveOrgBySlug).toHaveBeenCalledWith('new-name');
+  });
+
+  it('saves waitlist limit when changed', async () => {
+    render(<AdminOrganizationSettingsPage />);
+    await screen.findByDisplayValue('Leiden RPG');
+    const waitlistInput = screen.getByDisplayValue('99');
+    fireEvent.change(waitlistInput, { target: { value: '50' } });
+    const saveButtons = screen.getAllByRole('button', { name: 'save' });
+    fireEvent.click(saveButtons[1]);
+    await waitFor(() => {
+      expect(mockUpdateWaitlist).toHaveBeenCalledWith('org-1', 50);
+    });
   });
 
   it('updates timezone on change', async () => {

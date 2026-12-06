@@ -13,7 +13,11 @@ from app.services.messaging.digest_renderer import (
     escape_discord_markdown,
     escape_telegram_html,
 )
-from app.services.messaging.digest_text import LANG_SEPARATOR, STRINGS_BY_TYPE
+from app.services.messaging.digest_text import (
+    LANG_SEPARATOR,
+    STRINGS_BY_TYPE,
+    day_before_seats_full,
+)
 from app.services.messaging.digest_types import OrgMessageDigest
 
 RenderStyle = Literal["whatsapp", "discord", "telegram"]
@@ -42,7 +46,7 @@ def _cancellation_lines(digest: OrgMessageDigest, lang: str) -> List[str]:
 def _seat_label(row, lang: str, message_type: MessageType) -> str:
     strings = STRINGS_BY_TYPE[message_type][lang]
     if message_type == MessageType.DAY_BEFORE_REMINDER and row.is_full:
-        return strings["seats_full"].format(total=row.max_players)
+        return day_before_seats_full(lang, row.max_players)
     available = row.max_players - row.confirmed_count
     return strings["seats"].format(available=available, total=row.max_players)
 

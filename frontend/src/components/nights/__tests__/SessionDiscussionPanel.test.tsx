@@ -73,6 +73,15 @@ describe('SessionDiscussionPanel', () => {
     });
   });
 
+  it('places discussion email opt-in in the chat header', async () => {
+    render(<SessionDiscussionPanel nightTableId="table-1" />);
+    await waitFor(() => {
+      expect(screen.getByTestId('discussion-chat-header')).toBeInTheDocument();
+    });
+    const header = screen.getByTestId('discussion-chat-header');
+    expect(header).toContainElement(screen.getByLabelText('discussionEmailOptIn'));
+  });
+
   it('aligns own messages on the end and others on the start', async () => {
     render(<SessionDiscussionPanel nightTableId="table-1" />);
     await waitFor(() => {

@@ -140,17 +140,43 @@ export function SessionDiscussionPanel({ nightTableId }: SessionDiscussionPanelP
     return <p className="text-sm text-slate-500">{t('discussionLoading')}</p>;
   }
 
+  const emailOptIn = (
+    <Checkbox
+      id={`discussion-email-${nightTableId}`}
+      label={t('discussionEmailOptIn')}
+      checked={!thread.discussion_email_muted}
+      onChange={(e) => void toggleMute(!e.target.checked)}
+      title={t('discussionEmailOptInHint')}
+      className="h-3.5 w-3.5"
+    />
+  );
+
   return (
     <div className="flex flex-col gap-3">
-      {thread.read_only && (
-        <p className="text-sm text-slate-500 dark:text-slate-400">{t('discussionReadOnly')}</p>
-      )}
-
-      <div
-        ref={scrollRef}
-        className="max-h-96 overflow-y-auto rounded-lg border border-slate-200 bg-slate-50/50 p-3 dark:border-slate-700 dark:bg-slate-900/40"
-        aria-label={t('discussionTab')}
-      >
+      <div className="overflow-hidden rounded-lg border border-slate-200 bg-slate-50/50 dark:border-slate-700 dark:bg-slate-900/40">
+        <div
+          data-testid="discussion-chat-header"
+          className="flex flex-wrap items-start justify-end gap-x-3 gap-y-2 border-b border-slate-200 px-3 py-2 dark:border-slate-700"
+        >
+          {thread.read_only && (
+            <p className="mr-auto text-sm text-slate-500 dark:text-slate-400">
+              {t('discussionReadOnly')}
+            </p>
+          )}
+          <div className="ml-auto shrink-0 max-w-full [&_label]:text-xs [&_.ml-3]:ml-2">
+            {emailOptIn}
+          </div>
+        </div>
+        {muteError && (
+          <p className="px-3 pt-2 text-right text-sm text-red-600 dark:text-red-400" role="alert">
+            {muteError}
+          </p>
+        )}
+        <div
+          ref={scrollRef}
+          className="max-h-96 overflow-y-auto p-3"
+          aria-label={t('discussionTab')}
+        >
         <ul className="space-y-3">
           {thread.posts.length === 0 ? (
             <li className="py-8 text-center text-sm text-slate-500">{t('discussionEmpty')}</li>
@@ -165,6 +191,7 @@ export function SessionDiscussionPanel({ nightTableId }: SessionDiscussionPanelP
             ))
           )}
         </ul>
+        </div>
       </div>
 
       {thread.can_post && (
@@ -198,18 +225,6 @@ export function SessionDiscussionPanel({ nightTableId }: SessionDiscussionPanelP
             </p>
           )}
         </div>
-      )}
-
-      <Checkbox
-        id={`discussion-email-${nightTableId}`}
-        label={t('discussionEmailOptIn')}
-        checked={!thread.discussion_email_muted}
-        onChange={(e) => void toggleMute(!e.target.checked)}
-      />
-      {muteError && (
-        <p className="text-sm text-red-600 dark:text-red-400" role="alert">
-          {muteError}
-        </p>
       )}
     </div>
   );
