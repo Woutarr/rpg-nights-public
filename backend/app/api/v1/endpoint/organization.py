@@ -27,6 +27,7 @@ from app.domain.organization.schemas import (
     OrganizationRead,
     OrganizationTimezoneUpdate,
     OrganizationUpdate,
+    OrganizationWaitlistUpdate,
 )
 from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.domain.user.entity import User
@@ -312,6 +313,42 @@ async def update_organization_timezone(
         entity_id=organization_id,
         old_data={"timezone": old_tz},
         new_data={"timezone": body.timezone},
+    )
+    await db.commit()
+    await db.refresh(organization)
+    return organization_to_read(organization)
+
+
+@router.patch("/{organization_id}/waitlist", response_model=OrganizationRead)
+async def update_organization_waitlist(
+    organization_id: UUID,
+    body: OrganizationWaitlistUpdate,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_admin),
+):
+    """Org admin sets maximum waitlist spots per full table."""
+    result = await db.execute(
+        select(Organization).where(Organization.id == organization_id)
+    )
+    organization = result.scalar_one_or_none()
+
+    if not organization:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+
+    await assert_same_organization(current_user, organization_id, db)
+    old_max = organization.max_waitlist
+    organization.max_waitlist = body.max_waitlist
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="UPDATE",
+        entity_type="organization",
+        entity_id=organization_id,
+        old_data={"max_waitlist": old_max},
+        new_data={"max_waitlist": body.max_waitlist},
     )
     await db.commit()
     await db.refresh(organization)

@@ -5,17 +5,48 @@ from app.domain.messaging.enums import MessageType
 
 LANG_SEPARATOR = "\n\n---\n\n"
 
+
+def open_seat_header(lang: str, table_count: int) -> str:
+    if lang == "nl":
+        if table_count == 1:
+            return "De volgende tafel is vandaag vrijgekomen:"
+        return "De volgende tafels zijn vandaag vrijgekomen:"
+    if table_count == 1:
+        return "The following table opened up today:"
+    return "The following tables opened up today:"
+
+
+def open_seat_overflow(lang: str, count: int, url: str) -> str:
+    if lang == "nl":
+        if count == 1:
+            return f"...en nog 1 tafel: {url}"
+        return f"...en nog {count} tafels: {url}"
+    if count == 1:
+        return f"...and 1 more table: {url}"
+    return f"...and {count} more tables: {url}"
+
+
+def day_before_seats_full(lang: str, total: int) -> str:
+    if lang == "nl":
+        if total == 1:
+            return "Vol (1 speler)"
+        return f"Vol ({total} spelers)"
+    if total == 1:
+        return "Full (1 player)"
+    return f"Full ({total} players)"
+
+
+def _open_seat_table_count(digest) -> int:
+    return sum(len(group.tables) for group in digest.venue_groups)
+
+
 OPEN_SEAT_STRINGS = {
     "en": {
-        "header": "The following table(s) opened up today:",
         "seats": "{available}/{total} available",
-        "overflow": "...and {count} more tables: {url}",
         "test_prefix": "[Test] ",
     },
     "nl": {
-        "header": "De volgende tafel(s) zijn vandaag vrijgekomen:",
         "seats": "{available}/{total} beschikbaar",
-        "overflow": "...en nog {count} tafels: {url}",
         "test_prefix": "[Test] ",
     },
 }
@@ -73,14 +104,12 @@ DAY_BEFORE_STRINGS = {
     "en": {
         "header": "Tomorrow's lineup ({date}):",
         "seats": "{available}/{total} available",
-        "seats_full": "Full ({total} players)",
         "overflow": "...and {count} more: {url}",
         "test_prefix": "[Test] ",
     },
     "nl": {
         "header": "Line-up morgen ({date}):",
         "seats": "{available}/{total} beschikbaar",
-        "seats_full": "Vol ({total} spelers)",
         "overflow": "...en nog {count}: {url}",
         "test_prefix": "[Test] ",
     },

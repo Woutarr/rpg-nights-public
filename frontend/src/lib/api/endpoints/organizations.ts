@@ -10,6 +10,7 @@ export interface Organization {
   timezone: string;
   gm_credit_per_session?: number;
   gm_credits_enabled?: boolean;
+  max_waitlist?: number;
   icon_url?: string | null;
   created_at: string;
   updated_at?: string | null;
@@ -102,6 +103,11 @@ export const organizationsApi = {
 
   updateProfile: (id: string, data: { name: string }) =>
     api.patch<Organization>(`/api/v1/organizations/${id}/profile`, data),
+
+  updateWaitlist: (id: string, max_waitlist: number) =>
+    api.patch<Organization>(`/api/v1/organizations/${id}/waitlist`, {
+      max_waitlist,
+    }),
 
   listMembers: (organizationId: string) =>
     api.get<OrganizationMember[]>(`/api/v1/organizations/${organizationId}/members`),

@@ -382,16 +382,27 @@ export const nightsApi = {
     api.get<Venue[]>(`/api/v1/nights/organizations/${organizationId}/venues`),
   createVenue: (data: { organization_id: string; name: string; address?: string }) =>
     api.post<Venue>('/api/v1/nights/venues', data),
+  updateVenue: (
+    venueId: string,
+    data: { name?: string; address?: string | null }
+  ) => api.patch<Venue>(`/api/v1/nights/venues/${venueId}`, data),
+  deleteVenue: (venueId: string) =>
+    api.delete<void>(`/api/v1/nights/venues/${venueId}`),
   listRooms: (venueId: string) =>
     api.get<Room[]>(`/api/v1/nights/venues/${venueId}/rooms`),
   createRoom: (data: { venue_id: string; name: string }) =>
     api.post<Room>('/api/v1/nights/rooms', data),
+  updateRoom: (roomId: string, data: { name?: string }) =>
+    api.patch<Room>(`/api/v1/nights/rooms/${roomId}`, data),
+  deleteRoom: (roomId: string) => api.delete<void>(`/api/v1/nights/rooms/${roomId}`),
   listRoomTables: (roomId: string) =>
     api.get<RoomTable[]>(`/api/v1/nights/rooms/${roomId}/tables`),
   createRoomTable: (data: { room_id: string; label: string; max_players?: number }) =>
     api.post<RoomTable>('/api/v1/nights/room-tables', data),
   updateRoomTable: (roomTableId: string, data: { label?: string; max_players?: number }) =>
     api.patch<RoomTable>(`/api/v1/nights/room-tables/${roomTableId}`, data),
+  deleteRoomTable: (roomTableId: string) =>
+    api.delete<void>(`/api/v1/nights/room-tables/${roomTableId}`),
 
   listSeries: () => api.get<NightSeries[]>('/api/v1/nights/series'),
   listSeriesScheduleConflicts: (organizationId: string) =>

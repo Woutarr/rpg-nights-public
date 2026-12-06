@@ -1512,7 +1512,6 @@ async def _plant_table(
         min_age=spec.min_age,
         min_players=spec.min_players,
         max_players=spec.max_players,
-        max_waitlist=2,
         status=spec.status,
         cancelled_at=cancelled_at,
         room_table_reserved_at=now if published else None,

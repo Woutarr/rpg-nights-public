@@ -50,6 +50,11 @@ class OrganizationTimezoneUpdate(BaseModel):
     timezone: str = Field(..., min_length=1, max_length=64)
 
 
+class OrganizationWaitlistUpdate(BaseModel):
+    """Org admin sets maximum waitlist spots per full table."""
+    max_waitlist: int = Field(..., ge=0, le=99)
+
+
 class OrganizationProfileUpdate(BaseModel):
     """Org admin may change the public display name; slug is derived server-side."""
     name: str = Field(..., min_length=1, max_length=255)
@@ -67,6 +72,7 @@ class OrganizationRead(OrganizationBase):
     is_public: bool = False
     gm_credits_enabled: bool = True
     gm_credit_per_session: int = 1
+    max_waitlist: int = 99
     icon_url: Optional[str] = None
     created_at: datetime
     updated_at: Optional[datetime] = None

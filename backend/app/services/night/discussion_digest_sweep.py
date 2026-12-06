@@ -98,27 +98,23 @@ async def mark_discussion_seen(
     await db.flush()
 
 
-def _notify_threshold(cursor: Optional[SessionDiscussionCursor]) -> datetime:
-    seen = cursor.last_seen_at if cursor else _EPOCH
-    notified = cursor.last_notified_at if cursor else None
-    if notified and notified > seen:
-        return notified
-    return seen
-
-
 async def _has_unnotified_posts_from_others(
     db: AsyncSession,
     night_table_id: UUID,
     user_id: UUID,
     cursor: Optional[SessionDiscussionCursor],
 ) -> bool:
-    threshold = _notify_threshold(cursor)
+    seen = cursor.last_seen_at if cursor else _EPOCH
+    notified = cursor.last_notified_at if cursor else None
+    # Already emailed and they have not opened the thread since; do not nag again.
+    if notified is not None and notified >= seen:
+        return False
     stmt = select(
         exists().where(
             and_(
                 SessionDiscussionPost.night_table_id == night_table_id,
                 SessionDiscussionPost.author_user_id != user_id,
-                SessionDiscussionPost.created_at > threshold,
+                SessionDiscussionPost.created_at > seen,
             )
         )
     )

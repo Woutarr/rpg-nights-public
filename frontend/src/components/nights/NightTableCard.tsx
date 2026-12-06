@@ -98,7 +98,8 @@ export function NightTableCard({
                     confirmed: table.confirmed_count,
                     max: table.max_players ?? 0,
                   })}
-              {table.waitlist_count > 0 && ` · ${table.waitlist_count} waitlist`}
+              {table.waitlist_count > 0 &&
+                ` · ${tTable('waitlistCount', { count: table.waitlist_count })}`}
             </p>
 
             {isAuthenticated && table.host && (

@@ -56,7 +56,7 @@ A series is the repeating (or one-off) night players see under **Game nights**.
 - **Start time** and **end time** in the club timezone.
 - Optional series **minimum age** and **maximum age** (hosts can only tighten these on a table).
 - **Venues for this series**: all organisation venues, or selected tables only.
-- **Enable waitlist when tables are full**, and an optional **maximum waitlist spots**.
+- **Enable waitlist when tables are full** (maximum waitlist size is set under **Organisation settings**).
 - **Dates open for players** (1–4): how many upcoming dates in that series are visible automatically.
 - **Players pay for sessions in this series**.
 
@@ -110,6 +110,7 @@ Hosts spend credits from **My credits**. See the [game master guide](gm.md).
 
 - **Display name** — shown in the header and on club pages. Saving a new name also regenerates the invite **slug** (`/{language}/{slug}/…`), so existing invite links change.
 - **Header icon** — square PNG, JPEG, or WebP, up to 512 KB, shown at 40×40 pixels beside the club name. Without an icon, a generated dice icon is used.
+- **Waitlist size** — maximum players who can join the waitlist when a table is full (0–99). Default is 99.
 - **Event timezone** — night times are stored in UTC and shown in this timezone.
 - **Homepage visibility** — **Public on game nights** lists the club for guests on the home page. **Hidden from game nights** shows it only to members and super admins.
 

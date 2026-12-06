@@ -252,7 +252,6 @@ async def test_next_hour_sends_only_new_unseen_posts(
         "Hour one",
         hour_one - timedelta(minutes=30),
     )
-    discussion = SessionDiscussionService(db_session)
 
     with patch(
         "app.services.night.discussion_digest_sweep.get_email_backend"
@@ -295,6 +294,85 @@ async def test_next_hour_sends_only_new_unseen_posts(
                 == 0
             )
             hour_three = hour_two + timedelta(hours=1)
+            assert (
+                await run_discussion_digest_for_org(
+                    db_session,
+                    UUID(night_stack["organization_id"]),
+                    hour_three,
+                    force=False,
+                )
+                == 0
+            )
+    assert send.await_count == 1
+
+
+@pytest.mark.asyncio
+async def test_second_mail_only_after_user_opens_thread(
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+    second_test_user: dict,
+):
+    gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    gm_user = await db_session.get(User, UUID(test_user["id"]))
+    player = await db_session.get(User, UUID(second_test_user["id"]))
+    table = await _published_table(db_session, night_stack, gm_user)
+    await NightService(db_session).book_table(table.id, player)
+    await db_session.commit()
+
+    hour_one = datetime(2026, 6, 15, 11, 5, tzinfo=ZoneInfo("Europe/Amsterdam")).astimezone(
+        ZoneInfo("UTC")
+    )
+    hour_two = hour_one + timedelta(hours=1)
+    hour_three = hour_two + timedelta(hours=1)
+    await _add_post(
+        db_session,
+        table.id,
+        gm_user.id,
+        "First batch",
+        hour_one - timedelta(minutes=30),
+    )
+
+    with patch(
+        "app.services.night.discussion_digest_sweep.get_email_backend"
+    ) as backend_factory:
+        send = AsyncMock(return_value=True)
+        backend_factory.return_value.send = send
+        with patch("app.core.config.settings.EMAIL_ENABLED", True):
+            assert (
+                await run_discussion_digest_for_org(
+                    db_session,
+                    UUID(night_stack["organization_id"]),
+                    hour_one,
+                    force=False,
+                )
+                == 1
+            )
+            await _add_post(
+                db_session,
+                table.id,
+                gm_user.id,
+                "While away",
+                hour_two - timedelta(minutes=20),
+            )
+            assert (
+                await run_discussion_digest_for_org(
+                    db_session,
+                    UUID(night_stack["organization_id"]),
+                    hour_two,
+                    force=False,
+                )
+                == 0
+            )
+            await mark_discussion_seen(db_session, table.id, player.id)
+            await db_session.commit()
+            await _add_post(
+                db_session,
+                table.id,
+                gm_user.id,
+                "After they looked",
+                hour_three - timedelta(minutes=15),
+            )
             assert (
                 await run_discussion_digest_for_org(
                     db_session,

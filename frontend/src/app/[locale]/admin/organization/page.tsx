@@ -31,12 +31,15 @@ export default function AdminOrganizationSettingsPage() {
   const [uploading, setUploading] = useState(false);
   const [savingTimezone, setSavingTimezone] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
+  const [savingWaitlist, setSavingWaitlist] = useState(false);
+  const [waitlistDraft, setWaitlistDraft] = useState('99');
   const [togglingPublic, setTogglingPublic] = useState(false);
 
   const load = useCallback(async () => {
     if (!lockedOrgId) {
       setOrg(null);
       setNameDraft('');
+      setWaitlistDraft('99');
       setLoading(false);
       return;
     }
@@ -50,6 +53,7 @@ export default function AdminOrganizationSettingsPage() {
     const data = res.data ?? null;
     setOrg(data);
     setNameDraft(data?.name ?? '');
+    setWaitlistDraft(String(data?.max_waitlist ?? 99));
   }, [lockedOrgId, showError]);
 
   useEffect(() => {
@@ -57,6 +61,11 @@ export default function AdminOrganizationSettingsPage() {
   }, [load]);
 
   const profileDirty = org ? nameDraft.trim() !== org.name : false;
+  const waitlistValue = Number.parseInt(waitlistDraft, 10);
+  const waitlistDirty =
+    org != null &&
+    Number.isFinite(waitlistValue) &&
+    waitlistValue !== (org.max_waitlist ?? 99);
 
   const onFileChosen = async (file: File | undefined) => {
     if (!file || !lockedOrgId) return;
@@ -110,6 +119,26 @@ export default function AdminOrganizationSettingsPage() {
       }
     }
     showSuccess(t('profileSaved'));
+  };
+
+  const saveWaitlist = async () => {
+    if (!org || !waitlistDirty) return;
+    if (!Number.isFinite(waitlistValue) || waitlistValue < 0 || waitlistValue > 99) {
+      showError(t('waitlistHint'));
+      return;
+    }
+    setSavingWaitlist(true);
+    const res = await organizationsApi.updateWaitlist(org.id, waitlistValue);
+    setSavingWaitlist(false);
+    if (res.error) {
+      showError(apiErrorMessage(res.error));
+      return;
+    }
+    if (res.data) {
+      setOrg(res.data);
+      setWaitlistDraft(String(res.data.max_waitlist ?? 99));
+    }
+    showSuccess(t('waitlistSaved'));
   };
 
   const saveTimezone = async (timezone: string) => {
@@ -224,6 +253,30 @@ export default function AdminOrganizationSettingsPage() {
             </Button>
           ) : null}
         </div>
+      </Card>
+
+      <Card className="p-6 space-y-4">
+        <h2 className="text-sm font-semibold text-slate-900 dark:text-white">{t('waitlistTitle')}</h2>
+        <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+          {t('waitlistHint')}
+        </p>
+        <Input
+          label={t('waitlistTitle')}
+          type="number"
+          min={0}
+          max={99}
+          value={waitlistDraft}
+          onChange={(e) => setWaitlistDraft(e.target.value)}
+          disabled={loading || !org}
+        />
+        <Button
+          type="button"
+          disabled={loading || savingWaitlist || !org || !waitlistDirty}
+          isLoading={savingWaitlist}
+          onClick={() => void saveWaitlist()}
+        >
+          {tc('save')}
+        </Button>
       </Card>
 
       <Card className="p-6 space-y-4">

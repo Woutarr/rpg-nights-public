@@ -5,7 +5,13 @@ from typing import List, Literal, Tuple
 from urllib.parse import quote
 
 from app.core.config import settings
-from app.services.messaging.digest_text import DIGEST_STRINGS, LANG_SEPARATOR
+from app.services.messaging.digest_text import (
+    DIGEST_STRINGS,
+    LANG_SEPARATOR,
+    open_seat_header,
+    open_seat_overflow,
+    _open_seat_table_count,
+)
 from app.services.messaging.digest_types import DigestTableRow, OpenSeatDigest
 
 RenderStyle = Literal["whatsapp", "discord", "telegram"]
@@ -73,8 +79,8 @@ def _language_section(
     style: RenderStyle,
     multivenue: bool,
 ) -> str:
-    strings = DIGEST_STRINGS[lang]
-    lines = [strings["header"]]
+    table_count = _open_seat_table_count(digest)
+    lines = [open_seat_header(lang, table_count)]
     for group in digest.venue_groups:
         if multivenue:
             lines.append(_venue_header(group.venue_name, style))
@@ -89,11 +95,12 @@ def _build_atomic_blocks(
     style: RenderStyle,
 ) -> List[Tuple[BlockKind, str]]:
     multivenue = len(digest.venue_groups) > 1
+    table_count = _open_seat_table_count(digest)
     blocks: List[Tuple[BlockKind, str]] = []
     for lang_index, lang in enumerate(languages):
         if lang_index > 0:
             blocks.append(("lang_break", LANG_SEPARATOR))
-        blocks.append(("header", DIGEST_STRINGS[lang]["header"]))
+        blocks.append(("header", open_seat_header(lang, table_count)))
         for group in digest.venue_groups:
             if multivenue:
                 blocks.append(("venue", _venue_header(group.venue_name, style)))
@@ -199,9 +206,10 @@ def render_open_seat_digest(
     omitted = table_total - included
     if omitted > 0:
         overflow_lang = languages[0]
-        overflow = DIGEST_STRINGS[overflow_lang]["overflow"].format(
-            count=omitted,
-            url=_org_nights_url(digest.org_slug, overflow_lang),
+        overflow = open_seat_overflow(
+            overflow_lang,
+            omitted,
+            _org_nights_url(digest.org_slug, overflow_lang),
         )
         if len(parts) >= max_parts:
             parts[-1] = overflow
