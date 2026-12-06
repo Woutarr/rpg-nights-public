@@ -5,27 +5,22 @@ import nl from '../../../messages/nl.json';
 describe('message catalog count plurals', () => {
   const tEnNightTable = createTranslator({
     locale: 'en',
-    namespace: 'NightTable',
     messages: en.NightTable,
   });
   const tNlNightTable = createTranslator({
     locale: 'nl',
-    namespace: 'NightTable',
     messages: nl.NightTable,
   });
   const tEnNights = createTranslator({
     locale: 'en',
-    namespace: 'Nights',
     messages: en.Nights,
   });
   const tNlNights = createTranslator({
     locale: 'nl',
-    namespace: 'Nights',
     messages: nl.Nights,
   });
   const tEnCredits = createTranslator({
     locale: 'en',
-    namespace: 'MyCredits',
     messages: en.MyCredits,
   });
 
