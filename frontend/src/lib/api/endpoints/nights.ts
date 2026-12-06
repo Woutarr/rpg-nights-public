@@ -314,6 +314,7 @@ export interface NightHistoryDetail extends NightHistoryItem {
   description?: string | null;
   language?: string | null;
   min_age?: number | null;
+  max_age?: number | null;
   min_players?: number | null;
   max_players?: number | null;
   host: NightHistoryParticipant;

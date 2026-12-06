@@ -185,7 +185,7 @@ export default function AdminOrganizationSettingsPage() {
             <OrgHeaderIcon src={org.icon_url} alt={org.name} />
           ) : (
             <div className="flex items-center gap-3">
-              <AppDiceIcon seed={org.id} />
+              <AppDiceIcon seed={org?.id} />
               <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
                 {t('noIcon')}
               </span>

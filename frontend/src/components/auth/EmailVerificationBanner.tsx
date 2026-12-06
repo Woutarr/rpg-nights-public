@@ -4,6 +4,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { authApi } from '@/lib/api/endpoints/auth';
+import { apiErrorMessage } from '@/lib/api/client';
 import { Button } from '@/components/ui';
 
 export function EmailVerificationBanner() {
@@ -39,11 +40,16 @@ export function EmailVerificationBanner() {
       } else if (response.error) {
         // Check if rate limited
         if (response.error.status === 429) {
-          const match = response.error.detail?.match(/(\d+)/);
+          const detail =
+            typeof response.error.detail === 'string' ? response.error.detail : '';
+          const match = detail.match(/(\d+)/);
           const seconds = match ? parseInt(match[1], 10) : 60;
           setCooldown(seconds);
         }
-        setMessage({ type: 'error', text: response.error.detail || response.error.message });
+        setMessage({
+          type: 'error',
+          text: apiErrorMessage(response.error),
+        });
       }
     } catch {
       setMessage({ type: 'error', text: t('verificationFailed') });

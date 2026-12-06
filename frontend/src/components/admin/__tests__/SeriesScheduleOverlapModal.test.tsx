@@ -1,5 +1,4 @@
-import { render, screen } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
+import { fireEvent, render, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { SeriesScheduleOverlapModal } from '@/components/admin/SeriesScheduleOverlapModal';
 
@@ -77,11 +76,10 @@ describe('SeriesScheduleOverlapModal', () => {
     expect(screen.getByText('Dragon Heist')).toBeInTheDocument();
   });
 
-  it('does not call close handlers until user chooses them', async () => {
-    const user = userEvent.setup();
+  it('does not call close handlers until user chooses them', () => {
     const { onChooseCloseOwn } = renderModal('warn');
     expect(onChooseCloseOwn).not.toHaveBeenCalled();
-    await user.click(screen.getByRole('button', { name: 'Close on this series' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Close on this series' }));
     expect(onChooseCloseOwn).toHaveBeenCalledWith('other-1', 'Monthly RPG');
   });
 });

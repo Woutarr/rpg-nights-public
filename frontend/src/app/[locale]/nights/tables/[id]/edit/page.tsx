@@ -44,6 +44,7 @@ export default function EditNightTablePage() {
   const orgSlug = useOptionalOrg()?.slug;
   const scoped = (path: string) => scopedPath(orgSlug, path);
   const occurrenceSectionRef = useRef<HTMLDivElement>(null);
+  const [fieldErrors, setFieldErrors] = useState<NightTableSessionFieldErrors>({});
 
   useScrollToFieldErrors(fieldErrors);
 
@@ -71,7 +72,6 @@ export default function EditNightTablePage() {
   const [savedRoomTableId, setSavedRoomTableId] = useState('');
   const [loadError, setLoadError] = useState('');
   const [formError, setFormError] = useState('');
-  const [fieldErrors, setFieldErrors] = useState<NightTableSessionFieldErrors>({});
   const [loading, setLoading] = useState(true);
   const [overlapModalOpen, setOverlapModalOpen] = useState(false);
   const [holdDialogOpen, setHoldDialogOpen] = useState(false);

@@ -50,7 +50,10 @@ export default function VerifyEmailChangePage() {
         } else {
           setState('error');
           // Always use translated messages (backend returns English)
-          if (response.error?.detail?.includes('expired')) {
+          if (
+            typeof response.error?.detail === 'string' &&
+            response.error.detail.includes('expired')
+          ) {
             setErrorMessage(t('emailChangeExpired'));
           } else {
             setErrorMessage(t('emailChangeFailedMessage'));
