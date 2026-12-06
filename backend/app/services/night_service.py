@@ -109,6 +109,32 @@ class NightService:
         await self.db.refresh(venue)
         return venue
 
+    async def update_venue(
+        self,
+        venue_id: UUID,
+        *,
+        name: Optional[str] = None,
+        address: object = "__unset__",
+    ) -> Venue:
+        venue = await self.db.get(Venue, venue_id)
+        if venue is None:
+            raise HTTPException(status_code=404, detail="Venue not found")
+        if name is not None:
+            venue.name = name
+        if address != "__unset__":
+            venue.address = address if address else None
+        await self.db.commit()
+        await self.db.refresh(venue)
+        return venue
+
+    async def delete_venue(self, venue_id: UUID) -> None:
+        venue = await self.db.get(Venue, venue_id)
+        if venue is None:
+            raise HTTPException(status_code=404, detail="Venue not found")
+        await self._assert_no_sessions_on_venue(venue_id)
+        await self.db.delete(venue)
+        await self.db.commit()
+
     async def list_rooms(self, venue_id: UUID) -> list[Room]:
         result = await self.db.execute(
             select(Room).where(Room.venue_id == venue_id).order_by(Room.name)
@@ -121,6 +147,24 @@ class NightService:
         await self.db.commit()
         await self.db.refresh(room)
         return room
+
+    async def update_room(self, room_id: UUID, *, name: Optional[str] = None) -> Room:
+        room = await self.db.get(Room, room_id)
+        if room is None:
+            raise HTTPException(status_code=404, detail="Room not found")
+        if name is not None:
+            room.name = name
+        await self.db.commit()
+        await self.db.refresh(room)
+        return room
+
+    async def delete_room(self, room_id: UUID) -> None:
+        room = await self.db.get(Room, room_id)
+        if room is None:
+            raise HTTPException(status_code=404, detail="Room not found")
+        await self._assert_no_sessions_on_room(room_id)
+        await self.db.delete(room)
+        await self.db.commit()
 
     async def list_room_tables(self, room_id: UUID) -> list[RoomTable]:
         result = await self.db.execute(
@@ -153,6 +197,64 @@ class NightService:
         await self.db.commit()
         await self.db.refresh(table)
         return table
+
+    async def delete_room_table(self, room_table_id: UUID) -> None:
+        table = await self.db.get(RoomTable, room_table_id)
+        if table is None:
+            raise HTTPException(status_code=404, detail="Room table not found")
+        await self._assert_no_sessions_on_room_table(room_table_id)
+        await self.db.delete(table)
+        await self.db.commit()
+
+    async def _room_table_ids_for_venue(self, venue_id: UUID) -> list[UUID]:
+        result = await self.db.execute(
+            select(RoomTable.id)
+            .join(Room, RoomTable.room_id == Room.id)
+            .where(Room.venue_id == venue_id)
+        )
+        return list(result.scalars().all())
+
+    async def _room_table_ids_for_room(self, room_id: UUID) -> list[UUID]:
+        result = await self.db.execute(
+            select(RoomTable.id).where(RoomTable.room_id == room_id)
+        )
+        return list(result.scalars().all())
+
+    async def _night_table_exists_for_room_tables(self, room_table_ids: list[UUID]) -> bool:
+        if not room_table_ids:
+            return False
+        result = await self.db.execute(
+            select(func.count())
+            .select_from(NightTable)
+            .where(
+                NightTable.room_table_id.in_(room_table_ids),
+                NightTable.room_table_id.is_not(None),
+            )
+        )
+        return (result.scalar_one() or 0) > 0
+
+    async def _assert_no_sessions_on_room_table(self, room_table_id: UUID) -> None:
+        if await self._night_table_exists_for_room_tables([room_table_id]):
+            raise HTTPException(
+                status_code=409,
+                detail="This table is still used by a session",
+            )
+
+    async def _assert_no_sessions_on_room(self, room_id: UUID) -> None:
+        ids = await self._room_table_ids_for_room(room_id)
+        if await self._night_table_exists_for_room_tables(ids):
+            raise HTTPException(
+                status_code=409,
+                detail="This room is still used by a session",
+            )
+
+    async def _assert_no_sessions_on_venue(self, venue_id: UUID) -> None:
+        ids = await self._room_table_ids_for_venue(venue_id)
+        if await self._night_table_exists_for_room_tables(ids):
+            raise HTTPException(
+                status_code=409,
+                detail="This venue is still used by a session",
+            )
 
     async def _room_table_organization_id(self, room_table_id: UUID) -> UUID:
         result = await self.db.execute(

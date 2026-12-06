@@ -28,6 +28,11 @@ class VenueRead(BaseModel):
     address: Optional[str] = None
 
 
+class VenueUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
+    address: Optional[str] = Field(None, max_length=500)
+
+
 class RoomCreate(BaseModel):
     venue_id: UUID
     name: str = Field(..., min_length=1, max_length=255)
@@ -39,6 +44,10 @@ class RoomRead(BaseModel):
     id: UUID
     venue_id: UUID
     name: str
+
+
+class RoomUpdate(BaseModel):
+    name: Optional[str] = Field(None, min_length=1, max_length=255)
 
 
 class RoomTableCreate(BaseModel):

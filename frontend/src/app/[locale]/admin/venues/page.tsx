@@ -1,32 +1,69 @@
 'use client';
 
-import { useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { Button, Input, Card, Select, Modal } from '@/components/ui';
+import { Button, Input, Card, Modal, ConfirmDialog } from '@/components/ui';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
 import { useToast } from '@/contexts/ToastContext';
-import { nightsApi, OrganizationSummary, Venue, Room, RoomTable } from '@/lib/api';
+import {
+  nightsApi,
+  OrganizationSummary,
+  Venue,
+  Room,
+  RoomTable,
+} from '@/lib/api';
 
-type AddModal = 'venue' | 'room' | 'table' | null;
+type VenueNode = Venue & {
+  rooms: RoomNode[];
+};
+
+type RoomNode = Room & {
+  tables: RoomTable[];
+};
+
+type EntityModal =
+  | { kind: 'venue'; mode: 'add' | 'edit'; venueId?: string }
+  | { kind: 'room'; mode: 'add' | 'edit'; venueId: string; roomId?: string }
+  | { kind: 'table'; mode: 'add' | 'edit'; roomId: string; tableId?: string }
+  | null;
+
+type DeleteTarget =
+  | { kind: 'venue'; id: string; name: string }
+  | { kind: 'room'; id: string; name: string }
+  | { kind: 'table'; id: string; label: string }
+  | null;
+
+async function loadVenueTree(organizationId: string): Promise<VenueNode[]> {
+  const venuesRes = await nightsApi.listVenues(organizationId);
+  if (!venuesRes.data?.length) return [];
+  return Promise.all(
+    venuesRes.data.map(async (venue) => {
+      const roomsRes = await nightsApi.listRooms(venue.id);
+      const rooms = await Promise.all(
+        (roomsRes.data ?? []).map(async (room) => {
+          const tablesRes = await nightsApi.listRoomTables(room.id);
+          return { ...room, tables: tablesRes.data ?? [] };
+        })
+      );
+      return { ...venue, rooms };
+    })
+  );
+}
 
 export default function AdminVenuesPage() {
   const t = useTranslations('Nights');
   const tCommon = useTranslations('Common');
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
   const { showError } = useToast();
-  const venueSelectLabelId = useId();
-  const roomSelectLabelId = useId();
   const [, setOrganizations] = useState<OrganizationSummary[]>([]);
   const [organizationId, setOrganizationId] = useState('');
-  const [venues, setVenues] = useState<Venue[]>([]);
-  const [venueId, setVenueId] = useState('');
-  const [rooms, setRooms] = useState<Room[]>([]);
-  const [roomId, setRoomId] = useState('');
-  const [tables, setTables] = useState<RoomTable[]>([]);
+  const [tree, setTree] = useState<VenueNode[]>([]);
+  const [isLoadingTree, setIsLoadingTree] = useState(false);
 
-  const [addModal, setAddModal] = useState<AddModal>(null);
+  const [entityModal, setEntityModal] = useState<EntityModal>(null);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget>(null);
   const [venueName, setVenueName] = useState('');
   const [venueAddress, setVenueAddress] = useState('');
   const [roomName, setRoomName] = useState('');
@@ -42,31 +79,23 @@ export default function AdminVenuesPage() {
     if (lockedOrgId) setOrganizationId(lockedOrgId);
   }, [lockedOrgId]);
 
-  useEffect(() => {
-    if (!organizationId) return;
-    nightsApi.listVenues(organizationId).then((r) => r.data && setVenues(r.data));
+  const refreshTree = useCallback(async () => {
+    if (!organizationId) {
+      setTree([]);
+      return;
+    }
+    setIsLoadingTree(true);
+    const next = await loadVenueTree(organizationId);
+    setTree(next);
+    setIsLoadingTree(false);
   }, [organizationId]);
 
   useEffect(() => {
-    if (venues.length === 1 && !venueId) setVenueId(venues[0].id);
-  }, [venues, venueId]);
+    void refreshTree();
+  }, [refreshTree]);
 
-  useEffect(() => {
-    if (!venueId) return;
-    nightsApi.listRooms(venueId).then((r) => r.data && setRooms(r.data));
-  }, [venueId]);
-
-  useEffect(() => {
-    if (rooms.length === 1 && !roomId) setRoomId(rooms[0].id);
-  }, [rooms, roomId]);
-
-  useEffect(() => {
-    if (!roomId) return;
-    nightsApi.listRoomTables(roomId).then((r) => r.data && setTables(r.data));
-  }, [roomId]);
-
-  const closeModal = () => {
-    setAddModal(null);
+  const closeEntityModal = () => {
+    setEntityModal(null);
     setVenueName('');
     setVenueAddress('');
     setRoomName('');
@@ -74,61 +103,144 @@ export default function AdminVenuesPage() {
     setTableMaxPlayers('6');
   };
 
+  const openVenueModal = (mode: 'add' | 'edit', venue?: VenueNode) => {
+    setVenueName(venue?.name ?? '');
+    setVenueAddress(venue?.address ?? '');
+    setEntityModal(
+      mode === 'edit' && venue
+        ? { kind: 'venue', mode: 'edit', venueId: venue.id }
+        : { kind: 'venue', mode: 'add' }
+    );
+  };
+
+  const openRoomModal = (
+    mode: 'add' | 'edit',
+    venueId: string,
+    room?: RoomNode
+  ) => {
+    setRoomName(room?.name ?? '');
+    setEntityModal(
+      mode === 'edit' && room
+        ? { kind: 'room', mode: 'edit', venueId, roomId: room.id }
+        : { kind: 'room', mode: 'add', venueId }
+    );
+  };
+
+  const openTableModal = (
+    mode: 'add' | 'edit',
+    roomId: string,
+    table?: RoomTable
+  ) => {
+    setTableLabel(table?.label ?? '');
+    setTableMaxPlayers(String(table?.max_players ?? 6));
+    setEntityModal(
+      mode === 'edit' && table
+        ? { kind: 'table', mode: 'edit', roomId, tableId: table.id }
+        : { kind: 'table', mode: 'add', roomId }
+    );
+  };
+
   const submitVenue = async () => {
-    if (!organizationId || !venueName.trim()) return;
+    if (!organizationId || !venueName.trim() || !entityModal || entityModal.kind !== 'venue') {
+      return;
+    }
     setIsSubmitting(true);
-    const res = await nightsApi.createVenue({
-      organization_id: organizationId,
-      name: venueName.trim(),
-      address: venueAddress.trim() || undefined,
-    });
+    const trimmedName = venueName.trim();
+    const trimmedAddress = venueAddress.trim();
+    let res;
+    if (entityModal.mode === 'add') {
+      res = await nightsApi.createVenue({
+        organization_id: organizationId,
+        name: trimmedName,
+        address: trimmedAddress || undefined,
+      });
+    } else if (entityModal.venueId) {
+      res = await nightsApi.updateVenue(entityModal.venueId, {
+        name: trimmedName,
+        address: trimmedAddress,
+      });
+    }
     setIsSubmitting(false);
-    if (res.error) {
+    if (res?.error) {
       showError(res.error.message);
       return;
     }
-    if (res.data) setVenueId(res.data.id);
-    const list = await nightsApi.listVenues(organizationId);
-    if (list.data) setVenues(list.data);
-    closeModal();
+    await refreshTree();
+    closeEntityModal();
   };
 
   const submitRoom = async () => {
-    if (!venueId || !roomName.trim()) return;
+    if (!roomName.trim() || !entityModal || entityModal.kind !== 'room') return;
     setIsSubmitting(true);
-    const res = await nightsApi.createRoom({ venue_id: venueId, name: roomName.trim() });
+    const trimmed = roomName.trim();
+    let res;
+    if (entityModal.mode === 'add') {
+      res = await nightsApi.createRoom({
+        venue_id: entityModal.venueId,
+        name: trimmed,
+      });
+    } else if (entityModal.roomId) {
+      res = await nightsApi.updateRoom(entityModal.roomId, { name: trimmed });
+    }
     setIsSubmitting(false);
-    if (res.error) {
+    if (res?.error) {
       showError(res.error.message);
       return;
     }
-    if (res.data) setRoomId(res.data.id);
-    const list = await nightsApi.listRooms(venueId);
-    if (list.data) setRooms(list.data);
-    closeModal();
+    await refreshTree();
+    closeEntityModal();
   };
 
   const submitTable = async () => {
-    if (!roomId || !tableLabel.trim()) return;
+    if (!tableLabel.trim() || !entityModal || entityModal.kind !== 'table') return;
     setIsSubmitting(true);
-    const res = await nightsApi.createRoomTable({
-      room_id: roomId,
-      label: tableLabel.trim(),
-      max_players: Number(tableMaxPlayers) || 6,
-    });
+    const label = tableLabel.trim();
+    const maxPlayers = Number(tableMaxPlayers) || 6;
+    let res;
+    if (entityModal.mode === 'add') {
+      res = await nightsApi.createRoomTable({
+        room_id: entityModal.roomId,
+        label,
+        max_players: maxPlayers,
+      });
+    } else if (entityModal.tableId) {
+      res = await nightsApi.updateRoomTable(entityModal.tableId, {
+        label,
+        max_players: maxPlayers,
+      });
+    }
     setIsSubmitting(false);
-    if (res.error) {
+    if (res?.error) {
       showError(res.error.message);
       return;
     }
-    const list = await nightsApi.listRoomTables(roomId);
-    if (list.data) setTables(list.data);
-    closeModal();
+    await refreshTree();
+    closeEntityModal();
+  };
+
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
+    setIsSubmitting(true);
+    let res;
+    if (deleteTarget.kind === 'venue') {
+      res = await nightsApi.deleteVenue(deleteTarget.id);
+    } else if (deleteTarget.kind === 'room') {
+      res = await nightsApi.deleteRoom(deleteTarget.id);
+    } else {
+      res = await nightsApi.deleteRoomTable(deleteTarget.id);
+    }
+    setIsSubmitting(false);
+    if (res?.error) {
+      showError(res.error.message);
+      return;
+    }
+    setDeleteTarget(null);
+    await refreshTree();
   };
 
   const modalFooter = (onSave: () => void, canSave: boolean) => (
     <div className="flex justify-end gap-3">
-      <Button type="button" variant="ghost" onClick={closeModal} disabled={isSubmitting}>
+      <Button type="button" variant="ghost" onClick={closeEntityModal} disabled={isSubmitting}>
         {tCommon('cancel')}
       </Button>
       <Button type="button" onClick={onSave} disabled={!canSave || isSubmitting} isLoading={isSubmitting}>
@@ -137,86 +249,174 @@ export default function AdminVenuesPage() {
     </div>
   );
 
+  const rowActions = (
+    onEdit: () => void,
+    onRemove: () => void,
+    extra?: ReactNode
+  ) => (
+    <div className="flex flex-wrap items-center gap-1 shrink-0">
+      {extra}
+      <Button type="button" size="sm" variant="ghost" onClick={onEdit}>
+        {tCommon('edit')}
+      </Button>
+      <Button type="button" size="sm" variant="ghost" onClick={onRemove}>
+        {t('remove')}
+      </Button>
+    </div>
+  );
+
+  const venueModalOpen = entityModal?.kind === 'venue';
+  const roomModalOpen = entityModal?.kind === 'room';
+  const tableModalOpen = entityModal?.kind === 'table';
+
+  const deleteTitle =
+    deleteTarget?.kind === 'venue'
+      ? t('confirmRemoveVenueTitle')
+      : deleteTarget?.kind === 'room'
+        ? t('confirmRemoveRoomTitle')
+        : deleteTarget?.kind === 'table'
+          ? t('confirmRemoveTableTitle')
+          : '';
+
+  const deleteMessage =
+    deleteTarget?.kind === 'venue'
+      ? t('confirmRemoveVenueMessage', { name: deleteTarget.name })
+      : deleteTarget?.kind === 'room'
+        ? t('confirmRemoveRoomMessage', { name: deleteTarget.name })
+        : deleteTarget?.kind === 'table'
+          ? t('confirmRemoveTableMessage', { label: deleteTarget.label })
+          : '';
+
   return (
     <div className="space-y-6">
       <AdminPageHeader title={t('venuePath')} />
 
       {showOrgPicker && !organizationId ? <OrgScopeEmptyState /> : null}
 
-      {organizationId && (
-        <Card className="p-4 space-y-3">
+      {organizationId ? (
+        <Card className="p-4 space-y-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3
-              id={venueSelectLabelId}
-              className="font-medium text-slate-900 dark:text-white"
-            >
-              {t('venue')}
-            </h3>
-            <Button size="sm" onClick={() => setAddModal('venue')}>
+            <h2 className="font-medium text-slate-900 dark:text-white">{t('venuePath')}</h2>
+            <Button size="sm" onClick={() => openVenueModal('add')}>
               {t('addVenue')}
             </Button>
           </div>
-          <Select
-            value={venueId}
-            onChange={(e) => {
-              setVenueId(e.target.value);
-              setRoomId('');
-            }}
-            options={venues.map((v) => ({ value: v.id, label: v.name }))}
-            placeholder="—"
-            aria-labelledby={venueSelectLabelId}
-          />
-        </Card>
-      )}
 
-      {venueId && (
-        <Card className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3
-              id={roomSelectLabelId}
-              className="font-medium text-slate-900 dark:text-white"
-            >
-              {t('room')}
-            </h3>
-            <Button size="sm" onClick={() => setAddModal('room')}>
-              {t('addRoom')}
-            </Button>
-          </div>
-          <Select
-            value={roomId}
-            onChange={(e) => setRoomId(e.target.value)}
-            options={rooms.map((r) => ({ value: r.id, label: r.name }))}
-            placeholder="—"
-            aria-labelledby={roomSelectLabelId}
-          />
-        </Card>
-      )}
+          {isLoadingTree ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400">{tCommon('loading')}</p>
+          ) : null}
 
-      {roomId && (
-        <Card className="p-4 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-medium text-slate-900 dark:text-white">{t('table')}</h3>
-            <Button size="sm" onClick={() => setAddModal('table')}>
-              {t('addTable')}
-            </Button>
-          </div>
-          <ul className="text-sm text-slate-600 dark:text-slate-300 space-y-1">
-            {tables.map((tb) => (
-              <li key={tb.id} className="flex flex-wrap items-center gap-2 justify-between">
-                <span>{tb.label}</span>
-                <span className="text-xs text-slate-500">
-                  {t('maxPlayers')}: {tb.max_players}
-                </span>
-              </li>
+          {!isLoadingTree && tree.length === 0 ? (
+            <p className="text-sm text-slate-500 dark:text-slate-400">{t('noVenuesForOrg')}</p>
+          ) : null}
+
+          <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+            {tree.map((venue) => (
+              <div key={venue.id} className="p-3 space-y-2">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="font-medium text-slate-900 dark:text-white">{venue.name}</p>
+                    {venue.address ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+                        {venue.address}
+                      </p>
+                    ) : null}
+                  </div>
+                  {rowActions(
+                    () => openVenueModal('edit', venue),
+                    () =>
+                      setDeleteTarget({
+                        kind: 'venue',
+                        id: venue.id,
+                        name: venue.name,
+                      }),
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => openRoomModal('add', venue.id)}
+                    >
+                      {t('addRoom')}
+                    </Button>
+                  )}
+                </div>
+
+                {venue.rooms.length === 0 ? (
+                  <p className="text-xs text-slate-500 dark:text-slate-400 pl-2">
+                    {t('noRoomsInVenue')}
+                  </p>
+                ) : null}
+
+                {venue.rooms.map((room) => (
+                  <div
+                    key={room.id}
+                    className="ml-3 pl-3 border-l-2 border-slate-200 dark:border-slate-700 space-y-2"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                        {room.name}
+                      </p>
+                      {rowActions(
+                        () => openRoomModal('edit', venue.id, room),
+                        () =>
+                          setDeleteTarget({
+                            kind: 'room',
+                            id: room.id,
+                            name: room.name,
+                          }),
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => openTableModal('add', room.id)}
+                        >
+                          {t('addTable')}
+                        </Button>
+                      )}
+                    </div>
+
+                    {room.tables.length === 0 ? (
+                      <p className="text-xs text-slate-500 dark:text-slate-400 pl-1">
+                        {t('noTablesInRoom')}
+                      </p>
+                    ) : (
+                      <ul className="space-y-1 pl-1">
+                        {room.tables.map((table) => (
+                          <li
+                            key={table.id}
+                            className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-300"
+                          >
+                            <span>
+                              {table.label}
+                              <span className="text-xs text-slate-500 ml-2">
+                                {t('maxPlayers')}: {table.max_players}
+                              </span>
+                            </span>
+                            {rowActions(
+                              () => openTableModal('edit', room.id, table),
+                              () =>
+                                setDeleteTarget({
+                                  kind: 'table',
+                                  id: table.id,
+                                  label: table.label,
+                                })
+                            )}
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </div>
+                ))}
+              </div>
             ))}
-          </ul>
+          </div>
         </Card>
-      )}
+      ) : null}
 
       <Modal
-        isOpen={addModal === 'venue'}
-        onClose={closeModal}
-        title={t('addVenue')}
+        isOpen={venueModalOpen}
+        onClose={closeEntityModal}
+        title={entityModal?.kind === 'venue' && entityModal.mode === 'edit' ? t('editVenue') : t('addVenue')}
         footer={modalFooter(submitVenue, !!venueName.trim())}
       >
         <div className="space-y-3">
@@ -235,30 +435,51 @@ export default function AdminVenuesPage() {
       </Modal>
 
       <Modal
-        isOpen={addModal === 'room'}
-        onClose={closeModal}
-        title={t('addRoom')}
+        isOpen={roomModalOpen}
+        onClose={closeEntityModal}
+        title={entityModal?.kind === 'room' && entityModal.mode === 'edit' ? t('editRoom') : t('addRoom')}
         footer={modalFooter(submitRoom, !!roomName.trim())}
       >
         <Input label={t('room')} value={roomName} onChange={(e) => setRoomName(e.target.value)} />
       </Modal>
 
       <Modal
-        isOpen={addModal === 'table'}
-        onClose={closeModal}
-        title={t('addTable')}
+        isOpen={tableModalOpen}
+        onClose={closeEntityModal}
+        title={entityModal?.kind === 'table' && entityModal.mode === 'edit' ? t('editTable') : t('addTable')}
         footer={modalFooter(submitTable, !!tableLabel.trim())}
       >
-        <Input label={t('table')} value={tableLabel} onChange={(e) => setTableLabel(e.target.value)} />
-        <Input
-          label={t('maxPlayers')}
-          type="number"
-          min={1}
-          max={20}
-          value={tableMaxPlayers}
-          onChange={(e) => setTableMaxPlayers(e.target.value)}
-        />
+        <div className="space-y-3">
+          <Input label={t('table')} value={tableLabel} onChange={(e) => setTableLabel(e.target.value)} />
+          <Input
+            label={t('maxPlayers')}
+            type="number"
+            min={1}
+            max={20}
+            value={tableMaxPlayers}
+            onChange={(e) => setTableMaxPlayers(e.target.value)}
+          />
+        </div>
       </Modal>
+
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        onClose={() => setDeleteTarget(null)}
+        onConfirm={() => void confirmDelete()}
+        title={deleteTitle}
+        message={
+          <div className="space-y-2">
+            <p>{deleteMessage}</p>
+            <p className="text-sm text-slate-500 dark:text-slate-400">
+              {t('venueDeleteCascadeNote')}
+            </p>
+          </div>
+        }
+        confirmLabel={t('remove')}
+        cancelLabel={tCommon('cancel')}
+        variant="danger"
+        isLoading={isSubmitting}
+      />
     </div>
   );
 }

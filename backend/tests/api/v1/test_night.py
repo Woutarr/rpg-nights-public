@@ -778,6 +778,68 @@ async def test_create_room_table_without_capacity(
 
 
 @pytest.mark.asyncio
+async def test_update_and_delete_venue_when_unused(
+    admin_client: AsyncClient, night_venue: dict
+):
+    venue_id = night_venue["venue_id"]
+    patch = await admin_client.patch(
+        f"/api/v1/nights/venues/{venue_id}",
+        json={"name": "Renamed Hall", "address": ""},
+    )
+    assert patch.status_code == 200
+    assert patch.json()["name"] == "Renamed Hall"
+    assert patch.json()["address"] is None
+
+    room_id = night_venue["room_id"]
+    room_patch = await admin_client.patch(
+        f"/api/v1/nights/rooms/{room_id}",
+        json={"name": "Upstairs"},
+    )
+    assert room_patch.status_code == 200
+    assert room_patch.json()["name"] == "Upstairs"
+
+    table_id = night_venue["room_table_id"]
+    table_del = await admin_client.delete(f"/api/v1/nights/room-tables/{table_id}")
+    assert table_del.status_code == 204
+
+    room_del = await admin_client.delete(f"/api/v1/nights/rooms/{room_id}")
+    assert room_del.status_code == 204
+
+    venue_del = await admin_client.delete(f"/api/v1/nights/venues/{venue_id}")
+    assert venue_del.status_code == 204
+
+
+@pytest.mark.asyncio
+async def test_delete_room_table_conflict_when_session_exists(
+    admin_client: AsyncClient,
+    db_session: AsyncSession,
+    night_stack: dict,
+    test_user: dict,
+):
+    service = NightService(db_session)
+    gm = await _as_gm(
+        db_session, test_user["id"], night_stack["organization_id"]
+    )
+    await service.suggest_table(
+        NightTableCreate(
+            occurrence_id=UUID(night_stack["occurrence_id"]),
+            room_table_id=UUID(night_stack["room_table_id"]),
+            game_system_name="D&D",
+            title="In use",
+            language="en",
+            max_players=5,
+            publish=True,
+        ),
+        gm,
+    )
+    resp = await admin_client.delete(
+        f"/api/v1/nights/room-tables/{night_stack['room_table_id']}"
+    )
+    assert resp.status_code == 409
+    assert "session" in resp.json()["detail"].lower()
+
+
+@pytest.mark.asyncio
 async def test_create_once_series_api_rejects_missing_occurs_on(
     admin_client: AsyncClient, test_organization: dict
 ):

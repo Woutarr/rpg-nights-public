@@ -38,7 +38,7 @@ from app.services.night.session_events import (
 )
 from app.api.v1.endpoint.admin import require_admin
 from app.core.database import get_db
-from app.domain.night.entity import GameSystem
+from app.domain.night.entity import GameSystem, Venue
 from app.domain.night.schemas import (
     GameSystemAdminRead,
     GameSystemCreate,
@@ -77,6 +77,7 @@ from app.domain.night.schemas import (
     NightTableUpdate,
     RoomCreate,
     RoomRead,
+    RoomUpdate,
     RoomTableCreate,
     RoomTableRead,
     RoomTableUpdate,
@@ -89,6 +90,7 @@ from app.domain.night.schemas import (
     SessionDiscussionRead,
     VenueCreate,
     VenueRead,
+    VenueUpdate,
 )
 from app.domain.organization.schemas import OrganizationPublicRead
 from app.domain.user.entity import User
@@ -274,6 +276,62 @@ async def create_venue(
     return venue
 
 
+@router.patch("/venues/{venue_id}", response_model=VenueRead)
+async def update_venue(
+    venue_id: UUID,
+    data: VenueUpdate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    await assert_same_organization(
+        current_user, await service._venue_organization_id(venue_id), db
+    )
+    payload = data.model_dump(exclude_unset=True)
+    address = payload["address"] if "address" in payload else "__unset__"
+    venue = await service.update_venue(
+        venue_id,
+        name=payload.get("name"),
+        address=address,
+    )
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=venue.organization_id,
+        action="UPDATE",
+        entity_type="venue",
+        entity_id=venue.id,
+        new_data={"name": venue.name, "address": venue.address},
+    )
+    await db.commit()
+    return venue
+
+
+@router.delete("/venues/{venue_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_venue(
+    venue_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    org_id = await service._venue_organization_id(venue_id)
+    await assert_same_organization(current_user, org_id, db)
+    venue = await service.db.get(Venue, venue_id)
+    if venue is None:
+        raise HTTPException(status_code=404, detail="Venue not found")
+    name = venue.name
+    await service.delete_venue(venue_id)
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=org_id,
+        action="DELETE",
+        entity_type="venue",
+        entity_id=venue_id,
+        old_data={"name": name},
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/venues/{venue_id}/rooms", response_model=List[RoomRead])
 async def list_rooms(
     venue_id: UUID,
@@ -292,6 +350,33 @@ async def create_room(
     org_id = await service._venue_organization_id(data.venue_id)
     await assert_same_organization(current_user, org_id, db)
     return await service.create_room(data.venue_id, data.name)
+
+
+@router.patch("/rooms/{room_id}", response_model=RoomRead)
+async def update_room(
+    room_id: UUID,
+    data: RoomUpdate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    org_id = await service._room_organization_id(room_id)
+    await assert_same_organization(current_user, org_id, db)
+    payload = data.model_dump(exclude_unset=True)
+    return await service.update_room(room_id, name=payload.get("name"))
+
+
+@router.delete("/rooms/{room_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_room(
+    room_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    org_id = await service._room_organization_id(room_id)
+    await assert_same_organization(current_user, org_id, db)
+    await service.delete_room(room_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.get("/rooms/{room_id}/tables", response_model=List[RoomTableRead])
@@ -332,6 +417,19 @@ async def update_room_table(
         label=payload.get("label"),
         max_players=payload.get("max_players"),
     )
+
+
+@router.delete("/room-tables/{room_table_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_room_table(
+    room_table_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    org_id = await service._room_table_organization_id(room_table_id)
+    await assert_same_organization(current_user, org_id, db)
+    await service.delete_room_table(room_table_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 # --- Series (admin) ----------------------------------------------------------------
