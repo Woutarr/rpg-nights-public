@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
-import { Button, Input, Card, Modal, ConfirmDialog } from '@/components/ui';
+import { Button, Input, Modal, ConfirmDialog } from '@/components/ui';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
@@ -34,6 +34,9 @@ type DeleteTarget =
   | { kind: 'room'; id: string; name: string }
   | { kind: 'table'; id: string; label: string }
   | null;
+
+const rowHoverClass =
+  'rounded-md px-2 py-1.5 -mx-2 transition-colors hover:bg-slate-50 dark:hover:bg-slate-800/50';
 
 async function loadVenueTree(organizationId: string): Promise<VenueNode[]> {
   const venuesRes = await nightsApi.listVenues(organizationId);
@@ -289,19 +292,21 @@ export default function AdminVenuesPage() {
 
   return (
     <div className="space-y-6">
-      <AdminPageHeader title={t('venuePath')} />
+      <AdminPageHeader
+        title={t('venuePath')}
+        actions={
+          organizationId ? (
+            <Button size="sm" onClick={() => openVenueModal('add')}>
+              {t('addVenue')}
+            </Button>
+          ) : null
+        }
+      />
 
       {showOrgPicker && !organizationId ? <OrgScopeEmptyState /> : null}
 
       {organizationId ? (
-        <Card className="p-4 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h2 className="font-medium text-slate-900 dark:text-white">{t('venuePath')}</h2>
-            <Button size="sm" onClick={() => openVenueModal('add')}>
-              {t('addVenue')}
-            </Button>
-          </div>
-
+        <div className="space-y-4">
           {isLoadingTree ? (
             <p className="text-sm text-slate-500 dark:text-slate-400">{tCommon('loading')}</p>
           ) : null}
@@ -310,10 +315,11 @@ export default function AdminVenuesPage() {
             <p className="text-sm text-slate-500 dark:text-slate-400">{t('noVenuesForOrg')}</p>
           ) : null}
 
-          <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
+          {tree.length > 0 ? (
+            <div className="divide-y divide-slate-100 dark:divide-slate-800 rounded-lg border border-slate-200 dark:border-slate-700">
             {tree.map((venue) => (
               <div key={venue.id} className="p-3 space-y-2">
-                <div className="flex flex-wrap items-start justify-between gap-2">
+                <div className={`flex flex-wrap items-start justify-between gap-2 ${rowHoverClass}`}>
                   <div className="min-w-0">
                     <p className="font-medium text-slate-900 dark:text-white">{venue.name}</p>
                     {venue.address ? (
@@ -352,7 +358,7 @@ export default function AdminVenuesPage() {
                     key={room.id}
                     className="ml-3 pl-3 border-l-2 border-slate-200 dark:border-slate-700 space-y-2"
                   >
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className={`flex flex-wrap items-center justify-between gap-2 ${rowHoverClass}`}>
                       <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
                         {room.name}
                       </p>
@@ -384,7 +390,7 @@ export default function AdminVenuesPage() {
                         {room.tables.map((table) => (
                           <li
                             key={table.id}
-                            className="flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-300"
+                            className={`flex flex-wrap items-center justify-between gap-2 text-sm text-slate-600 dark:text-slate-300 ${rowHoverClass}`}
                           >
                             <span>
                               {table.label}
@@ -409,8 +415,9 @@ export default function AdminVenuesPage() {
                 ))}
               </div>
             ))}
-          </div>
-        </Card>
+            </div>
+          ) : null}
+        </div>
       ) : null}
 
       <Modal

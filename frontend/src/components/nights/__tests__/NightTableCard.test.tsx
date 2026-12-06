@@ -4,6 +4,7 @@ import { NightTableCard } from '../NightTableCard';
 jest.mock('next-intl', () => ({
   useTranslations: () => (key: string, values?: Record<string, unknown>) => {
     if (key === 'seats') return `${values?.confirmed}/${values?.max} seats`;
+    if (key === 'waitlistCount') return `${values?.count} on the waitlist`;
     return key;
   },
 }));
@@ -82,6 +83,11 @@ describe('NightTableCard', () => {
     const { container } = render(<NightTableCard table={baseTable} />);
     expect(container.querySelector('img')).not.toBeInTheDocument();
     expect(screen.getByText('D&D')).toBeInTheDocument();
+  });
+
+  it('shows waitlist count when people are waiting', () => {
+    render(<NightTableCard table={{ ...baseTable, waitlist_count: 2 }} />);
+    expect(screen.getByText(/2 on the waitlist/)).toBeInTheDocument();
   });
 
   it('shows roster only when authenticated', () => {

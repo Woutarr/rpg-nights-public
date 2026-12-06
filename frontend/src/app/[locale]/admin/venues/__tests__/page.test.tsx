@@ -92,7 +92,7 @@ describe('AdminVenuesPage', () => {
       expect(mockListOrganizations).toHaveBeenCalled();
     });
 
-    fireEvent.click(screen.getAllByText('addVenue')[0]);
+    fireEvent.click(screen.getByText('addVenue'));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
 
     const inputs = screen.getAllByRole('textbox');

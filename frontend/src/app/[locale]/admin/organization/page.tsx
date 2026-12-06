@@ -124,7 +124,7 @@ export default function AdminOrganizationSettingsPage() {
   const saveWaitlist = async () => {
     if (!org || !waitlistDirty) return;
     if (!Number.isFinite(waitlistValue) || waitlistValue < 0 || waitlistValue > 99) {
-      showError(t('waitlistHint'));
+      showError(t('waitlistInvalid'));
       return;
     }
     setSavingWaitlist(true);
@@ -261,7 +261,7 @@ export default function AdminOrganizationSettingsPage() {
           {t('waitlistHint')}
         </p>
         <Input
-          label={t('waitlistTitle')}
+          label={t('waitlistLabel')}
           type="number"
           min={0}
           max={99}
