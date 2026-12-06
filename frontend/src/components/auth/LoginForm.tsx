@@ -11,6 +11,7 @@ import { userApi } from '@/lib/api/endpoints/user';
 import { resolvePostLoginPath } from '@/lib/loginRedirect';
 import { Button, Input, Checkbox } from '@/components/ui';
 import { SuperAdminMfaStep } from './SuperAdminMfaStep';
+import { onRhfInvalid } from '@/lib/forms/scrollToFirstFieldError';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -103,7 +104,7 @@ export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit, onRhfInvalid)} className="space-y-4">
       {serverError && (
         <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400 text-sm">
           {serverError}

@@ -1,6 +1,8 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
+import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
+import { mapEmailFieldError } from '@/lib/forms/mapAuthFieldErrors';
 import { useTranslations, useLocale } from 'next-intl';
 import { Button, Input, Modal } from '@/components/ui';
 import { adminApi, AdminUserInviteCreate } from '@/lib/api/endpoints/admin';
@@ -29,7 +31,8 @@ export function AddUserModal({
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [memberships, setMemberships] = useState<OrgMembershipEntry[]>([]);
-  const [error, setError] = useState<string | null>(null);
+  const [emailError, setEmailError] = useState<string | null>(null);
+  const [formError, setFormError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
 
   const roleLabels = {
@@ -42,7 +45,8 @@ export function AddUserModal({
     setEmail('');
     setFullName('');
     setMemberships([]);
-    setError(null);
+    setEmailError(null);
+    setFormError(null);
   };
 
   const handleClose = () => {
@@ -50,14 +54,17 @@ export function AddUserModal({
     onClose();
   };
 
+  useScrollToFieldErrors(emailError);
+
   const onSubmit = async (event: FormEvent) => {
     event.preventDefault();
+    setFormError(null);
     if (!email.trim()) {
-      setError(t('emailRequired'));
+      setEmailError(t('emailRequired'));
       return;
     }
+    setEmailError(null);
     setSaving(true);
-    setError(null);
     const payload: AdminUserInviteCreate = {
       email: email.trim(),
       full_name: fullName.trim() || undefined,
@@ -72,7 +79,9 @@ export function AddUserModal({
     const res = await adminApi.createUser(payload);
     setSaving(false);
     if (res.error) {
-      setError(res.error.message);
+      const mapped = mapEmailFieldError(res.error.message);
+      setEmailError(mapped.email ?? null);
+      setFormError(mapped.form ?? (mapped.email ? null : res.error.message));
       return;
     }
     reset();
@@ -85,9 +94,14 @@ export function AddUserModal({
       <form onSubmit={(e) => void onSubmit(e)} className="space-y-4">
         <Input
           label={t('email')}
+          name="adminInviteEmail"
           type="email"
           value={email}
-          onChange={(e) => setEmail(e.target.value)}
+          error={emailError ?? undefined}
+          onChange={(e) => {
+            setEmailError(null);
+            setEmail(e.target.value);
+          }}
           autoComplete="off"
         />
         <Input
@@ -104,9 +118,9 @@ export function AddUserModal({
           membershipRoleLabel={t('membershipRole')}
           disabled={saving}
         />
-        {error ? (
+        {formError ? (
           <p className="text-sm text-red-600 dark:text-red-400" role="alert">
-            {error}
+            {formError}
           </p>
         ) : null}
         <div className="flex justify-end gap-2">

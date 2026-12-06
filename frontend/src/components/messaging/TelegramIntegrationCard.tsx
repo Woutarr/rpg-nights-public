@@ -9,6 +9,8 @@ import {
   messagingApi,
 } from '@/lib/api/endpoints/messaging';
 import { apiErrorMessage } from '@/lib/api/client';
+import { scheduleScrollToFirstFieldError } from '@/lib/forms/scrollToFirstFieldError';
+import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
 
 const TOKEN_RE = /^\d+:[A-Za-z0-9_-]+$/;
 const CHAT_ID_RE = /^-?\d+$/;
@@ -32,7 +34,9 @@ export function TelegramIntegrationCard({ organizationId }: TelegramIntegrationC
   const [adding, setAdding] = useState(false);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [tokenError, setTokenError] = useState<string | null>(null);
+  const [chatLabelError, setChatLabelError] = useState<string | null>(null);
+  const [chatIdError, setChatIdError] = useState<string | null>(null);
   const [testMessage, setTestMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [tokenSaved, setTokenSaved] = useState(false);
@@ -64,13 +68,16 @@ export function TelegramIntegrationCard({ organizationId }: TelegramIntegrationC
     void load();
   }, [load]);
 
+  useScrollToFieldErrors({ tokenError, chatLabelError, chatIdError });
+
   const onSaveToken = async () => {
-    setValidationError(null);
+    setTokenError(null);
     setError(null);
     setTokenSaved(false);
     const trimmed = botToken.trim();
     if (!TOKEN_RE.test(trimmed)) {
-      setValidationError(t('invalidToken'));
+      setTokenError(t('invalidToken'));
+      scheduleScrollToFirstFieldError();
       return;
     }
     setSavingToken(true);
@@ -104,16 +111,19 @@ export function TelegramIntegrationCard({ organizationId }: TelegramIntegrationC
   };
 
   const onAddChat = async () => {
-    setValidationError(null);
+    setChatLabelError(null);
+    setChatIdError(null);
     setError(null);
     const trimmedLabel = newLabel.trim();
     const trimmedChatId = newChatId.trim();
     if (!trimmedLabel) {
-      setValidationError(t('labelRequired'));
+      setChatLabelError(t('labelRequired'));
+      scheduleScrollToFirstFieldError();
       return;
     }
     if (!CHAT_ID_RE.test(trimmedChatId)) {
-      setValidationError(t('invalidChatId'));
+      setChatIdError(t('invalidChatId'));
+      scheduleScrollToFirstFieldError();
       return;
     }
     setAdding(true);
@@ -192,15 +202,17 @@ export function TelegramIntegrationCard({ organizationId }: TelegramIntegrationC
         )}
         <Input
           type="password"
+          name="telegramBotToken"
           value={botToken}
-          onChange={(e) => setBotToken(e.target.value)}
+          error={tokenError ?? undefined}
+          onChange={(e) => {
+            setTokenError(null);
+            setBotToken(e.target.value);
+          }}
           placeholder={t('tokenPlaceholder')}
           aria-label={t('botToken')}
           autoComplete="off"
         />
-        {validationError ? (
-          <p className="text-sm text-red-600 dark:text-red-400">{validationError}</p>
-        ) : null}
         <Button type="button" variant="secondary" size="sm" disabled={savingToken} onClick={() => void onSaveToken()}>
           {savingToken ? t('saving') : t('saveToken')}
         </Button>
@@ -238,15 +250,25 @@ export function TelegramIntegrationCard({ organizationId }: TelegramIntegrationC
       <div className="space-y-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 p-3">
         <p className="text-sm font-medium">{t('addChat')}</p>
         <Input
+          name="telegramChatLabel"
           value={newLabel}
-          onChange={(e) => setNewLabel(e.target.value)}
+          error={chatLabelError ?? undefined}
+          onChange={(e) => {
+            setChatLabelError(null);
+            setNewLabel(e.target.value);
+          }}
           placeholder={t('chatLabelName')}
           aria-label={t('chatLabelName')}
           disabled={!hasToken}
         />
         <Input
+          name="telegramChatId"
           value={newChatId}
-          onChange={(e) => setNewChatId(e.target.value)}
+          error={chatIdError ?? undefined}
+          onChange={(e) => {
+            setChatIdError(null);
+            setNewChatId(e.target.value);
+          }}
           placeholder={t('chatIdPlaceholder')}
           aria-label={t('chatIdLabel')}
           disabled={!hasToken}

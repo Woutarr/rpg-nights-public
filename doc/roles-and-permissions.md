@@ -57,7 +57,7 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 - **Organisation:** sessions, **session history** (read-only datagrid of past tables), series, venues, members, **GM credits**, organisation settings (display name and derived invite slug, header icon, event timezone; scoped via org switcher in the sidebar).
 - **Messaging → Channels:** Discord, WhatsApp, and Telegram integrations (`/admin/messaging/channels`).
 - **Messaging → Messages:** per-message schedules and previews (`/admin/messaging/messages`).
-- **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email), organisations, **game systems catalog** (merge, image URL or upload), messaging overview.
+- **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email; `POST /api/v1/admin/users/{id}/password-reset` emails a reset link for activated users), organisations, **game systems catalog** (merge, image URL or upload), messaging overview.
 
 **Messaging:** Org **ADMIN** links channels and configures each message type (languages, send time, target channels). **SUPER_ADMIN** can request WhatsApp setup, revoke sessions, override opt-out, and edit group/send time via `GET/POST /api/v1/admin/messaging/*`; org admins complete QR linking on the phone.
 
@@ -103,12 +103,13 @@ With org **GM** or **ADMIN** membership: suggest and host club night tables for 
 - CRUD venues, rooms, physical tables, series.
 - Manage org members (**GM** / **MEMBER**; not org **ADMIN** assignment—that is **SUPER_ADMIN**); toggle **Can collect payments** for **GM** / **MEMBER** (org **ADMIN** always collects; flag is locked on in the UI).
 - Copy the organisation signup invite link from **Admin → Members** (players register as **MEMBER** via `/{locale}/{org-slug}/auth/register`).
+- Send a password-reset email to a member via `POST /api/v1/organizations/{id}/members/{user_id}/password-reset` (**Admin → Members**). The user chooses a new password from the link; org admins cannot reset passwords for **SUPER_ADMIN** accounts.
 
 ---
 
 ## SUPER_ADMIN
 
-Full platform access: all orgs, user global roles (**USER** / **SUPER_ADMIN**), organisation memberships, and unrestricted night operations where implemented.
+Full platform access: all orgs, user global roles (**USER** / **SUPER_ADMIN**), organisation memberships, and unrestricted night operations where implemented. Can email password-reset links to activated users from **Admin → Users** (`POST /api/v1/admin/users/{id}/password-reset`); pending invites use **Resend invite** instead.
 
 **Personal player UI:** Header links **My history** and **My credits** are hidden; direct visits to `/my/history` and `/my/credits` redirect to `/admin`. Session history and GM credit management use **Admin → Organisation** (`/admin/history`, `/admin/credits`).
 

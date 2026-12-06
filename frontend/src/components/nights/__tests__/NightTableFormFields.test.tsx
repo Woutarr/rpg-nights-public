@@ -33,6 +33,8 @@ const baseValues: NightTableFormValues = {
   minPlayers: '',
   useAgeLimit: false,
   minAge: '',
+  useMaxAge: false,
+  maxAge: '',
   description: '',
 };
 
@@ -48,6 +50,19 @@ describe('NightTableFormFields', () => {
     expect(onChange).toHaveBeenCalledWith(
       expect.objectContaining({ useMinPlayers: true })
     );
+  });
+
+  it('disables useAgeLimit when series requires min age', () => {
+    const onChange = jest.fn();
+    render(
+      <NightTableFormFields
+        values={{ ...baseValues, useAgeLimit: true, minAge: 16 }}
+        onChange={onChange}
+        seriesAgeBounds={{ seriesMinAge: 16 }}
+      />
+    );
+    const checkboxes = screen.getAllByRole('checkbox');
+    expect(checkboxes[1]).toBeDisabled();
   });
 
   it('hides min age until useAgeLimit is checked', () => {

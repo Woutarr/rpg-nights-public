@@ -72,6 +72,7 @@ class RoomTable(Base, UUIDMixin, TimestampMixin):
         ForeignKey("rooms.id", ondelete="CASCADE")
     )
     label: Mapped[str] = mapped_column(String(50))
+    max_players: Mapped[int] = mapped_column(Integer, nullable=False, default=6)
 
     room: Mapped["Room"] = relationship(back_populates="tables")
 
@@ -121,11 +122,37 @@ class NightSeries(Base, UUIDMixin, TimestampMixin):
     waitlist_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     visible_occurrence_count: Mapped[int] = mapped_column(Integer, default=1)
     player_payments_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    min_age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    max_age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    locations_restricted: Mapped[bool] = mapped_column(Boolean, default=False)
 
     organization: Mapped["Organization"] = relationship()
     occurrences: Mapped[list["NightOccurrence"]] = relationship(
         back_populates="series", cascade="all, delete-orphan"
     )
+    location_grants: Mapped[list["NightSeriesRoomTable"]] = relationship(
+        back_populates="series", cascade="all, delete-orphan"
+    )
+
+
+class NightSeriesRoomTable(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "night_series_room_tables"
+    __table_args__ = (
+        UniqueConstraint(
+            "series_id",
+            "room_table_id",
+            name="uq_night_series_room_table",
+        ),
+    )
+
+    series_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_series.id", ondelete="CASCADE")
+    )
+    room_table_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("room_tables.id", ondelete="CASCADE")
+    )
+
+    series: Mapped["NightSeries"] = relationship(back_populates="location_grants")
 
 
 class NightOccurrence(Base, UUIDMixin, TimestampMixin):
@@ -189,6 +216,7 @@ class NightTable(Base, UUIDMixin, TimestampMixin):
     description: Mapped[Optional[str]] = mapped_column(Text, nullable=True)
     language: Mapped[Optional[str]] = mapped_column(String(2), nullable=True)
     min_age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    max_age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     min_players: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     max_players: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     max_waitlist: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
@@ -221,6 +249,100 @@ class NightTable(Base, UUIDMixin, TimestampMixin):
 
     occurrence: Mapped["NightOccurrence"] = relationship(back_populates="sessions")
     bookings: Mapped[list["NightBooking"]] = relationship(back_populates="night_table")
+    co_gms: Mapped[list["NightTableCoGm"]] = relationship(
+        back_populates="night_table", cascade="all, delete-orphan"
+    )
+
+
+class NightTableCoGm(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "night_table_co_gms"
+    __table_args__ = (
+        UniqueConstraint(
+            "night_table_id", "user_id", name="uq_night_table_co_gms_table_user"
+        ),
+    )
+
+    night_table_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_tables.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    status: Mapped[str] = mapped_column(String(20), default="PENDING")
+    invited_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+
+    night_table: Mapped["NightTable"] = relationship(back_populates="co_gms")
+
+
+class SessionDiscussionPost(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "session_discussion_posts"
+
+    night_table_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_tables.id", ondelete="CASCADE"), index=True
+    )
+    author_user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    body: Mapped[str] = mapped_column(Text)
+
+
+class SessionDiscussionMute(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "session_discussion_mutes"
+    __table_args__ = (
+        UniqueConstraint(
+            "night_table_id", "user_id", name="uq_session_discussion_mutes_table_user"
+        ),
+    )
+
+    night_table_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_tables.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    emails_enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+
+
+class SessionDiscussionCursor(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "session_discussion_cursors"
+    __table_args__ = (
+        UniqueConstraint(
+            "night_table_id",
+            "user_id",
+            name="uq_session_discussion_cursors_table_user",
+        ),
+    )
+
+    night_table_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_tables.id", ondelete="CASCADE")
+    )
+    user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    last_notified_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+
+
+class DiscussionDigestSweep(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "discussion_digest_sweeps"
+    __table_args__ = (
+        UniqueConstraint(
+            "organization_id",
+            "local_date",
+            "local_hour",
+            name="uq_discussion_digest_sweeps_org_slot",
+        ),
+    )
+
+    organization_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("organizations.id", ondelete="CASCADE")
+    )
+    local_date: Mapped[date] = mapped_column(Date)
+    local_hour: Mapped[int] = mapped_column(Integer)
 
 
 class NightBooking(Base, UUIDMixin, TimestampMixin):

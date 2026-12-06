@@ -8,6 +8,7 @@ import { useTranslations } from 'next-intl';
 import { userApi } from '@/lib/api';
 import { Button, Input } from '@/components/ui';
 import { PasswordStrength } from '@/components/auth';
+import { onRhfInvalid } from '@/lib/forms/scrollToFirstFieldError';
 
 const passwordSchema = z
   .object({
@@ -35,6 +36,7 @@ export function PasswordForm({ onSuccess }: PasswordFormProps) {
     handleSubmit,
     watch,
     reset,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<PasswordFormData>({
     resolver: zodResolver(passwordSchema),
@@ -58,7 +60,7 @@ export function PasswordForm({ onSuccess }: PasswordFormProps) {
 
     if (response.error) {
       if (response.error.message?.includes('incorrect')) {
-        setServerError(t('wrongPassword'));
+        setError('current_password', { message: t('wrongPassword') });
       } else {
         setServerError(response.error.message || t('passwordChangeError'));
       }
@@ -70,7 +72,7 @@ export function PasswordForm({ onSuccess }: PasswordFormProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit, onRhfInvalid)} className="space-y-4">
       {serverError && (
         <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-600 dark:text-red-400 text-sm">
           {serverError}

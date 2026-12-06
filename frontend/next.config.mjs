@@ -16,6 +16,10 @@ const nextConfig = {
     const apiUrl = process.env.API_URL || 'http://localhost:8000';
     return {
       beforeFiles: [
+        {
+          source: '/favicon.ico',
+          destination: '/d20.svg',
+        },
         // Match paths with trailing slash (e.g., /api/v1/games/)
         {
           source: '/api/:path*/',

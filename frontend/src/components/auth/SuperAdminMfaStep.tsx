@@ -5,6 +5,8 @@ import { QRCodeSVG } from 'qrcode.react';
 import { useTranslations } from 'next-intl';
 import { authApi, setAccessToken } from '@/lib/api';
 import { Button, Input } from '@/components/ui';
+import { mapPasswordOrCodeError } from '@/lib/forms/mapAuthFieldErrors';
+import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
 
 type Props = {
   mfaToken: string;
@@ -25,7 +27,10 @@ export function SuperAdminMfaStep({
   const [provisioningUri, setProvisioningUri] = useState<string | null>(null);
   const [backupCodes, setBackupCodes] = useState<string[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [codeError, setCodeError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
+
+  useScrollToFieldErrors(codeError);
 
   const startSetup = async () => {
     setError(null);
@@ -44,13 +49,16 @@ export function SuperAdminMfaStep({
 
   const submitCode = async () => {
     setError(null);
+    setCodeError(null);
     setLoading(true);
     const res = totpEnrolled
       ? await authApi.mfaVerify(mfaToken, code)
       : await authApi.mfaSetupConfirm(mfaToken, code);
     setLoading(false);
     if (res.error) {
-      setError(res.error.message);
+      const mapped = mapPasswordOrCodeError(res.error.message);
+      setCodeError(mapped.code ?? res.error.message);
+      setError(mapped.form ?? (mapped.code ? null : res.error.message));
       return;
     }
     if (res.data?.access_token) {
@@ -130,7 +138,11 @@ export function SuperAdminMfaStep({
           autoComplete="one-time-code"
           label={t('codeLabel')}
           value={code}
-          onChange={(e) => setCode(e.target.value)}
+          error={codeError ?? undefined}
+          onChange={(e) => {
+            setCodeError(null);
+            setCode(e.target.value);
+          }}
           autoFocus
         />
       )}

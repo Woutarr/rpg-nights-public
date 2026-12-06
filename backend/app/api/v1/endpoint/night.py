@@ -66,6 +66,14 @@ from app.domain.night.schemas import (
     RoomRead,
     RoomTableCreate,
     RoomTableRead,
+    RoomTableUpdate,
+    NightTableCoGmInviteCreate,
+    NightTableCoGmInviteRead,
+    NightTableCoGmRead,
+    SessionDiscussionMuteUpdate,
+    SessionDiscussionPostCreate,
+    SessionDiscussionPostRead,
+    SessionDiscussionRead,
     VenueCreate,
     VenueRead,
 )
@@ -150,17 +158,31 @@ async def _to_night_table_read(
     draft_roster_players: Optional[list[NightTablePlayerRead]] = None
     if draft_ids and table.status == "DRAFT":
         from app.domain.user.entity import User
+        from app.services.night.participants import player_from_user
 
         result = await service.db.execute(select(User).where(User.id.in_(draft_ids)))
         by_id = {u.id: u for u in result.scalars().all()}
         draft_roster_players = [
-            NightTablePlayerRead(
-                user_id=uid,
-                display_name=by_id[uid].full_name or by_id[uid].email,
-            )
+            player_from_user(by_id[uid])
             for uid in draft_ids
             if uid in by_id
         ]
+    co_gms = None
+    if current_user is not None:
+        from app.services.night.co_gm_service import NightCoGmService
+
+        is_primary = current_user.id == table.created_by_user_id
+        accepted, pending = await NightCoGmService(service.db).list_for_table(
+            table.id, include_pending_for_host=is_primary
+        )
+        co_gms = accepted + (pending if is_primary else [])
+    room_table_max_players = None
+    if table.room_table_id:
+        from app.services.night.venue_capacity import get_room_table_max_players
+
+        room_table_max_players = await get_room_table_max_players(
+            service.db, table.room_table_id
+        )
     return NightTableRead(
         id=table.id,
         occurrence_id=table.occurrence_id,
@@ -176,8 +198,10 @@ async def _to_night_table_read(
         description=table.description,
         language=table.language,
         min_age=table.min_age,
+        max_age=table.max_age,
         min_players=table.min_players,
         max_players=table.max_players,
+        room_table_max_players=room_table_max_players,
         max_waitlist=table.max_waitlist,
         waitlist_enabled=waitlist_enabled,
         status=table.status,
@@ -190,6 +214,7 @@ async def _to_night_table_read(
         occurrence_ends_at=occurrence_ends_at,
         venue_path=venue_path,
         host=host,
+        co_gms=co_gms,
         confirmed_players=confirmed_players,
         waitlist_players=waitlist_players,
         draft_roster_user_ids=draft_ids,
@@ -269,7 +294,27 @@ async def create_room_table(
 ):
     org_id = await service._room_organization_id(data.room_id)
     await assert_same_organization(current_user, org_id, db)
-    return await service.create_room_table(data.room_id, data.label)
+    return await service.create_room_table(
+        data.room_id, data.label, data.max_players
+    )
+
+
+@router.patch("/room-tables/{room_table_id}", response_model=RoomTableRead)
+async def update_room_table(
+    room_table_id: UUID,
+    data: RoomTableUpdate,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    org_id = await service._room_table_organization_id(room_table_id)
+    await assert_same_organization(current_user, org_id, db)
+    payload = data.model_dump(exclude_unset=True)
+    return await service.update_room_table(
+        room_table_id,
+        label=payload.get("label"),
+        max_players=payload.get("max_players"),
+    )
 
 
 # --- Series (admin) ----------------------------------------------------------------
@@ -281,8 +326,10 @@ async def list_series(
 ):
     admin_org_ids = await service._admin_organization_ids(current_user)
     if admin_org_ids is not None:
-        return await service.list_series(organization_ids=admin_org_ids)
-    return await service.list_series()
+        rows = await service.list_series(organization_ids=admin_org_ids)
+    else:
+        rows = await service.list_series()
+    return [await service.build_series_read(s) for s in rows]
 
 
 @router.post("/series", response_model=NightSeriesRead, status_code=201)
@@ -305,7 +352,7 @@ async def create_series(
         new_data={"name": series.name},
     )
     await db.commit()
-    return series
+    return await service.build_series_read(series)
 
 
 @router.patch("/series/{series_id}", response_model=NightSeriesRead)
@@ -332,7 +379,7 @@ async def update_series(
         new_data=data.model_dump(exclude_unset=True),
     )
     await db.commit()
-    return updated
+    return await service.build_series_read(updated)
 
 
 @router.post("/occurrences/{occurrence_id}/cancel", response_model=NightOccurrenceRead)
@@ -348,16 +395,10 @@ async def cancel_occurrence(
     occ = await service.cancel_occurrence(occurrence_id)
     _dispatch_night_emails(background_tasks, service)
     tz = await service._get_org_timezone(occ.series.organization_id)
-    return NightOccurrenceRead(
-        id=occ.id,
-        series_id=occ.series_id,
-        organization_id=occ.series.organization_id,
+    return await service.build_occurrence_read(
+        occ,
         organization_timezone=tz,
-        starts_at=occ.starts_at,
-        ends_at=occ.ends_at,
-        status=occ.status,
         bookable=False,
-        player_visibility=occ.player_visibility,
     )
 
 
@@ -397,20 +438,22 @@ async def list_series_occurrences_admin(
     await assert_same_organization(current_user, series.organization_id, db)
     tz = await service._get_org_timezone(series.organization_id)
     rows = await service.list_series_occurrences_admin(series_id)
-    return [
-        NightOccurrenceRead(
-            id=occ.id,
-            series_id=occ.series_id,
-            organization_id=series.organization_id,
-            organization_timezone=tz,
-            starts_at=occ.starts_at,
-            ends_at=occ.ends_at,
-            status=occ.status,
-            bookable=bookable,
-            player_visibility=occ.player_visibility,
+    from app.services.night.series_locations import batch_series_room_table_ids
+
+    grants_cache = await batch_series_room_table_ids(
+        service.db, {series_id}
+    )
+    out: list[NightOccurrenceRead] = []
+    for occ, bookable in rows:
+        out.append(
+            await service.build_occurrence_read(
+                occ,
+                organization_timezone=tz,
+                bookable=bookable,
+                grants_cache=grants_cache,
+            )
         )
-        for occ, bookable in rows
-    ]
+    return out
 
 
 @router.patch(
@@ -433,16 +476,11 @@ async def update_occurrence_player_visibility(
     now_utc = datetime.now(tz=ZoneInfo("UTC"))
     series = await service._get_series(updated.series_id)
     bookable = service.is_occurrence_player_visible(series, updated, now_utc, tz)
-    return NightOccurrenceRead(
-        id=updated.id,
-        series_id=updated.series_id,
-        organization_id=occ.series.organization_id,
+    updated_occ = await service._get_occurrence(updated.id)
+    return await service.build_occurrence_read(
+        updated_occ,
         organization_timezone=tz,
-        starts_at=updated.starts_at,
-        ends_at=updated.ends_at,
-        status=updated.status,
         bookable=bookable,
-        player_visibility=updated.player_visibility,
     )
 
 
@@ -549,20 +587,23 @@ async def list_open_occurrences(
     org_tz = await service._org_timezones(
         {occ.series.organization_id for occ in occurrences}
     )
-    return [
-        NightOccurrenceRead(
-            id=occ.id,
-            series_id=occ.series_id,
-            organization_id=occ.series.organization_id,
-            organization_timezone=org_tz.get(
-                occ.series.organization_id, "Europe/Amsterdam"
-            ),
-            starts_at=occ.starts_at,
-            ends_at=occ.ends_at,
-            status=occ.status,
+    from app.services.night.series_locations import batch_series_room_table_ids
+
+    grants_cache = await batch_series_room_table_ids(
+        service.db, {occ.series_id for occ in occurrences}
+    )
+    out: list[NightOccurrenceRead] = []
+    for occ in occurrences:
+        out.append(
+            await service.build_occurrence_read(
+                occ,
+                organization_timezone=org_tz.get(
+                    occ.series.organization_id, "Europe/Amsterdam"
+                ),
+                grants_cache=grants_cache,
+            )
         )
-        for occ in occurrences
-    ]
+    return out
 
 
 @router.get(
@@ -685,21 +726,35 @@ async def copy_session_from_history(
 async def list_eligible_table_players(
     organization_id: UUID,
     min_age: Optional[int] = Query(None, ge=0, le=99),
+    max_age: Optional[int] = Query(None, ge=0, le=99),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
 ):
     from app.api.deps.night_permissions import assert_can_host_tables_for_org
     from app.services.night.draft_roster import list_eligible_table_players as list_players
-
     await assert_can_host_tables_for_org(current_user, organization_id, db)
     rows = await list_players(
         db,
         organization_id=organization_id,
         host_user_id=current_user.id,
         min_age=min_age,
+        max_age=max_age,
     )
+    if not rows:
+        return []
+    user_ids = [uid for uid, _ in rows]
+    from app.domain.user.entity import User as UserModel
+
+    result = await db.execute(
+        select(UserModel).where(UserModel.id.in_(user_ids))
+    )
+    by_id = {u.id: u for u in result.scalars().all()}
+    from app.services.night.participants import player_from_user
+
     return [
-        NightTablePlayerRead(user_id=uid, display_name=name) for uid, name in rows
+        player_from_user(by_id[uid])
+        for uid, _ in rows
+        if uid in by_id
     ]
 
 
@@ -1129,7 +1184,7 @@ async def upload_night_table_image(
     service: NightService = Depends(get_night_service),
 ):
     table = await service._get_night_table(night_table_id)
-    assert_can_edit_night_table(current_user, table)
+    await assert_can_edit_night_table(current_user, table, db)
     if table.status not in ("DRAFT", "PUBLISHED"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1167,7 +1222,7 @@ async def delete_night_table_image(
     service: NightService = Depends(get_night_service),
 ):
     table = await service._get_night_table(night_table_id)
-    assert_can_edit_night_table(current_user, table)
+    await assert_can_edit_night_table(current_user, table, db)
     img_svc = NightTableImageService(db)
     table = await img_svc.delete_image(table)
     await db.commit()
@@ -1197,7 +1252,7 @@ async def set_night_table_image_url(
     service: NightService = Depends(get_night_service),
 ):
     table = await service._get_night_table(night_table_id)
-    assert_can_edit_night_table(current_user, table)
+    await assert_can_edit_night_table(current_user, table, db)
     if table.status not in ("DRAFT", "PUBLISHED"):
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -1498,3 +1553,141 @@ async def cancel_night_booking(
     booking = await service.cancel_booking(booking_id, current_user)
     _dispatch_night_emails(background_tasks, service)
     return booking
+
+
+@router.get("/me/pending-co-gm-invites", response_model=List[NightTableCoGmInviteRead])
+async def list_my_pending_co_gm_invites(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.services.night.co_gm_service import NightCoGmService
+
+    return await NightCoGmService(db).list_pending_invites_for_user(current_user.id)
+
+
+@router.post(
+    "/tables/{night_table_id}/co-gms",
+    response_model=NightTableCoGmInviteRead,
+    status_code=201,
+)
+async def invite_co_gm(
+    night_table_id: UUID,
+    data: NightTableCoGmInviteCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service._get_night_table(night_table_id)
+    from app.services.night.co_gm_service import NightCoGmService
+
+    invite = await NightCoGmService(db).invite(table, current_user, data.user_id)
+    await db.commit()
+    return invite
+
+
+@router.post(
+    "/tables/{night_table_id}/co-gms/{user_id}/accept",
+    response_model=NightTableCoGmRead,
+)
+async def accept_co_gm_invite(
+    night_table_id: UUID,
+    user_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    if user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only accept your own invite")
+    table = await service._get_night_table(night_table_id)
+    from app.services.night.co_gm_service import NightCoGmService
+
+    result = await NightCoGmService(db).accept(table, current_user)
+    await db.commit()
+    return result
+
+
+@router.post("/tables/{night_table_id}/co-gms/{user_id}/decline", status_code=204)
+async def decline_co_gm_invite(
+    night_table_id: UUID,
+    user_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    if user_id != current_user.id:
+        raise HTTPException(status_code=403, detail="You can only decline your own invite")
+    table = await service._get_night_table(night_table_id)
+    from app.services.night.co_gm_service import NightCoGmService
+
+    await NightCoGmService(db).decline(table, current_user)
+    await db.commit()
+
+
+@router.delete("/tables/{night_table_id}/co-gms/{user_id}", status_code=204)
+async def remove_co_gm(
+    night_table_id: UUID,
+    user_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service._get_night_table(night_table_id)
+    from app.services.night.co_gm_service import NightCoGmService
+
+    await NightCoGmService(db).remove(table, current_user, user_id)
+    await db.commit()
+
+
+@router.get(
+    "/tables/{night_table_id}/discussion",
+    response_model=SessionDiscussionRead,
+)
+async def get_session_discussion(
+    night_table_id: UUID,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service._get_night_table(night_table_id)
+    from app.services.night.discussion_service import SessionDiscussionService
+
+    return await SessionDiscussionService(db).get_thread(table, current_user)
+
+
+@router.post(
+    "/tables/{night_table_id}/discussion/posts",
+    response_model=SessionDiscussionPostRead,
+    status_code=201,
+)
+async def post_session_discussion(
+    night_table_id: UUID,
+    data: SessionDiscussionPostCreate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service._get_night_table(night_table_id)
+    from app.services.night.discussion_service import SessionDiscussionService
+
+    post = await SessionDiscussionService(db).create_post(table, current_user, data)
+    await db.commit()
+    return post
+
+
+@router.put(
+    "/tables/{night_table_id}/discussion/mute",
+    response_model=SessionDiscussionRead,
+)
+async def mute_session_discussion(
+    night_table_id: UUID,
+    data: SessionDiscussionMuteUpdate,
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    table = await service._get_night_table(night_table_id)
+    from app.services.night.discussion_service import SessionDiscussionService
+
+    thread = await SessionDiscussionService(db).set_mute(table, current_user, data)
+    await db.commit()
+    return thread

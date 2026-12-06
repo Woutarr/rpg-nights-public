@@ -10,6 +10,7 @@ import { Link } from '@/i18n/routing';
 import { Card, Button, Input } from '@/components/ui';
 import { authApi } from '@/lib/api';
 import { PasswordStrength } from '@/components/auth';
+import { onRhfInvalid } from '@/lib/forms/scrollToFirstFieldError';
 
 const resetPasswordSchema = z
   .object({
@@ -116,7 +117,7 @@ export default function ResetPasswordPage() {
               </Link>
             </div>
           ) : (
-            <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+            <form onSubmit={handleSubmit(onSubmit, onRhfInvalid)} className="space-y-4">
               {serverError && (
                 <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-400 text-sm">
                   {serverError}

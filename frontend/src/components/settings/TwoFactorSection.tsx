@@ -6,6 +6,8 @@ import { useTranslations } from 'next-intl';
 import { userApi } from '@/lib/api';
 import type { MfaAccountStatus } from '@/lib/api/types';
 import { Button, Input } from '@/components/ui';
+import { mapPasswordOrCodeError } from '@/lib/forms/mapAuthFieldErrors';
+import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
 
 export function TwoFactorSection() {
   const t = useTranslations('Settings');
@@ -23,6 +25,17 @@ export function TwoFactorSection() {
   const [actionPassword, setActionPassword] = useState('');
   const [actionCode, setActionCode] = useState('');
   const [actionMode, setActionMode] = useState<'regenerate' | 'disable' | null>(null);
+  const [setupPasswordError, setSetupPasswordError] = useState<string | null>(null);
+  const [totpCodeError, setTotpCodeError] = useState<string | null>(null);
+  const [actionPasswordError, setActionPasswordError] = useState<string | null>(null);
+  const [actionCodeError, setActionCodeError] = useState<string | null>(null);
+
+  useScrollToFieldErrors({
+    setupPasswordError,
+    totpCodeError,
+    actionPasswordError,
+    actionCodeError,
+  });
 
   const refreshStatus = useCallback(async () => {
     setLoadingStatus(true);
@@ -50,11 +63,14 @@ export function TwoFactorSection() {
 
   const startSetup = async () => {
     setError(null);
+    setSetupPasswordError(null);
     setBusy(true);
     const res = await userApi.startMfaSetup(setupPassword);
     setBusy(false);
     if (res.error) {
-      setError(res.error.message || t('twoFactorSetupError'));
+      const mapped = mapPasswordOrCodeError(res.error.message || t('twoFactorSetupError'));
+      setSetupPasswordError(mapped.password ?? null);
+      setError(mapped.form ?? (mapped.password ? null : res.error.message || t('twoFactorSetupError')));
       return;
     }
     if (res.data) {
@@ -65,11 +81,14 @@ export function TwoFactorSection() {
 
   const confirmSetup = async () => {
     setError(null);
+    setTotpCodeError(null);
     setBusy(true);
     const res = await userApi.confirmMfaSetup(totpCode);
     setBusy(false);
     if (res.error) {
-      setError(res.error.message || t('twoFactorConfirmError'));
+      const mapped = mapPasswordOrCodeError(res.error.message || t('twoFactorConfirmError'));
+      setTotpCodeError(mapped.code ?? null);
+      setError(mapped.form ?? (mapped.code ? null : res.error.message || t('twoFactorConfirmError')));
       return;
     }
     if (res.data?.backup_codes?.length) {
@@ -82,6 +101,8 @@ export function TwoFactorSection() {
   const runSensitiveAction = async () => {
     if (!actionMode) return;
     setError(null);
+    setActionPasswordError(null);
+    setActionCodeError(null);
     setBusy(true);
     const res =
       actionMode === 'disable'
@@ -89,7 +110,11 @@ export function TwoFactorSection() {
         : await userApi.regenerateMfaBackupCodes(actionPassword, actionCode);
     setBusy(false);
     if (res.error) {
-      setError(res.error.message || t('twoFactorActionError'));
+      const msg = res.error.message || t('twoFactorActionError');
+      const mapped = mapPasswordOrCodeError(msg);
+      setActionPasswordError(mapped.password ?? null);
+      setActionCodeError(mapped.code ?? null);
+      setError(mapped.form ?? (mapped.password || mapped.code ? null : msg));
       return;
     }
     if (actionMode === 'regenerate' && res.data?.backup_codes?.length) {
@@ -159,7 +184,11 @@ export function TwoFactorSection() {
             name="mfaSetupPassword"
             label={t('currentPassword')}
             value={setupPassword}
-            onChange={(e) => setSetupPassword(e.target.value)}
+            error={setupPasswordError ?? undefined}
+            onChange={(e) => {
+              setSetupPasswordError(null);
+              setSetupPassword(e.target.value);
+            }}
             autoComplete="current-password"
           />
           <Button
@@ -197,7 +226,11 @@ export function TwoFactorSection() {
             autoComplete="one-time-code"
             label={t('twoFactorCodeLabel')}
             value={totpCode}
-            onChange={(e) => setTotpCode(e.target.value)}
+            error={totpCodeError ?? undefined}
+            onChange={(e) => {
+              setTotpCodeError(null);
+              setTotpCode(e.target.value);
+            }}
           />
           <div className="flex gap-2">
             <Button type="button" variant="secondary" onClick={resetSetupState}>
@@ -235,7 +268,11 @@ export function TwoFactorSection() {
                 name="mfaActionPassword"
                 label={t('currentPassword')}
                 value={actionPassword}
-                onChange={(e) => setActionPassword(e.target.value)}
+                error={actionPasswordError ?? undefined}
+                onChange={(e) => {
+                  setActionPasswordError(null);
+                  setActionPassword(e.target.value);
+                }}
                 autoComplete="current-password"
               />
               <Input
@@ -245,7 +282,11 @@ export function TwoFactorSection() {
                 autoComplete="one-time-code"
                 label={t('twoFactorCodeLabel')}
                 value={actionCode}
-                onChange={(e) => setActionCode(e.target.value)}
+                error={actionCodeError ?? undefined}
+                onChange={(e) => {
+                  setActionCodeError(null);
+                  setActionCode(e.target.value);
+                }}
               />
               <div className="flex gap-2">
                 <Button

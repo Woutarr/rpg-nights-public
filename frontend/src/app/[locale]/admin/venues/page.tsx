@@ -31,6 +31,7 @@ export default function AdminVenuesPage() {
   const [venueAddress, setVenueAddress] = useState('');
   const [roomName, setRoomName] = useState('');
   const [tableLabel, setTableLabel] = useState('');
+  const [tableMaxPlayers, setTableMaxPlayers] = useState('6');
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   useEffect(() => {
@@ -70,6 +71,7 @@ export default function AdminVenuesPage() {
     setVenueAddress('');
     setRoomName('');
     setTableLabel('');
+    setTableMaxPlayers('6');
   };
 
   const submitVenue = async () => {
@@ -109,7 +111,11 @@ export default function AdminVenuesPage() {
   const submitTable = async () => {
     if (!roomId || !tableLabel.trim()) return;
     setIsSubmitting(true);
-    const res = await nightsApi.createRoomTable({ room_id: roomId, label: tableLabel.trim() });
+    const res = await nightsApi.createRoomTable({
+      room_id: roomId,
+      label: tableLabel.trim(),
+      max_players: Number(tableMaxPlayers) || 6,
+    });
     setIsSubmitting(false);
     if (res.error) {
       showError(res.error.message);
@@ -196,7 +202,12 @@ export default function AdminVenuesPage() {
           </div>
           <ul className="text-sm text-slate-600 dark:text-slate-300 space-y-1">
             {tables.map((tb) => (
-              <li key={tb.id}>{tb.label}</li>
+              <li key={tb.id} className="flex flex-wrap items-center gap-2 justify-between">
+                <span>{tb.label}</span>
+                <span className="text-xs text-slate-500">
+                  {t('maxPlayers')}: {tb.max_players}
+                </span>
+              </li>
             ))}
           </ul>
         </Card>
@@ -239,6 +250,14 @@ export default function AdminVenuesPage() {
         footer={modalFooter(submitTable, !!tableLabel.trim())}
       >
         <Input label={t('table')} value={tableLabel} onChange={(e) => setTableLabel(e.target.value)} />
+        <Input
+          label={t('maxPlayers')}
+          type="number"
+          min={1}
+          max={20}
+          value={tableMaxPlayers}
+          onChange={(e) => setTableMaxPlayers(e.target.value)}
+        />
       </Modal>
     </div>
   );

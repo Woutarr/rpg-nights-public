@@ -13,6 +13,8 @@ import { NightBookingButton } from '@/components/nights/NightBookingButton';
 import { RichTextContent } from '@/components/nights/RichTextContent';
 import { useOptionalOrg } from '@/contexts/OrgContext';
 import { scopedPath } from '@/lib/orgPaths';
+import { SessionDiscussionPanel } from '@/components/nights/SessionDiscussionPanel';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 
 export default function NightTableDetailPage() {
   const params = useParams();
@@ -39,6 +41,7 @@ export default function NightTableDetailPage() {
   const [loading, setLoading] = useState(true);
   const [bookingLoading, setBookingLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<'details' | 'discussion'>('details');
 
   const fetchTable = useCallback(async () => {
     if (!isAuthenticated) return;
@@ -103,6 +106,12 @@ export default function NightTableDetailPage() {
   }
 
   const isHost = user?.id === table.created_by_user_id;
+  const isCoGm = table.co_gms?.some(
+    (c) => c.user_id === user?.id && c.status === 'ACCEPTED'
+  );
+  const canUseDiscussion =
+    userBooking?.status === 'CONFIRMED' || isHost || isCoGm;
+  const acceptedCoGms = table.co_gms?.filter((c) => c.status === 'ACCEPTED') ?? [];
   const canCancel =
     isHost &&
     (table.status === 'DRAFT' || table.status === 'PUBLISHED');
@@ -124,11 +133,36 @@ export default function NightTableDetailPage() {
         ← {t('backToNights')}
       </Link>
 
+      {canUseDiscussion && (
+        <div className="flex gap-2 border-b border-slate-200 dark:border-slate-700">
+          <button
+            type="button"
+            className={`px-3 py-2 text-sm ${activeTab === 'details' ? 'font-semibold border-b-2 border-primary' : ''}`}
+            onClick={() => setActiveTab('details')}
+          >
+            {t('title')}
+          </button>
+          <button
+            type="button"
+            className={`px-3 py-2 text-sm ${activeTab === 'discussion' ? 'font-semibold border-b-2 border-primary' : ''}`}
+            onClick={() => setActiveTab('discussion')}
+          >
+            {tn('discussionTab')}
+          </button>
+        </div>
+      )}
+
+      {activeTab === 'discussion' && canUseDiscussion ? (
+        <Card className="p-6">
+          <SessionDiscussionPanel nightTableId={table.id} />
+        </Card>
+      ) : (
       <Card className="p-6 space-y-4">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <h1 className="text-2xl font-bold text-slate-900 dark:text-white">{table.title}</h1>
           <div className="flex flex-wrap gap-2">
-            {isHost && (table.status === 'DRAFT' || table.status === 'PUBLISHED') && (
+            {(isHost || isCoGm) &&
+              (table.status === 'DRAFT' || table.status === 'PUBLISHED') && (
               <Link href={scoped(`/nights/tables/${table.id}/edit`)}>
                 <Button variant="secondary" size="sm">
                   {t('editTable')}
@@ -188,6 +222,9 @@ export default function NightTableDetailPage() {
           {table.min_age != null && table.min_age > 0 && (
             <Badge>{t('minAge', { age: table.min_age })}</Badge>
           )}
+          {table.max_age != null && (
+            <Badge>{tn('maxAge')}: {table.max_age}</Badge>
+          )}
           {table.min_players != null && table.min_players > 0 && (
             <Badge variant="default">
               {tn('minPlayers')}: {table.min_players}
@@ -202,9 +239,21 @@ export default function NightTableDetailPage() {
 
         {isAuthenticated && table.host && (
           <div className="text-sm space-y-2 border-t border-slate-200 dark:border-slate-700 pt-4">
-            <p>
-              <span className="font-medium text-slate-800 dark:text-slate-200">{t('gm')}:</span>{' '}
-              {table.host.display_name}
+            <p className="flex flex-wrap items-center gap-2">
+              <span className="font-medium text-slate-800 dark:text-slate-200">{t('gm')}:</span>
+              <UserAvatar
+                src={table.host.avatar_url}
+                name={table.host.display_name}
+                size={24}
+              />
+              <span>{table.host.display_name}</span>
+              {acceptedCoGms.map((c) => (
+                <span key={c.user_id} className="inline-flex items-center gap-1">
+                  <span className="text-slate-500">+</span>
+                  <UserAvatar src={c.avatar_url} name={c.display_name} size={24} />
+                  <span>{c.display_name}</span>
+                </span>
+              ))}
             </p>
             <div>
               <span className="font-medium text-slate-800 dark:text-slate-200">
@@ -237,6 +286,7 @@ export default function NightTableDetailPage() {
           currentUserId={user?.id}
         />
       </Card>
+      )}
     </div>
   );
 }

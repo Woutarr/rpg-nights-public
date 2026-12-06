@@ -96,6 +96,14 @@ class NightTableStatus(str, Enum):
         return (cls.PUBLISHED.value,)
 
 
+class NightTableCoGmStatus(str, Enum):
+    """Co-GM invitation lifecycle on a night table."""
+
+    PENDING = "PENDING"
+    ACCEPTED = "ACCEPTED"
+    DECLINED = "DECLINED"
+
+
 class NightBookingStatus(str, Enum):
     """Status of a player booking on a night table."""
     CONFIRMED = "CONFIRMED"

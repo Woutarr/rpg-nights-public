@@ -38,6 +38,9 @@ class User(Base, TimestampMixin):
 
     locale: Mapped[str] = mapped_column(String(10), default="en")
     birth_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    avatar_media_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
     store_credits: Mapped[int] = mapped_column(Integer, default=0)
 
@@ -77,6 +80,7 @@ class User(Base, TimestampMixin):
     )
 
     email_notifications: Mapped[bool] = mapped_column(Boolean, default=True)
+    discussion_email_default: Mapped[bool] = mapped_column(Boolean, default=True)
     deletion_requested_at: Mapped[Optional[datetime]] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

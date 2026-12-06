@@ -32,10 +32,12 @@ class UserRead(UserBase):
     is_active: bool
     email_verified: bool = False
     birth_date: Optional[date] = None
+    avatar_url: Optional[str] = None
     store_credits: int = 0
     last_login: Optional[datetime] = None
     privacy_accepted_at: Optional[datetime] = None
     email_notifications: bool = True
+    discussion_email_default: bool = True
     deletion_requested_at: Optional[datetime] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
@@ -80,6 +82,7 @@ class UserStatusUpdate(BaseModel):
 
 class UserPreferencesUpdate(BaseModel):
     email_notifications: Optional[bool] = None
+    discussion_email_default: Optional[bool] = None
 
 
 class UserDeletionRequest(BaseModel):

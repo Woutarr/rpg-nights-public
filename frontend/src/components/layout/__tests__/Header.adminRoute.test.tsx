@@ -42,7 +42,7 @@ jest.mock('@/contexts/ActiveOrgContext', () => ({
 }));
 
 jest.mock('@/hooks/useOrgFromPath', () => ({
-  useOrgFromPath: () => null,
+  useOrgFromPath: () => ({ org: null, isResolving: false }),
 }));
 
 jest.mock('../OrgSwitcher', () => ({

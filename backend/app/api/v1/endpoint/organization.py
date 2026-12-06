@@ -35,6 +35,7 @@ from app.services.organization import OrganizationService
 from app.services.organization_icon_service import OrganizationIconService
 from app.services.audit_service import AuditService
 from app.services.organization_membership import OrganizationMembershipService
+from app.services.password_reset_service import PasswordResetService
 from app.services.organization_serialization import (
     organization_to_by_slug_read,
     organization_to_read,
@@ -593,3 +594,21 @@ async def remove_organization_member(
 ):
     await service.assert_can_manage_org(current_user, organization_id)
     await service.remove_member(organization_id, user_id)
+
+
+@router.post(
+    "/{organization_id}/members/{user_id}/password-reset",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def send_organization_member_password_reset(
+    organization_id: UUID,
+    user_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = PasswordResetService(db)
+    await svc.send_admin_password_reset(
+        actor=current_user,
+        target_user_id=user_id,
+        organization_id=organization_id,
+    )

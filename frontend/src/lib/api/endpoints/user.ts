@@ -36,12 +36,21 @@ export const userApi = {
     return api.put<User>('/api/v1/users/me', data);
   },
 
+  uploadAvatar: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return api.upload<User>('/api/v1/users/me/avatar', form);
+  },
+
+  deleteAvatar: () => api.delete<User>('/api/v1/users/me/avatar'),
+
   exportMyData: async (): Promise<ApiResponse<Record<string, unknown>>> => {
     return api.get<Record<string, unknown>>('/api/v1/users/me/data-export');
   },
 
   updatePreferences: async (data: {
     email_notifications?: boolean;
+    discussion_email_default?: boolean;
   }): Promise<ApiResponse<User>> => {
     return api.patch<User>('/api/v1/users/me/preferences', data);
   },

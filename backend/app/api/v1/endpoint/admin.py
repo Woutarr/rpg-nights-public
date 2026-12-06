@@ -32,6 +32,7 @@ from app.api.deps.permissions import assert_same_organization
 from app.services.admin_exports import admin_users_csv_bytes, audit_logs_csv_bytes
 from app.services.admin_org_stats import get_organization_admin_stats
 from app.services.admin_user_service import AdminUserService
+from app.services.password_reset_service import PasswordResetService
 from app.services.audit_service import AuditService
 from app.services.superadmin_mfa_service import MfaError, SuperadminMfaService
 from app.domain.media.audit_schemas import AuditLogRead, PaginatedAuditLogsResponse
@@ -99,6 +100,16 @@ async def resend_user_invite(
 ):
     svc = AdminUserService(db)
     await svc.resend_invite(user_id)
+
+
+@router.post("/users/{user_id}/password-reset", status_code=status.HTTP_204_NO_CONTENT)
+async def send_user_password_reset(
+    user_id: UUID,
+    current_user: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = PasswordResetService(db)
+    await svc.send_admin_password_reset(actor=current_user, target_user_id=user_id)
 
 
 @router.get("/users/{user_id}", response_model=UserRead)

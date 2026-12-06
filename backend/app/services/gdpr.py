@@ -37,6 +37,7 @@ async def build_user_data_export(db: AsyncSession, user: User) -> dict[str, Any]
                 else None
             ),
             "email_notifications": user.email_notifications,
+            "discussion_email_default": user.discussion_email_default,
             "created_at": user.created_at.isoformat() if user.created_at else None,
         },
         "bookings": [

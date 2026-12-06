@@ -3,7 +3,6 @@ Authentication API endpoints.
 
 Login, registration, token management, email verification, and password reset.
 """
-import secrets
 from datetime import datetime, timezone, timedelta
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
 from pydantic import BaseModel, EmailStr, Field
@@ -15,7 +14,8 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.email import EmailMessage, get_email_backend
 from app.core.security import get_password_hash
-from app.core.templates import render_password_reset, render_password_changed
+from app.core.templates import render_password_changed
+from app.services.password_reset_service import send_password_reset_email
 from app.domain.auth.schemas import (
     LoginRequest,
     LoginResponse,
@@ -30,6 +30,7 @@ from app.domain.auth.schemas import (
 from app.services.superadmin_mfa_service import MfaError, SuperadminMfaService
 from app.domain.user.entity import User
 from app.domain.user.schemas import UserRead
+from app.services.user_serialization import user_to_read
 from app.services.auth import (
     AuthService,
     PrivacyPolicyNotAcceptedError,
@@ -195,7 +196,7 @@ async def register(
 
     await db.commit()
     await db.refresh(user)
-    return user
+    return user_to_read(user)
 
 
 @router.get("/verify-email", response_model=EmailVerificationResponse)
@@ -330,37 +331,12 @@ async def forgot_password(
     user = result.scalar_one_or_none()
 
     if user and user.is_active:
-        # Generate reset token
-        token = secrets.token_urlsafe(48)[:64]
-        now = datetime.now(timezone.utc)
-
-        # Store token
-        user.password_reset_token = token
-        user.password_reset_sent_at = now
-        await db.flush()
-
-        header_locale = parse_stored_locale_from_header(accept_language)
-        email_locale = resolve_email_locale(user.locale or header_locale)
-        ui_locale = resolve_ui_locale(user.locale or header_locale)
-        frontend_base_url = settings.FRONTEND_URL
-        reset_url = f"{frontend_base_url}/{ui_locale}/auth/reset-password?token={token}"
-
-        subject, html_body = render_password_reset(
-            locale=email_locale,
-            reset_url=reset_url,
-            user_name=user.full_name,
+        await send_password_reset_email(
+            db,
+            user,
+            accept_language=accept_language,
+            require_email_delivery=False,
         )
-
-        if settings.EMAIL_ENABLED:
-            email_backend = get_email_backend()
-            message = EmailMessage(
-                to_email=user.email,
-                to_name=user.full_name,
-                subject=subject,
-                body_html=html_body,
-            )
-            await email_backend.send(message)
-
         await db.commit()
 
     # Always return success to prevent email enumeration

@@ -38,6 +38,7 @@ class TestOrganizationIcon:
         content = await org_admin_client.get(f"/api/v1/media/{media_path}/content")
         assert content.status_code == 200
         assert content.headers["content-type"] == "image/png"
+        assert "inline" in content.headers.get("content-disposition", "").lower()
         assert content.content == MINI_PNG
 
     async def test_upload_replaces_previous(

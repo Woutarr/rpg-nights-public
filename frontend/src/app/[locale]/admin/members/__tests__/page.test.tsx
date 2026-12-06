@@ -18,6 +18,7 @@ jest.mock('@/contexts/ActiveOrgContext', () => ({
 
 const mockListMembers = jest.fn().mockResolvedValue({ data: [] });
 const mockUpdateMember = jest.fn().mockResolvedValue({ data: {} });
+const mockSendMemberPasswordReset = jest.fn().mockResolvedValue({});
 
 jest.mock('@/lib/api/endpoints/organizations', () => ({
   organizationsApi: {
@@ -26,6 +27,7 @@ jest.mock('@/lib/api/endpoints/organizations', () => ({
     updateMember: (...args: unknown[]) => mockUpdateMember(...args),
     updateMemberRole: jest.fn(),
     removeMember: jest.fn(),
+    sendMemberPasswordReset: (...args: unknown[]) => mockSendMemberPasswordReset(...args),
   },
 }));
 
@@ -137,5 +139,39 @@ describe('AdminMembersPage', () => {
     const box = screen.getAllByLabelText('canCollectPayments')[0];
     expect(box).toBeChecked();
     expect(box).toBeDisabled();
+  });
+
+  it('calls sendMemberPasswordReset after confirm', async () => {
+    mockUseAdminOrgScope.mockReturnValue({
+      lockedOrgId: 'org-uuid-1',
+      showOrgPicker: false,
+    });
+    mockUseActiveOrg.mockReturnValue({
+      activeOrg: { id: 'org-uuid-1', slug: 'leiden-rpg-nights', name: 'Leiden' },
+    });
+    mockListMembers.mockResolvedValue({
+      data: [
+        {
+          membership_id: 'm2',
+          user_id: 'u2',
+          organization_id: 'org-uuid-1',
+          email: 'member@example.com',
+          role: 'MEMBER',
+          can_collect_payments: false,
+        },
+      ],
+    });
+
+    render(<AdminMembersPage />);
+
+    const rowButtons = await screen.findAllByRole('button', { name: 'sendPasswordReset' });
+    fireEvent.click(rowButtons[0]);
+
+    const confirmButtons = await screen.findAllByRole('button', { name: 'sendPasswordReset' });
+    fireEvent.click(confirmButtons[confirmButtons.length - 1]);
+
+    await waitFor(() => {
+      expect(mockSendMemberPasswordReset).toHaveBeenCalledWith('org-uuid-1', 'u2');
+    });
   });
 });

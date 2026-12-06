@@ -16,6 +16,9 @@ export function PrivacySection() {
   const [emailNotifications, setEmailNotifications] = useState(
     user?.email_notifications !== false
   );
+  const [discussionEmailDefault, setDiscussionEmailDefault] = useState(
+    user?.discussion_email_default !== false
+  );
 
   const formatDate = (dateString: string | null) => {
     if (!dateString) return t('notAccepted');
@@ -48,6 +51,20 @@ export function PrivacySection() {
             const checked = e.target.checked;
             setEmailNotifications(checked);
             const res = await userApi.updatePreferences({ email_notifications: checked });
+            if (res.error) showError(res.error.message);
+            else await refreshUser?.();
+          }}
+        />
+        <Checkbox
+          id="discussion-email-default"
+          label={t('discussionEmailDefault')}
+          checked={discussionEmailDefault}
+          onChange={async (e) => {
+            const checked = e.target.checked;
+            setDiscussionEmailDefault(checked);
+            const res = await userApi.updatePreferences({
+              discussion_email_default: checked,
+            });
             if (res.error) showError(res.error.message);
             else await refreshUser?.();
           }}

@@ -7,6 +7,6 @@ describe('OrgHeaderIcon', () => {
     const img = screen.getByRole('img', { name: 'Acme' });
     expect(img).toHaveAttribute('width', '40');
     expect(img).toHaveAttribute('height', '40');
-    expect(img).toHaveClass('h-10', 'w-10', 'shrink-0', 'object-contain');
+    expect(img).toHaveClass('h-10', 'w-10', 'shrink-0', 'rounded-md', 'object-contain');
   });
 });

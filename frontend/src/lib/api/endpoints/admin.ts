@@ -157,4 +157,8 @@ export const adminApi = {
   resendInvite: async (userId: string): Promise<ApiResponse<void>> => {
     return api.post<void>(`/api/v1/admin/users/${userId}/resend-invite`, {});
   },
+
+  sendPasswordReset: async (userId: string): Promise<ApiResponse<void>> => {
+    return api.post<void>(`/api/v1/admin/users/${userId}/password-reset`, {});
+  },
 };

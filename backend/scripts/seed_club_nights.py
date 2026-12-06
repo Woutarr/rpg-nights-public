@@ -19,6 +19,7 @@ from app.domain.night.entity import (
     GameSystem,
     NightBooking,
     NightOccurrence,
+    NightResourceBlock,
     NightSeries,
     NightTable,
     Room,
@@ -113,6 +114,25 @@ HAGUE_VENUE_SPECS: tuple[VenueSpec, ...] = (
         rooms=(
             RoomSpec("Studio", 3),
             RoomSpec("Vergaderzaal", 3),
+        ),
+    ),
+)
+
+PRIVATE_VENUE_SPECS: tuple[VenueSpec, ...] = (
+    VenueSpec(
+        name="De Besloten Kelder",
+        address="Oudegracht 12, 3511 AE Utrecht",
+        rooms=(
+            RoomSpec("Kelderzaal", 3),
+            RoomSpec("Tapzaal", 3),
+        ),
+    ),
+    VenueSpec(
+        name="Cultuurcentrum Utrecht",
+        address="Lange Viestraat 2, 3511 BK Utrecht",
+        rooms=(
+            RoomSpec("Studio", 3),
+            RoomSpec("Workshop", 3),
         ),
     ),
 )
@@ -795,6 +815,148 @@ LEIDEN_ORG_SLUG = "leiden-rpg-nights"
 HAGUE_ORG_SLUG = "haagse-spelavond"
 LEIDEN_SERIES_NAME = "Wednesday RPG Night"
 HAGUE_SERIES_NAME = "Thursday Game Night"
+LEIDEN_ADULT_SERIES_NAME = "Friday 18+ Night"
+HAGUE_ADULT_SERIES_NAME = "Saturday 18+ Night"
+PRIVATE_ORG_SLUG = "besloten-kelder"
+PRIVATE_SERIES_NAME = "Monday Kelder Night"
+PRIVATE_ADULT_SERIES_NAME = "Tuesday 18+ Night"
+ADULT_SERIES_MIN_AGE = 18
+ADULT_SERIES_PLANTED_TABLE_SLOTS: tuple[int, ...] = (0, 1)
+ADULT_SERIES_BLOCKED_TABLE_SLOT = 2
+ADULT_SERIES_BLOCKED_ROOM_FIRST_TABLE_SLOT = 3
+ADULT_SERIES_BLOCKED_VENUE_FIRST_TABLE_SLOT = 6
+
+
+@dataclass(frozen=True)
+class AdultSeriesClosurePlan:
+    planted_table_slots: tuple[int, ...]
+    blocked_room_table_slot: int
+    blocked_room_first_table_slot: int
+    blocked_venue_first_table_slot: int
+
+
+def adult_series_closure_plan() -> AdultSeriesClosurePlan:
+    """Closure targets for the 18+ night on the standard two-venue layout."""
+    return AdultSeriesClosurePlan(
+        planted_table_slots=ADULT_SERIES_PLANTED_TABLE_SLOTS,
+        blocked_room_table_slot=ADULT_SERIES_BLOCKED_TABLE_SLOT,
+        blocked_room_first_table_slot=ADULT_SERIES_BLOCKED_ROOM_FIRST_TABLE_SLOT,
+        blocked_venue_first_table_slot=ADULT_SERIES_BLOCKED_VENUE_FIRST_TABLE_SLOT,
+    )
+
+
+def validate_adult_series_closure_plan(
+    venues: tuple[VenueSpec, ...],
+    specs: list[TableFixture],
+) -> AdultSeriesClosurePlan:
+    """Ensure planted tables and closure targets do not overlap."""
+    plan = adult_series_closure_plan()
+    if len(specs) != len(plan.planted_table_slots):
+        raise ValueError("18+ series expects two table fixtures")
+    validate_venue_specs(venues)
+    num_slots = total_physical_table_slots(venues)
+    all_slots = {
+        plan.blocked_room_table_slot,
+        plan.blocked_room_first_table_slot,
+        plan.blocked_venue_first_table_slot,
+        *plan.planted_table_slots,
+    }
+    for slot in all_slots:
+        if slot < 0 or slot >= num_slots:
+            raise ValueError(f"slot {slot} out of range for venue layout")
+    planted = set(plan.planted_table_slots)
+    if plan.blocked_room_table_slot in planted:
+        raise ValueError("blocked table overlaps planted tables")
+    room_slots = set(
+        range(
+            plan.blocked_room_first_table_slot,
+            plan.blocked_room_first_table_slot + MAX_TABLES_PER_ROOM,
+        )
+    )
+    if planted.intersection(room_slots):
+        raise ValueError("blocked room overlaps planted tables")
+    per_venue = slots_per_venue(venues)
+    venue_b_start = plan.blocked_venue_first_table_slot
+    venue_b_slots = set(range(venue_b_start, venue_b_start + per_venue[1]))
+    if planted.intersection(venue_b_slots):
+        raise ValueError("blocked venue overlaps planted tables")
+    for spec in specs:
+        if spec.min_age is None or spec.min_age < ADULT_SERIES_MIN_AGE:
+            raise ValueError("18+ series fixtures require min_age >= 18")
+    return plan
+
+
+def adult_series_slot_assignments(
+    specs: list[TableFixture],
+) -> list[tuple[int, TableFixture]]:
+    slots = ADULT_SERIES_PLANTED_TABLE_SLOTS
+    if len(specs) != len(slots):
+        raise ValueError("18+ series expects two table fixtures")
+    return list(zip(slots, specs))
+
+
+def build_leiden_adult_series_specs(
+    gm_ids: list[UUID],
+    player_ids: list[UUID],
+    systems: dict[str, UUID],
+) -> list[TableFixture]:
+    """Two hosted tables for the Friday 18+ series (next occurrence only)."""
+    coc = systems["call of cthulhu"]
+    blades = systems["blades in the dark"]
+    return [
+        TableFixture(
+            title="After Dark: Blood Bath",
+            description="Mature horror one-shot on the 18+ series night.",
+            gm_user_id=gm_ids[0],
+            game_system_id=coc,
+            max_players=4,
+            min_age=ADULT_SERIES_MIN_AGE,
+            language="nl",
+            confirmed_user_ids=player_ids[0:2],
+        ),
+        TableFixture(
+            title="Shades of the Docks",
+            description="Adult-rated blades campaign table.",
+            gm_user_id=gm_ids[1],
+            game_system_id=blades,
+            max_players=5,
+            min_age=ADULT_SERIES_MIN_AGE,
+            language="en",
+            confirmed_user_ids=player_ids[2:4],
+        ),
+    ]
+
+
+def build_hague_adult_series_specs(
+    gm_ids: list[UUID],
+    player_ids: list[UUID],
+    systems: dict[str, UUID],
+) -> list[TableFixture]:
+    """Two hosted tables for the Saturday 18+ series (next occurrence only)."""
+    coc = systems["call of cthulhu"]
+    pf2 = systems["pathfinder 2e"]
+    return [
+        TableFixture(
+            title="Midnight Investigation",
+            description="Call of Cthulhu on the 18+ series night.",
+            gm_user_id=gm_ids[0],
+            game_system_id=coc,
+            max_players=4,
+            min_age=ADULT_SERIES_MIN_AGE,
+            language="en",
+            confirmed_user_ids=player_ids[0:2],
+        ),
+        TableFixture(
+            title="Arena of Thorns",
+            description="Pathfinder with mature themes.",
+            gm_user_id=gm_ids[1],
+            game_system_id=pf2,
+            max_players=4,
+            min_age=ADULT_SERIES_MIN_AGE,
+            language="nl",
+            confirmed_user_ids=player_ids[2:4],
+        ),
+    ]
 
 
 def build_leiden_upcoming_specs(
@@ -948,23 +1110,123 @@ def build_hague_upcoming_specs(
         ),
         TableFixture(
             title="Tomb of Annihilation",
-            description="Filled this morning. One player cancelled today.",
+            description="Full table with two players on the waitlist.",
             gm_user_id=gm_ids[4],
             game_system_id=dnd,
             max_players=5,
             language="en",
-            confirmed_user_ids=player_ids[5:9],
-            cancelled_today_user_ids=player_ids[9:10],
+            confirmed_user_ids=player_ids[5:10],
+            waiting_user_ids=player_ids[10:12],
         ),
         TableFixture(
             title="Horror at the Museum",
-            description="Was full. A cancellation earlier today opened one seat.",
+            description="Small table with two seats taken so far.",
             gm_user_id=gm_ids[5],
             game_system_id=coc,
             max_players=4,
             language="nl",
-            confirmed_user_ids=player_ids[10:13],
-            cancelled_today_user_ids=player_ids[13:14],
+            confirmed_user_ids=player_ids[12:14],
+        ),
+    ]
+
+
+def build_private_upcoming_specs(
+    gm_ids: list[UUID],
+    player_ids: list[UUID],
+    systems: dict[str, UUID],
+) -> list[TableFixture]:
+    """Scenario tables for the next open private-club night (occurrence offset 0)."""
+    dnd = systems["dungeons and dragons 5e"]
+    coc = systems["call of cthulhu"]
+    pf2 = systems["pathfinder 2e"]
+    blades = systems["blades in the dark"]
+    return [
+        TableFixture(
+            title="Members' Open Table",
+            description="Invite-only night. No bookings yet.",
+            gm_user_id=gm_ids[0],
+            game_system_id=dnd,
+            max_players=5,
+            language="nl",
+        ),
+        TableFixture(
+            title="Dungeon Delve",
+            description="Published with seats still open.",
+            gm_user_id=gm_ids[1],
+            game_system_id=pf2,
+            max_players=4,
+            language="en",
+        ),
+        TableFixture(
+            title="Whispers in the Canal",
+            description="Two members confirmed.",
+            gm_user_id=gm_ids[2],
+            game_system_id=coc,
+            max_players=4,
+            min_age=18,
+            language="nl",
+            confirmed_user_ids=player_ids[0:2],
+        ),
+        TableFixture(
+            title="Crew of the Docks",
+            description="Halfway booked heist table.",
+            gm_user_id=gm_ids[3],
+            game_system_id=blades,
+            max_players=6,
+            language="en",
+            confirmed_user_ids=player_ids[2:5],
+        ),
+        TableFixture(
+            title="Lost Mine",
+            description="Full table with two members on the waitlist.",
+            gm_user_id=gm_ids[4],
+            game_system_id=dnd,
+            max_players=5,
+            language="nl",
+            confirmed_user_ids=player_ids[5:10],
+            waiting_user_ids=player_ids[10:12],
+        ),
+        TableFixture(
+            title="Depths of Yuggoth",
+            description="Mature one-shot with two members seated so far.",
+            gm_user_id=gm_ids[5],
+            game_system_id=coc,
+            max_players=4,
+            min_age=18,
+            language="nl",
+            confirmed_user_ids=player_ids[12:14],
+        ),
+    ]
+
+
+def build_private_adult_series_specs(
+    gm_ids: list[UUID],
+    player_ids: list[UUID],
+    systems: dict[str, UUID],
+) -> list[TableFixture]:
+    """Two hosted tables for the private club 18+ series."""
+    coc = systems["call of cthulhu"]
+    pf2 = systems["pathfinder 2e"]
+    return [
+        TableFixture(
+            title="Restricted Reading",
+            description="Mature horror for members only.",
+            gm_user_id=gm_ids[0],
+            game_system_id=coc,
+            max_players=4,
+            min_age=ADULT_SERIES_MIN_AGE,
+            language="nl",
+            confirmed_user_ids=player_ids[0:2],
+        ),
+        TableFixture(
+            title="Red Covenant",
+            description="Adult-rated Pathfinder on the 18+ series.",
+            gm_user_id=gm_ids[1],
+            game_system_id=pf2,
+            max_players=4,
+            min_age=ADULT_SERIES_MIN_AGE,
+            language="en",
+            confirmed_user_ids=player_ids[2:4],
         ),
     ]
 
@@ -1141,51 +1403,62 @@ async def _plant_upcoming_on_next_week(
     return True
 
 
+_ROLL_FORWARD_FIXTURES: tuple[dict, ...] = (
+    {
+        "slug": LEIDEN_ORG_SLUG,
+        "label": "Leiden RPG Nights",
+        "series_name": LEIDEN_SERIES_NAME,
+        "venues": LEIDEN_VENUE_SPECS,
+        "gm_emails": [f"gm{i}@example.com" for i in range(1, 8)],
+        "player_emails": [f"player{i}@example.com" for i in range(1, 22)],
+        "build_upcoming": build_leiden_upcoming_specs,
+    },
+    {
+        "slug": HAGUE_ORG_SLUG,
+        "label": "Haagse Spelavond",
+        "series_name": HAGUE_SERIES_NAME,
+        "venues": HAGUE_VENUE_SPECS,
+        "gm_emails": [f"gm{i}@haagsespelavond.nl" for i in range(1, 7)],
+        "player_emails": [f"player{i}@haagsespelavond.nl" for i in range(1, 15)],
+        "build_upcoming": build_hague_upcoming_specs,
+    },
+    {
+        "slug": PRIVATE_ORG_SLUG,
+        "label": "De Besloten Kelder",
+        "series_name": PRIVATE_SERIES_NAME,
+        "venues": PRIVATE_VENUE_SPECS,
+        "gm_emails": [f"gm{i}@beslotenkelder.nl" for i in range(1, 7)],
+        "player_emails": [f"player{i}@beslotenkelder.nl" for i in range(1, 15)],
+        "build_upcoming": build_private_upcoming_specs,
+    },
+)
+
+
 async def roll_forward_next_week(session) -> None:
     """Add scenario tables to the next open night for fixture orgs when that night is empty."""
-    for slug in (LEIDEN_ORG_SLUG, HAGUE_ORG_SLUG):
+    for fixture in _ROLL_FORWARD_FIXTURES:
         result = await session.execute(
-            select(Organization).where(Organization.slug == slug)
+            select(Organization).where(Organization.slug == fixture["slug"])
         )
         organization = result.scalar_one_or_none()
         if organization is None:
             continue
 
-        if slug == LEIDEN_ORG_SLUG:
-            gm_emails = [f"gm{i}@example.com" for i in range(1, 8)]
-            player_emails = [f"player{i}@example.com" for i in range(1, 22)]
-            planted = await _plant_upcoming_on_next_week(
-                session,
-                organization.id,
-                org_slug=LEIDEN_ORG_SLUG,
-                series_name=LEIDEN_SERIES_NAME,
-                venues=LEIDEN_VENUE_SPECS,
-                gm_emails=gm_emails,
-                player_emails=player_emails,
-                build_upcoming=build_leiden_upcoming_specs,
-            )
-            label = "Leiden RPG Nights"
-        else:
-            gm_emails = [f"gm{i}@haagsespelavond.nl" for i in range(1, 7)]
-            player_emails = [
-                f"player{i}@haagsespelavond.nl" for i in range(1, 15)
-            ]
-            planted = await _plant_upcoming_on_next_week(
-                session,
-                organization.id,
-                org_slug=HAGUE_ORG_SLUG,
-                series_name=HAGUE_SERIES_NAME,
-                venues=HAGUE_VENUE_SPECS,
-                gm_emails=gm_emails,
-                player_emails=player_emails,
-                build_upcoming=build_hague_upcoming_specs,
-            )
-            label = "Haagse Spelavond"
+        planted = await _plant_upcoming_on_next_week(
+            session,
+            organization.id,
+            org_slug=fixture["slug"],
+            series_name=fixture["series_name"],
+            venues=fixture["venues"],
+            gm_emails=fixture["gm_emails"],
+            player_emails=fixture["player_emails"],
+            build_upcoming=fixture["build_upcoming"],
+        )
 
         if planted:
-            print(f"Planted next-week scenario tables for {label}.")
+            print(f"Planted next-week scenario tables for {fixture['label']}.")
         else:
-            print(f"No change for {label} (next open night already has tables).")
+            print(f"No change for {fixture['label']} (next open night already has tables).")
 
 
 async def _plant_table(
@@ -1321,22 +1594,24 @@ async def _create_physical_tables(
     return physical
 
 
-async def _seed_org_nights(
+async def _plant_series_sessions(
     session,
     organization_id: UUID,
     *,
     venues: tuple[VenueSpec, ...],
+    physical_tables: list[RoomTable],
     series_name: str,
     weekday: int,
     session_specs: list[TableFixture],
-    gm_ids: list[UUID],
-    org_admin_user_id: UUID,
+    now: datetime,
     gm_credit_per_session: int = 1,
-) -> None:
-    physical_tables = await _create_physical_tables(session, organization_id, venues)
-    assignments = assign_specs_to_table_slots(session_specs, venues)
+    series_min_age: int | None = None,
+    slot_assignments: list[tuple[int, TableFixture]] | None = None,
+) -> dict[int, NightOccurrence]:
+    if slot_assignments is None:
+        slot_assignments = assign_specs_to_table_slots(session_specs, venues)
     seated = [
-        (physical_tables[slot_index], spec) for slot_index, spec in assignments
+        (physical_tables[slot_index], spec) for slot_index, spec in slot_assignments
     ]
 
     series = NightSeries(
@@ -1347,6 +1622,7 @@ async def _seed_org_nights(
         local_end_time=time(23, 0),
         frequency=NightSeriesFrequency.WEEKLY.value,
         weekday=weekday,
+        min_age=series_min_age,
     )
     session.add(series)
     await session.flush()
@@ -1378,7 +1654,6 @@ async def _seed_org_nights(
         occurrences[offset] = occurrence
     await session.flush()
 
-    now = datetime.now(timezone.utc)
     for room_table, spec in seated:
         occurrence = occurrences[spec.occurrence_weeks_offset]
         await _plant_table(
@@ -1390,6 +1665,91 @@ async def _seed_org_nights(
             now=now,
             gm_credit_per_session=gm_credit_per_session,
         )
+    return occurrences
+
+
+async def _seed_adult_series_resource_blocks(
+    session,
+    occurrence_id: UUID,
+    physical_tables: list[RoomTable],
+) -> None:
+    plan = adult_series_closure_plan()
+    venue_room = await session.get(
+        Room, physical_tables[plan.blocked_venue_first_table_slot].room_id
+    )
+    if venue_room is None:
+        raise ValueError("venue room missing for resource block seed")
+    session.add_all(
+        [
+            NightResourceBlock(
+                id=uuid4(),
+                occurrence_id=occurrence_id,
+                room_table_id=physical_tables[plan.blocked_room_table_slot].id,
+            ),
+            NightResourceBlock(
+                id=uuid4(),
+                occurrence_id=occurrence_id,
+                room_id=physical_tables[plan.blocked_room_first_table_slot].room_id,
+            ),
+            NightResourceBlock(
+                id=uuid4(),
+                occurrence_id=occurrence_id,
+                venue_id=venue_room.venue_id,
+            ),
+        ]
+    )
+    await session.flush()
+
+
+async def _seed_org_nights(
+    session,
+    organization_id: UUID,
+    *,
+    venues: tuple[VenueSpec, ...],
+    series_name: str,
+    weekday: int,
+    session_specs: list[TableFixture],
+    adult_series_name: str,
+    adult_weekday: int,
+    adult_session_specs: list[TableFixture],
+    gm_ids: list[UUID],
+    org_admin_user_id: UUID,
+    gm_credit_per_session: int = 1,
+) -> None:
+    validate_adult_series_closure_plan(venues, adult_session_specs)
+    physical_tables = await _create_physical_tables(session, organization_id, venues)
+    now = datetime.now(timezone.utc)
+
+    await _plant_series_sessions(
+        session,
+        organization_id,
+        venues=venues,
+        physical_tables=physical_tables,
+        series_name=series_name,
+        weekday=weekday,
+        session_specs=session_specs,
+        now=now,
+        gm_credit_per_session=gm_credit_per_session,
+    )
+    adult_occurrences = await _plant_series_sessions(
+        session,
+        organization_id,
+        venues=venues,
+        physical_tables=physical_tables,
+        series_name=adult_series_name,
+        weekday=adult_weekday,
+        session_specs=adult_session_specs,
+        now=now,
+        gm_credit_per_session=0,
+        series_min_age=ADULT_SERIES_MIN_AGE,
+        slot_assignments=adult_series_slot_assignments(adult_session_specs),
+    )
+    adult_occurrence = adult_occurrences.get(0)
+    if adult_occurrence is None:
+        raise ValueError("18+ series seed requires an upcoming occurrence")
+    await _seed_adult_series_resource_blocks(
+        session, adult_occurrence.id, physical_tables
+    )
 
     await _apply_seed_credit_transactions(
         session,
@@ -1448,9 +1808,14 @@ async def seed_leiden_nights(
         session,
         organization_id,
         venues=LEIDEN_VENUE_SPECS,
-        series_name="Wednesday RPG Night",
+        series_name=LEIDEN_SERIES_NAME,
         weekday=2,
         session_specs=session_specs,
+        adult_series_name=LEIDEN_ADULT_SERIES_NAME,
+        adult_weekday=4,
+        adult_session_specs=build_leiden_adult_series_specs(
+            gm_ids, player_ids, systems
+        ),
         gm_ids=gm_ids,
         org_admin_user_id=org_admin_user_id,
     )
@@ -1496,9 +1861,67 @@ async def seed_hague_nights(
         session,
         organization_id,
         venues=HAGUE_VENUE_SPECS,
-        series_name="Thursday Game Night",
+        series_name=HAGUE_SERIES_NAME,
         weekday=3,
         session_specs=session_specs,
+        adult_series_name=HAGUE_ADULT_SERIES_NAME,
+        adult_weekday=5,
+        adult_session_specs=build_hague_adult_series_specs(
+            gm_ids, player_ids, systems
+        ),
+        gm_ids=gm_ids,
+        org_admin_user_id=org_admin_user_id,
+    )
+
+
+async def seed_private_org_nights(
+    session,
+    organization_id: UUID,
+    *,
+    gm_ids: list[UUID],
+    player_ids: list[UUID],
+    past_player_ids: list[UUID],
+    systems: dict[str, UUID],
+    org_admin_user_id: UUID,
+) -> None:
+    """Private members' club: same fixture depth as public orgs (hidden from listings)."""
+    dnd = systems["dungeons and dragons 5e"]
+    coc = systems["call of cthulhu"]
+    pf2 = systems["pathfinder 2e"]
+    blades = systems["blades in the dark"]
+    rot_systems = [dnd, pf2, coc, blades]
+    past_week_tables = build_past_week_session_tables(
+        gm_ids,
+        past_player_ids,
+        occurrence_weeks_offset=-1,
+        system_ids=rot_systems,
+        title_index_offset=2,
+    )
+    two_weeks_ago_tables = build_past_week_session_tables(
+        gm_ids,
+        past_player_ids,
+        occurrence_weeks_offset=-2,
+        system_ids=rot_systems,
+        title_index_offset=5,
+    )
+    upcoming_specs = build_private_upcoming_specs(gm_ids, player_ids, systems)
+    session_specs = [
+        *upcoming_specs,
+        *past_week_tables,
+        *two_weeks_ago_tables,
+    ]
+    await _seed_org_nights(
+        session,
+        organization_id,
+        venues=PRIVATE_VENUE_SPECS,
+        series_name=PRIVATE_SERIES_NAME,
+        weekday=0,
+        session_specs=session_specs,
+        adult_series_name=PRIVATE_ADULT_SERIES_NAME,
+        adult_weekday=1,
+        adult_session_specs=build_private_adult_series_specs(
+            gm_ids, player_ids, systems
+        ),
         gm_ids=gm_ids,
         org_admin_user_id=org_admin_user_id,
     )

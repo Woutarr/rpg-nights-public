@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Numberless d20: orthographic icosahedron, vertex up. Original geometry for RPG Nights. -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" role="img" aria-label="d20">
+  <g stroke="#0f172a" stroke-width="1.6" stroke-linejoin="round">
+    <polygon fill="#2a65e5" points="50.0,94.0 50.0,82.5 10.6,73.6"/>
+    <polygon fill="#2a65e5" points="50.0,94.0 89.4,73.6 50.0,82.5"/>
+    <polygon fill="#3273ed" points="10.6,73.6 25.7,40.7 10.6,26.4"/>
+    <polygon fill="#3273ed" points="74.3,40.7 89.4,73.6 89.4,26.4"/>
+    <polygon fill="#377bf2" points="10.6,26.4 25.7,40.7 50.0,6.0"/>
+    <polygon fill="#377bf2" points="74.3,40.7 89.4,26.4 50.0,6.0"/>
+    <polygon fill="#5f9df8" points="50.0,82.5 25.7,40.7 10.6,73.6"/>
+    <polygon fill="#5f9df8" points="50.0,82.5 89.4,73.6 74.3,40.7"/>
+    <polygon fill="#74aefa" points="74.3,40.7 50.0,6.0 25.7,40.7"/>
+    <polygon fill="#91c3fc" points="50.0,82.5 74.3,40.7 25.7,40.7"/>
+  </g>
+</svg>

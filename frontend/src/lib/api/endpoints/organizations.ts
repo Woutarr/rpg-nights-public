@@ -135,6 +135,12 @@ export const organizationsApi = {
   removeMember: (organizationId: string, userId: string) =>
     api.delete<void>(`/api/v1/organizations/${organizationId}/members/${userId}`),
 
+  sendMemberPasswordReset: (organizationId: string, userId: string) =>
+    api.post<void>(
+      `/api/v1/organizations/${organizationId}/members/${userId}/password-reset`,
+      {}
+    ),
+
   uploadIcon: (organizationId: string, file: File) => {
     const form = new FormData();
     form.append('file', file);

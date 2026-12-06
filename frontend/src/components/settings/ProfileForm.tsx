@@ -8,6 +8,8 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { userApi } from '@/lib/api';
 import { Button, Input, Select } from '@/components/ui';
+import { UserAvatar } from '@/components/ui/UserAvatar';
+import { onRhfInvalid } from '@/lib/forms/scrollToFirstFieldError';
 
 const BASE_LOCALE_OPTIONS = [
   { value: 'en', label: 'English' },
@@ -31,6 +33,7 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
   const { user, refreshUser } = useAuth();
   const [serverError, setServerError] = useState<string | null>(null);
   const [success, setSuccess] = useState(false);
+  const [avatarBusy, setAvatarBusy] = useState(false);
 
   const localeOptions = useMemo(() => {
     const options: { value: string; label: string }[] = [...BASE_LOCALE_OPTIONS];
@@ -77,7 +80,7 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit, onRhfInvalid)} className="space-y-4">
       {serverError && (
         <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-600 dark:text-red-400 text-sm">
           {serverError}
@@ -89,6 +92,62 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
           {t('profileSaved')}
         </div>
       )}
+
+      <div className="space-y-2">
+        <p className="text-sm font-medium text-slate-700 dark:text-slate-300">{t('avatar')}</p>
+        <div className="flex flex-wrap items-center gap-3">
+          <UserAvatar
+            src={user?.avatar_url}
+            name={user?.full_name || user?.email}
+            size={64}
+          />
+          <div className="flex flex-wrap gap-2">
+            <label className="inline-flex">
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                disabled={avatarBusy}
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  if (!file) return;
+                  setAvatarBusy(true);
+                  const res = await userApi.uploadAvatar(file);
+                  setAvatarBusy(false);
+                  if (res.error) {
+                    setServerError(res.error.message || t('profileSaveError'));
+                  } else {
+                    await refreshUser();
+                  }
+                  e.target.value = '';
+                }}
+              />
+              <span className="cursor-pointer inline-flex items-center rounded-lg border px-3 py-2 text-sm">
+                {t('avatarUpload')}
+              </span>
+            </label>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={avatarBusy}
+              onClick={async () => {
+                setAvatarBusy(true);
+                const res = await userApi.deleteAvatar();
+                setAvatarBusy(false);
+                if (res.error) {
+                  setServerError(res.error.message || t('profileSaveError'));
+                } else {
+                  await refreshUser();
+                }
+              }}
+            >
+              {t('avatarRemove')}
+            </Button>
+          </div>
+        </div>
+        <p className="text-xs text-slate-500 dark:text-slate-400">{t('avatarHint')}</p>
+      </div>
 
       <Input
         {...register('full_name')}

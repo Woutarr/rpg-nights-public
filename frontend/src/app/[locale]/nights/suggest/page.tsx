@@ -16,11 +16,22 @@ import { useAuth } from '@/contexts/AuthContext';
 import { useOptionalOrg } from '@/contexts/OrgContext';
 import { scopedPath } from '@/lib/orgPaths';
 import { GmDoubleBookingModal } from '@/components/nights/GmDoubleBookingModal';
+import { DraftTableHoldDialog } from '@/components/nights/DraftTableHoldDialog';
+import { draftHoldEndsAt } from '@/lib/nights/draftSeatHold';
 import { DraftRosterPicker } from '@/components/nights/DraftRosterPicker';
 import { NightTableCoverFields } from '@/components/nights/NightTableCoverFields';
 import { isGmScheduleOverlapError } from '@/lib/nights/gmScheduleOverlap';
 import { useRedirectSuperAdminFromClubPlayer } from '@/hooks/useRedirectSuperAdminFromClubPlayer';
 import { isSuperAdmin } from '@/lib/auth/roles';
+import { mergeSeriesAgeBoundsIntoForm } from '@/lib/nights/seriesAgeForm';
+import { clampPlayersToVenueCap } from '@/lib/nights/venuePlayerCap';
+import {
+  hasFieldErrors,
+  mapNightTableApiError,
+  type NightTableSessionFieldErrors,
+  validateNightTableSession,
+} from '@/lib/nights/nightTableFieldErrors';
+import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
 
 const emptyForm: NightTableFormValues = {
   title: '',
@@ -31,6 +42,8 @@ const emptyForm: NightTableFormValues = {
   minPlayers: '',
   useAgeLimit: false,
   minAge: '',
+  useMaxAge: false,
+  maxAge: '',
   description: '',
 };
 
@@ -54,11 +67,14 @@ export default function SuggestNightTablePage() {
   const [occurrences, setOccurrences] = useState<NightOccurrence[]>([]);
   const [occurrenceId, setOccurrenceId] = useState('');
   const [roomTableId, setRoomTableId] = useState('');
-  const [pathLabel, setPathLabel] = useState('');
+  const [roomTableMaxPlayers, setRoomTableMaxPlayers] = useState<number | null>(null);
   const [form, setForm] = useState<NightTableFormValues>(emptyForm);
-  const [error, setError] = useState('');
+  const [formError, setFormError] = useState('');
+  const [fieldErrors, setFieldErrors] = useState<NightTableSessionFieldErrors>({});
   const [submitting, setSubmitting] = useState(false);
   const [overlapModalOpen, setOverlapModalOpen] = useState(false);
+  const [holdDialogOpen, setHoldDialogOpen] = useState(false);
+  const [holdEndsAt, setHoldEndsAt] = useState<Date | null>(null);
   const [rosterUserIds, setRosterUserIds] = useState<string[]>([]);
   const [previousPlayerIds, setPreviousPlayerIds] = useState<string[]>([]);
   const [historyPrefillLoading, setHistoryPrefillLoading] = useState(false);
@@ -67,6 +83,23 @@ export default function SuggestNightTablePage() {
   const [coverLinkDraft, setCoverLinkDraft] = useState('');
   const occurrenceSectionRef = useRef<HTMLDivElement>(null);
   const { blocked: superAdminBlocked } = useRedirectSuperAdminFromClubPlayer();
+
+  useScrollToFieldErrors(fieldErrors);
+
+  const clearFieldError = (field: keyof NightTableSessionFieldErrors) => {
+    setFieldErrors((prev) => {
+      if (!prev[field]) return prev;
+      const next = { ...prev };
+      delete next[field];
+      return next;
+    });
+  };
+
+  const applyApiError = (apiError: import('@/lib/api/types').ApiError) => {
+    const mapped = mapNightTableApiError(apiError, apiError.message || 'Error');
+    setFieldErrors(mapped.fieldErrors);
+    setFormError(mapped.formError ?? '');
+  };
 
   useEffect(() => {
     if (authLoading) return;
@@ -131,8 +164,11 @@ export default function SuggestNightTablePage() {
         maxPlayers: d.max_players ?? 5,
         useMinPlayers: d.min_players != null && d.min_players > 0,
         minPlayers: d.min_players ?? '',
-        useAgeLimit: d.min_age != null && d.min_age > 0,
+        useAgeLimit:
+          (d.min_age != null && d.min_age > 0) || d.max_age != null,
         minAge: d.min_age ?? '',
+        useMaxAge: d.max_age != null,
+        maxAge: d.max_age ?? '',
         description: d.description ?? '',
       });
       setHistoryPrefillLoading(false);
@@ -140,6 +176,21 @@ export default function SuggestNightTablePage() {
   }, [fromHistoryId, isAuthenticated]);
 
   const selectedOcc = occurrences.find((o) => o.id === occurrenceId);
+
+  useEffect(() => {
+    if (!selectedOcc || historyPrefillLoading) return;
+    setForm((prev) =>
+      mergeSeriesAgeBoundsIntoForm(prev, {
+        seriesMinAge: selectedOcc.series_min_age,
+        seriesMaxAge: selectedOcc.series_max_age,
+      })
+    );
+  }, [
+    occurrenceId,
+    selectedOcc?.series_min_age,
+    selectedOcc?.series_max_age,
+    historyPrefillLoading,
+  ]);
 
   useEffect(() => {
     if (form.gameSystemName.trim().length < 2) {
@@ -159,7 +210,7 @@ export default function SuggestNightTablePage() {
 
   useEffect(() => {
     setRoomTableId('');
-    setPathLabel('');
+    setRoomTableMaxPlayers(null);
   }, [occurrenceId]);
 
   const applyPendingCover = async (tableId: string) => {
@@ -182,19 +233,11 @@ export default function SuggestNightTablePage() {
     min_players:
       form.useMinPlayers && form.minPlayers !== '' ? form.minPlayers : undefined,
     min_age: form.useAgeLimit && form.minAge !== '' ? form.minAge : undefined,
+    max_age: form.useMaxAge && form.maxAge !== '' ? form.maxAge : undefined,
     draft_roster_user_ids: rosterUserIds.length ? rosterUserIds : undefined,
   });
 
-  const saveDraft = async () => {
-    setError('');
-    if (!form.title.trim()) {
-      setError(t('titleRequired'));
-      return;
-    }
-    if (!occurrenceId) {
-      setError(t('publishRequired'));
-      return;
-    }
+  const performSaveDraft = async () => {
     setSubmitting(true);
     const res = fromHistoryId
       ? await nightsApi.copyHistoryTable(fromHistoryId, {
@@ -203,36 +246,55 @@ export default function SuggestNightTablePage() {
         })
       : await nightsApi.createTable(buildPayload(false));
     setSubmitting(false);
+    setHoldDialogOpen(false);
     if (res.error) {
-      setError(res.error.message || 'Error');
+      applyApiError(res.error);
       return;
     }
     await applyPendingCover(res.data!.id);
     router.push(scoped(`/nights/tables/${res.data!.id}/edit`));
   };
 
+  const saveDraft = () => {
+    setFormError('');
+    const clientErrors = validateNightTableSession(form, {
+      mode: 'draft',
+      occurrenceId,
+      roomTableId,
+      roomTableMaxPlayers,
+      t,
+    });
+    if (hasFieldErrors(clientErrors)) {
+      setFieldErrors(clientErrors);
+      return;
+    }
+    setFieldErrors({});
+    const shouldConfirmHold =
+      !fromHistoryId && roomTableId && selectedOcc?.starts_at;
+    if (shouldConfirmHold) {
+      setHoldEndsAt(
+        draftHoldEndsAt(new Date(selectedOcc.starts_at), new Date())
+      );
+      setHoldDialogOpen(true);
+      return;
+    }
+    void performSaveDraft();
+  };
+
   const publish = async () => {
-    setError('');
-    if (!form.title.trim()) {
-      setError(t('titleRequired'));
+    setFormError('');
+    const clientErrors = validateNightTableSession(form, {
+      mode: 'publish',
+      occurrenceId,
+      roomTableId,
+      roomTableMaxPlayers,
+      t,
+    });
+    if (hasFieldErrors(clientErrors)) {
+      setFieldErrors(clientErrors);
       return;
     }
-    if (!occurrenceId || !roomTableId || !form.gameSystemName.trim()) {
-      setError(t('publishRequired'));
-      return;
-    }
-    if (!form.maxPlayers || form.maxPlayers < 1) {
-      setError(t('maxPlayersRequired'));
-      return;
-    }
-    if (
-      form.useMinPlayers &&
-      form.minPlayers !== '' &&
-      form.minPlayers > form.maxPlayers
-    ) {
-      setError(t('minPlayersExceedsMax'));
-      return;
-    }
+    setFieldErrors({});
     setSubmitting(true);
     const res = await nightsApi.createTable(buildPayload(true));
     setSubmitting(false);
@@ -241,7 +303,7 @@ export default function SuggestNightTablePage() {
         setOverlapModalOpen(true);
         return;
       }
-      setError(res.error.message || 'Error');
+      applyApiError(res.error);
       return;
     }
     await applyPendingCover(res.data!.id);
@@ -263,6 +325,17 @@ export default function SuggestNightTablePage() {
   return (
     <div className="max-w-xl mx-auto">
       <GmDoubleBookingModal isOpen={overlapModalOpen} onClose={handleOverlapDismiss} />
+      {holdEndsAt ? (
+        <DraftTableHoldDialog
+          isOpen={holdDialogOpen}
+          holdEndsAt={holdEndsAt}
+          organizationTimezone={selectedOcc?.organization_timezone}
+          confirmLabel={t('saveDraft')}
+          onClose={() => setHoldDialogOpen(false)}
+          onConfirm={() => void performSaveDraft()}
+          isLoading={submitting}
+        />
+      ) : null}
       <Card className="p-6 space-y-4">
         <h1 className="text-xl font-bold text-slate-900 dark:text-white">
           {fromHistoryId ? t('copyFromHistoryTitle') : t('suggestTable')}
@@ -283,24 +356,45 @@ export default function SuggestNightTablePage() {
         <div ref={occurrenceSectionRef}>
           <Select
             label={t('selectOccurrence')}
+            name="occurrenceId"
             value={occurrenceId}
-            onChange={(e) => setOccurrenceId(e.target.value)}
+            error={fieldErrors.occurrence}
+            onChange={(e) => {
+              clearFieldError('occurrence');
+              setOccurrenceId(e.target.value);
+            }}
             options={occurrenceOptions}
           />
         </div>
 
         {selectedOcc && (
           <VenuePicker
+            key={occurrenceId}
             organizationId={selectedOcc.organization_id}
             occurrenceId={occurrenceId}
-            onSelect={(id, path) => {
+            allowedRoomTableIds={selectedOcc.series_room_table_ids ?? null}
+            tableError={fieldErrors.roomTable}
+            onClearTableError={() => clearFieldError('roomTable')}
+            onSelect={(id, _path, maxPlayers) => {
+              clearFieldError('roomTable');
               setRoomTableId(id);
-              setPathLabel(path);
+              setRoomTableMaxPlayers(maxPlayers);
+              setForm((prev) => clampPlayersToVenueCap(prev, maxPlayers));
             }}
           />
         )}
 
-        <NightTableFormFields values={form} onChange={setForm} />
+        <NightTableFormFields
+          values={form}
+          onChange={setForm}
+          roomTableMaxPlayers={roomTableMaxPlayers}
+          fieldErrors={fieldErrors}
+          onClearFieldError={clearFieldError}
+          seriesAgeBounds={{
+            seriesMinAge: selectedOcc?.series_min_age,
+            seriesMaxAge: selectedOcc?.series_max_age,
+          }}
+        />
 
         <NightTableCoverFields
           gameSystemImageUrl={gameSystemImageUrl}
@@ -320,16 +414,12 @@ export default function SuggestNightTablePage() {
             onChange={setRosterUserIds}
             previousPlayerIds={previousPlayerIds}
             showIncludePrevious={Boolean(fromHistoryId)}
+            error={fieldErrors.draftRoster}
+            onClearError={() => clearFieldError('draftRoster')}
           />
         )}
 
-        {pathLabel && (
-          <p className="text-sm text-slate-600 dark:text-slate-300">
-            {t('venuePath')}: {pathLabel}
-          </p>
-        )}
-
-        {error && <p className="text-red-500 text-sm">{error}</p>}
+        {formError ? <p className="text-red-500 text-sm">{formError}</p> : null}
 
         <div className="flex flex-wrap gap-2">
           <Button onClick={saveDraft} disabled={submitting} variant="secondary">

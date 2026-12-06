@@ -34,6 +34,7 @@ describe('PrivacySection', () => {
   it('shows booking email preference toggle', () => {
     render(<PrivacySection />);
     expect(screen.getByLabelText('emailNotifications')).toBeInTheDocument();
+    expect(screen.getByLabelText('discussionEmailDefault')).toBeInTheDocument();
     expect(screen.queryByLabelText('marketingEmails')).not.toBeInTheDocument();
   });
 });

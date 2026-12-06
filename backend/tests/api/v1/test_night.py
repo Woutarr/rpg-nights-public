@@ -774,7 +774,7 @@ async def test_create_room_table_without_capacity(
     body = resp.json()
     assert body["label"] == "T2"
     assert body["room_id"] == night_venue["room_id"]
-    assert "capacity" not in body
+    assert body["max_players"] == 6
 
 
 @pytest.mark.asyncio

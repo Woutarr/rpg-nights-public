@@ -13,6 +13,8 @@ interface DraftRosterPickerProps {
   onChange: (userIds: string[]) => void;
   previousPlayerIds?: string[];
   showIncludePrevious?: boolean;
+  error?: string;
+  onClearError?: () => void;
 }
 
 export function DraftRosterPicker({
@@ -22,6 +24,8 @@ export function DraftRosterPicker({
   onChange,
   previousPlayerIds = [],
   showIncludePrevious = false,
+  error,
+  onClearError,
 }: DraftRosterPickerProps) {
   const t = useTranslations('Nights');
   const [eligible, setEligible] = useState<NightTablePlayer[]>([]);
@@ -46,6 +50,7 @@ export function DraftRosterPicker({
   const selected = useMemo(() => new Set(value), [value]);
 
   const toggle = (userId: string) => {
+    onClearError?.();
     const next = new Set(selected);
     if (next.has(userId)) next.delete(userId);
     else next.add(userId);
@@ -63,8 +68,17 @@ export function DraftRosterPicker({
   if (!organizationId) return null;
 
   return (
-    <div className="space-y-2 border border-slate-200 dark:border-slate-700 rounded-lg p-3">
+    <div
+      className="space-y-2 border border-slate-200 dark:border-slate-700 rounded-lg p-3"
+      aria-invalid={error ? 'true' : 'false'}
+      tabIndex={error ? -1 : undefined}
+    >
       <p className="text-sm font-medium text-slate-900 dark:text-white">{t('draftRoster')}</p>
+      {error ? (
+        <p className="text-sm text-red-500" role="alert">
+          {error}
+        </p>
+      ) : null}
       {showIncludePrevious && previousPlayerIds.length > 0 && (
         <Button type="button" variant="secondary" size="sm" onClick={includePrevious}>
           {t('includePreviousPlayers')}

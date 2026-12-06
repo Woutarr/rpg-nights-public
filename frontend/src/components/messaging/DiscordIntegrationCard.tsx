@@ -9,6 +9,8 @@ import {
   messagingApi,
 } from '@/lib/api/endpoints/messaging';
 import { apiErrorMessage } from '@/lib/api/client';
+import { scheduleScrollToFirstFieldError } from '@/lib/forms/scrollToFirstFieldError';
+import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
 
 const WEBHOOK_RE =
   /^https:\/\/(?:discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)\/api\/webhooks\/\d+\/[\w-]+$/;
@@ -30,7 +32,8 @@ export function DiscordIntegrationCard({ organizationId }: DiscordIntegrationCar
   const [adding, setAdding] = useState(false);
   const [testing, setTesting] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [validationError, setValidationError] = useState<string | null>(null);
+  const [webhookLabelError, setWebhookLabelError] = useState<string | null>(null);
+  const [webhookUrlError, setWebhookUrlError] = useState<string | null>(null);
   const [testMessage, setTestMessage] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -77,17 +80,22 @@ export function DiscordIntegrationCard({ organizationId }: DiscordIntegrationCar
     setSaving(false);
   };
 
+  useScrollToFieldErrors({ webhookLabelError, webhookUrlError });
+
   const onAddWebhook = async () => {
-    setValidationError(null);
+    setWebhookLabelError(null);
+    setWebhookUrlError(null);
     setError(null);
     const trimmedUrl = newUrl.trim();
     const trimmedLabel = newLabel.trim();
     if (!trimmedLabel) {
-      setValidationError(t('labelRequired'));
+      setWebhookLabelError(t('labelRequired'));
+      scheduleScrollToFirstFieldError();
       return;
     }
     if (!WEBHOOK_RE.test(trimmedUrl)) {
-      setValidationError(t('invalidWebhook'));
+      setWebhookUrlError(t('invalidWebhook'));
+      scheduleScrollToFirstFieldError();
       return;
     }
     setAdding(true);
@@ -188,21 +196,28 @@ export function DiscordIntegrationCard({ organizationId }: DiscordIntegrationCar
       <div className="space-y-2 rounded-lg border border-dashed border-slate-300 dark:border-slate-600 p-3">
         <p className="text-sm font-medium">{t('addWebhook')}</p>
         <Input
+          name="discordWebhookLabel"
           value={newLabel}
-          onChange={(e) => setNewLabel(e.target.value)}
+          error={webhookLabelError ?? undefined}
+          onChange={(e) => {
+            setWebhookLabelError(null);
+            setNewLabel(e.target.value);
+          }}
           placeholder={t('webhookLabelName')}
           aria-label={t('webhookLabelName')}
         />
         <Input
           type="url"
+          name="discordWebhookUrl"
           value={newUrl}
-          onChange={(e) => setNewUrl(e.target.value)}
+          error={webhookUrlError ?? undefined}
+          onChange={(e) => {
+            setWebhookUrlError(null);
+            setNewUrl(e.target.value);
+          }}
           placeholder={t('webhookPlaceholder')}
           aria-label={t('webhookLabel')}
         />
-        {validationError ? (
-          <p className="text-sm text-red-600 dark:text-red-400">{validationError}</p>
-        ) : null}
         <Button type="button" variant="secondary" size="sm" disabled={adding} onClick={() => void onAddWebhook()}>
           {adding ? t('saving') : t('addWebhookButton')}
         </Button>

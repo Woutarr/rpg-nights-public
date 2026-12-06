@@ -199,3 +199,11 @@ class TestGdprUserEndpoints:
         body = response.json()
         assert body["email_notifications"] is False
         assert "marketing_emails" not in body
+
+    async def test_update_discussion_email_default(self, auth_client: AsyncClient):
+        response = await auth_client.patch(
+            "/api/v1/users/me/preferences",
+            json={"discussion_email_default": False},
+        )
+        assert response.status_code == 200
+        assert response.json()["discussion_email_default"] is False

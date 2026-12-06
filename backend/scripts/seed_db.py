@@ -21,6 +21,11 @@ Test accounts (password: password123):
         GMs:       gm1@haagsespelavond.nl … gm6@haagsespelavond.nl
         Players:   player1@haagsespelavond.nl … player14@haagsespelavond.nl
 
+    De Besloten Kelder (besloten-kelder, private / not listed publicly):
+        Org admin: orgadmin@beslotenkelder.nl
+        GMs:       gm1@beslotenkelder.nl … gm6@beslotenkelder.nl
+        Players:   player1@beslotenkelder.nl … player14@beslotenkelder.nl
+
 Upcoming nights include empty tables, partly filled tables, and tables that
 were full until a player cancelled today (last_full_at is set to seed time).
 """
@@ -61,6 +66,7 @@ from scripts.seed_club_nights import (
     seed_game_systems,
     seed_hague_nights,
     seed_leiden_nights,
+    seed_private_org_nights,
 )
 
 PWD = get_password_hash("password123")
@@ -70,7 +76,7 @@ ADULT_BIRTH_DATE = date(1994, 3, 12)
 async def clear_data(session):
     print("Clearing existing data...")
     from app.domain.media.entity import AuditLog, Media
-    from app.domain.night.entity import NightBooking, NightTable
+    from app.domain.night.entity import NightBooking, NightResourceBlock, NightTable
 
     for model in (
         AuditLog,
@@ -79,6 +85,7 @@ async def clear_data(session):
         GmCreditStore,
         NightBooking,
         NightTable,
+        NightResourceBlock,
         NightOccurrence,
         NightSeries,
         Media,
@@ -161,6 +168,15 @@ async def seed(force: bool = False):
             gm_credits_enabled=True,
             gm_credit_per_session=1,
         )
+        private_club = Organization(
+            id=uuid4(),
+            name="De Besloten Kelder",
+            slug="besloten-kelder",
+            contact_email="info@beslotenkelder.nl",
+            is_public=False,
+            gm_credits_enabled=True,
+            gm_credit_per_session=1,
+        )
 
         leiden_admin = _user("orgadmin@leidenrpg.nl", "Leiden Org Admin")
         leiden_gms = [
@@ -179,17 +195,30 @@ async def seed(force: bool = False):
             for i in range(1, 15)
         ]
 
+        private_admin = _user("orgadmin@beslotenkelder.nl", "Kelder Org Admin")
+        private_gms = [
+            _user(f"gm{i}@beslotenkelder.nl", f"Kelder GM {i}") for i in range(1, 7)
+        ]
+        private_players = [
+            _user(f"player{i}@beslotenkelder.nl", f"Kelder Player {i}")
+            for i in range(1, 15)
+        ]
+
         session.add_all(
             [
                 admin,
                 leiden,
                 hague,
+                private_club,
                 leiden_admin,
                 hague_admin,
+                private_admin,
                 *leiden_gms,
                 *leiden_players,
                 *hague_gms,
                 *hague_players,
+                *private_gms,
+                *private_players,
             ]
         )
         await session.flush()
@@ -198,6 +227,9 @@ async def seed(force: bool = False):
             [
                 _membership(leiden_admin.id, leiden.id, OrganizationMembershipRole.ADMIN),
                 _membership(hague_admin.id, hague.id, OrganizationMembershipRole.ADMIN),
+                _membership(
+                    private_admin.id, private_club.id, OrganizationMembershipRole.ADMIN
+                ),
                 _membership(
                     leiden_gms[0].id,
                     leiden.id,
@@ -219,6 +251,20 @@ async def seed(force: bool = False):
                 *[
                     _membership(player.id, hague.id, OrganizationMembershipRole.MEMBER)
                     for player in hague_players
+                ],
+                _membership(
+                    private_gms[0].id,
+                    private_club.id,
+                    OrganizationMembershipRole.GM,
+                    can_collect_payments=True,
+                ),
+                *[
+                    _membership(gm.id, private_club.id, OrganizationMembershipRole.GM)
+                    for gm in private_gms[1:]
+                ],
+                *[
+                    _membership(player.id, private_club.id, OrganizationMembershipRole.MEMBER)
+                    for player in private_players
                 ],
             ]
         )
@@ -254,6 +300,11 @@ async def seed(force: bool = False):
                     name="Spelwinkel Den Haag",
                     url="https://www.example-gameshop.nl",
                 ),
+                GmCreditStore(
+                    organization_id=private_club.id,
+                    name="Kelder credits shop",
+                    url="https://www.example-gameshop.nl",
+                ),
             ]
         )
 
@@ -282,16 +333,30 @@ async def seed(force: bool = False):
             systems=systems,
             org_admin_user_id=hague_admin.id,
         )
+        await seed_private_org_nights(
+            session,
+            private_club.id,
+            gm_ids=[gm.id for gm in private_gms],
+            player_ids=[player.id for player in private_players],
+            past_player_ids=[
+                *[player.id for player in private_players],
+                private_admin.id,
+            ],
+            systems=systems,
+            org_admin_user_id=private_admin.id,
+        )
         await session.commit()
 
         print("Database seeded (club nights). Password for all accounts: password123")
         print("Leiden RPG Nights: orgadmin@leidenrpg.nl")
         print("Haagse Spelavond:  orgadmin@haagsespelavond.nl")
+        print("De Besloten Kelder (private): orgadmin@beslotenkelder.nl")
         print(f"Game systems: {len(systems)}")
         print(
             "Tables: two venues per org (max 3 physical tables per room), "
             "occupancy samples, draft/cancelled, two past nights with GM credit "
-            "ledger and redemption history, plus session event audit logs."
+            "ledger and redemption history, session event audit logs, plus a second "
+            "18+ series per org with venue/room/table closures on that night."
         )
 
 

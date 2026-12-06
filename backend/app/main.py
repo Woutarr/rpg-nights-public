@@ -41,6 +41,9 @@ async def _messaging_scheduler_worker() -> None:
     from app.services.night.night_table_image_cleanup import (
         purge_expired_night_table_uploads,
     )
+    from app.services.night.discussion_digest_sweep import (
+        run_discussion_digest_sweeps,
+    )
     from app.services.night.session_close_sweep import reconcile_session_close_status
 
     while True:
@@ -52,6 +55,7 @@ async def _messaging_scheduler_worker() -> None:
                 await reconcile_session_close_status(session)
                 await purge_expired_night_table_uploads(session)
                 await award_due_session_credits(session)
+                await run_discussion_digest_sweeps(session)
         except Exception:
             pass
 

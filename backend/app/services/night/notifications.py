@@ -262,58 +262,43 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
             )
             return
 
-        if kind == "booking_promoted_gm":
+        if kind in ("booking_promoted_gm", "booking_cancelled_gm"):
             booking_id = UUID(payload["booking_id"])
             ctx = await _load_booking_context(session, booking_id)
             if not ctx:
                 return
             _booking, table, occ, org, player = ctx
-            host = await session.get(User, table.created_by_user_id)
-            if not host or not _user_wants_booking_email(host):
-                return
-            locale = _resolve_locale(host)
-            date_str, time_str = format_datetime(
-                occ.starts_at, locale, org.timezone
-            )
-            player_name = player.full_name or player.email
-            subject, html = render_night_booking_email(
-                "booking_promoted_gm",
-                locale,
-                table_title=table.title,
-                when_text=f"{date_str} {time_str}",
-                where_text=await _venue_path(session, table.room_table_id),
-                action_url=_table_url(org.slug, table.id, locale),
-                user_name=host.full_name,
-                intro_extra={"player_name": player_name},
-            )
-            await _send_email(host.email, subject, html, to_name=host.full_name)
-            return
+            from app.services.night.co_gm_service import NightCoGmService
 
-        if kind == "booking_cancelled_gm":
-            booking_id = UUID(payload["booking_id"])
-            ctx = await _load_booking_context(session, booking_id)
-            if not ctx:
-                return
-            _booking, table, occ, org, player = ctx
-            host = await session.get(User, table.created_by_user_id)
-            if not host or not _user_wants_booking_email(host):
-                return
-            locale = _resolve_locale(host)
-            date_str, time_str = format_datetime(
-                occ.starts_at, locale, org.timezone
+            gm_ids = await NightCoGmService(session).gm_recipient_ids(table)
+            template_key = (
+                "booking_promoted_gm"
+                if kind == "booking_promoted_gm"
+                else "booking_cancelled_gm"
             )
             player_name = player.full_name or player.email
-            subject, html = render_night_booking_email(
-                "booking_cancelled_gm",
-                locale,
-                table_title=table.title,
-                when_text=f"{date_str} {time_str}",
-                where_text=await _venue_path(session, table.room_table_id),
-                action_url=_table_url(org.slug, table.id, locale),
-                user_name=host.full_name,
-                intro_extra={"player_name": player_name},
-            )
-            await _send_email(host.email, subject, html, to_name=host.full_name)
+            where_text = await _venue_path(session, table.room_table_id)
+            for gm_id in gm_ids:
+                host = await session.get(User, gm_id)
+                if not host or not _user_wants_booking_email(host):
+                    continue
+                locale = _resolve_locale(host)
+                date_str, time_str = format_datetime(
+                    occ.starts_at, locale, org.timezone
+                )
+                subject, html = render_night_booking_email(
+                    template_key,
+                    locale,
+                    table_title=table.title,
+                    when_text=f"{date_str} {time_str}",
+                    where_text=where_text,
+                    action_url=_table_url(org.slug, table.id, locale),
+                    user_name=host.full_name,
+                    intro_extra={"player_name": player_name},
+                )
+                await _send_email(
+                    host.email, subject, html, to_name=host.full_name
+                )
             return
 
 

@@ -8,20 +8,28 @@ from app.domain.gm_credit.entity import GmCreditRedemptionStatus
 from app.domain.shared.entity import NightTableStatus
 
 from scripts.seed_club_nights import (
+    ADULT_SERIES_MIN_AGE,
     HAGUE_VENUE_SPECS,
     LEIDEN_VENUE_SPECS,
+    PRIVATE_VENUE_SPECS,
     MAX_TABLES_PER_ROOM,
     TableFixture,
     _next_weekday,
+    adult_series_closure_plan,
     assign_specs_to_table_slots,
     build_credit_seed_plan,
+    build_hague_adult_series_specs,
     build_hague_upcoming_specs,
+    build_private_adult_series_specs,
+    build_private_upcoming_specs,
+    build_leiden_adult_series_specs,
     build_leiden_upcoming_specs,
     build_past_week_session_tables,
     past_credit_ledger_plan,
     session_event_plan_summary,
     slots_per_venue,
     total_physical_table_slots,
+    validate_adult_series_closure_plan,
     validate_venue_specs,
 )
 
@@ -64,7 +72,7 @@ def _leiden_like_session_specs() -> list[TableFixture]:
 
 @pytest.mark.parametrize(
     "venues",
-    [LEIDEN_VENUE_SPECS, HAGUE_VENUE_SPECS],
+    [LEIDEN_VENUE_SPECS, HAGUE_VENUE_SPECS, PRIVATE_VENUE_SPECS],
 )
 def test_org_venue_layout_has_two_venues_and_room_table_cap(venues):
     validate_venue_specs(venues)
@@ -142,6 +150,15 @@ def test_upcoming_builders_use_offset_zero_and_fit_physical_slots():
     assert len(hague) <= total_physical_table_slots(HAGUE_VENUE_SPECS)
     assert all(spec.occurrence_weeks_offset == 0 for spec in hague)
     assign_specs_to_table_slots(hague, HAGUE_VENUE_SPECS)
+
+    private_gm_ids = _fake_ids(6)
+    private_player_ids = _fake_ids(14)
+    private = build_private_upcoming_specs(
+        private_gm_ids, private_player_ids, systems
+    )
+    assert len(private) <= total_physical_table_slots(PRIVATE_VENUE_SPECS)
+    assert all(spec.occurrence_weeks_offset == 0 for spec in private)
+    assign_specs_to_table_slots(private, PRIVATE_VENUE_SPECS)
 
 
 def test_next_weekday_skips_today_when_it_is_series_day():
@@ -255,3 +272,52 @@ def test_session_event_plan_summary_matches_fixture_bookings():
     assert required_actions.issubset(
         {k for k, v in summary.__dict__.items() if v > 0}
     )
+
+
+@pytest.mark.parametrize(
+    "venues,build_adult",
+    [
+        (LEIDEN_VENUE_SPECS, build_leiden_adult_series_specs),
+        (HAGUE_VENUE_SPECS, build_hague_adult_series_specs),
+        (PRIVATE_VENUE_SPECS, build_private_adult_series_specs),
+    ],
+)
+def test_adult_series_specs_and_closure_plan(venues, build_adult):
+    if venues is LEIDEN_VENUE_SPECS:
+        gm_count, player_count = 7, 21
+    else:
+        gm_count, player_count = 6, 14
+    gm_ids = _fake_ids(gm_count)
+    player_ids = _fake_ids(player_count)
+    systems = {
+        "dungeons and dragons 5e": uuid4(),
+        "pathfinder 2e": uuid4(),
+        "call of cthulhu": uuid4(),
+        "blades in the dark": uuid4(),
+    }
+    specs = build_adult(gm_ids, player_ids, systems)
+    assert len(specs) == 2
+    assert all(spec.min_age is not None and spec.min_age >= ADULT_SERIES_MIN_AGE for spec in specs)
+    plan = validate_adult_series_closure_plan(venues, specs)
+    assert len(plan.planted_table_slots) == 2
+    planted = set(plan.planted_table_slots)
+    assert plan.blocked_room_table_slot not in planted
+    assert plan.blocked_room_first_table_slot not in planted
+    assert plan.blocked_venue_first_table_slot not in planted
+    closure = adult_series_closure_plan()
+    assert closure.blocked_room_table_slot == plan.blocked_room_table_slot
+    room_span = set(
+        range(
+            plan.blocked_room_first_table_slot,
+            plan.blocked_room_first_table_slot + MAX_TABLES_PER_ROOM,
+        )
+    )
+    assert planted.isdisjoint(room_span)
+    per_venue = slots_per_venue(venues)
+    venue_b = set(
+        range(
+            plan.blocked_venue_first_table_slot,
+            plan.blocked_venue_first_table_slot + per_venue[1],
+        )
+    )
+    assert planted.isdisjoint(venue_b)

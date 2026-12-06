@@ -8,6 +8,7 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { userApi } from '@/lib/api';
 import { Button, Input } from '@/components/ui';
+import { onRhfInvalid } from '@/lib/forms/scrollToFirstFieldError';
 
 const emailChangeSchema = z.object({
   new_email: z.string().email(),
@@ -30,6 +31,7 @@ export function EmailChangeForm({ onSuccess }: EmailChangeFormProps) {
     register,
     handleSubmit,
     reset,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<EmailChangeFormData>({
     resolver: zodResolver(emailChangeSchema),
@@ -49,13 +51,12 @@ export function EmailChangeForm({ onSuccess }: EmailChangeFormProps) {
     });
 
     if (response.error) {
-      // Map specific errors
       if (response.error.message?.includes('already in use')) {
-        setServerError(t('emailInUse'));
+        setError('new_email', { message: t('emailInUse') });
       } else if (response.error.message?.includes('different')) {
-        setServerError(t('emailSameAsCurrent'));
+        setError('new_email', { message: t('emailSameAsCurrent') });
       } else if (response.error.message?.includes('incorrect')) {
-        setServerError(t('wrongPassword'));
+        setError('password', { message: t('wrongPassword') });
       } else {
         setServerError(response.error.message || t('emailChangeError'));
       }
@@ -67,7 +68,7 @@ export function EmailChangeForm({ onSuccess }: EmailChangeFormProps) {
   };
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit, onRhfInvalid)} className="space-y-4">
       {serverError && (
         <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-600 dark:text-red-400 text-sm">
           {serverError}

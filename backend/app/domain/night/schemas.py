@@ -44,6 +44,12 @@ class RoomRead(BaseModel):
 class RoomTableCreate(BaseModel):
     room_id: UUID
     label: str = Field(..., min_length=1, max_length=50)
+    max_players: int = Field(default=6, ge=1, le=20)
+
+
+class RoomTableUpdate(BaseModel):
+    label: Optional[str] = Field(None, min_length=1, max_length=50)
+    max_players: Optional[int] = Field(None, ge=1, le=20)
 
 
 class RoomTableRead(BaseModel):
@@ -52,6 +58,7 @@ class RoomTableRead(BaseModel):
     id: UUID
     room_id: UUID
     label: str
+    max_players: int = 6
 
 
 class NightSeriesCreate(BaseModel):
@@ -68,6 +75,19 @@ class NightSeriesCreate(BaseModel):
     waitlist_enabled: bool = True
     visible_occurrence_count: int = Field(default=1, ge=1, le=4)
     player_payments_enabled: bool = True
+    min_age: Optional[int] = Field(None, ge=0, le=99)
+    max_age: Optional[int] = Field(None, ge=0, le=99)
+    room_table_ids: Optional[list[UUID]] = None
+
+    @model_validator(mode="after")
+    def validate_age_band(self) -> NightSeriesCreate:
+        if (
+            self.min_age is not None
+            and self.max_age is not None
+            and self.min_age > self.max_age
+        ):
+            raise ValueError("min_age cannot exceed max_age")
+        return self
 
     @model_validator(mode="after")
     def validate_recurrence_fields(self) -> NightSeriesCreate:
@@ -104,6 +124,9 @@ class NightSeriesUpdate(BaseModel):
     waitlist_enabled: Optional[bool] = None
     visible_occurrence_count: Optional[int] = Field(None, ge=1, le=4)
     player_payments_enabled: Optional[bool] = None
+    min_age: Optional[int] = Field(None, ge=0, le=99)
+    max_age: Optional[int] = Field(None, ge=0, le=99)
+    room_table_ids: Optional[list[UUID]] = None
 
 
 class NightSeriesRead(BaseModel):
@@ -123,6 +146,10 @@ class NightSeriesRead(BaseModel):
     waitlist_enabled: bool = True
     visible_occurrence_count: int = 1
     player_payments_enabled: bool = True
+    min_age: Optional[int] = None
+    max_age: Optional[int] = None
+    locations_restricted: bool = False
+    room_table_ids: Optional[list[UUID]] = None
 
 
 class NightOccurrenceRead(BaseModel):
@@ -137,6 +164,9 @@ class NightOccurrenceRead(BaseModel):
     status: str
     bookable: bool = True
     player_visibility: str = NightOccurrencePlayerVisibility.AUTO.value
+    series_min_age: Optional[int] = None
+    series_max_age: Optional[int] = None
+    series_room_table_ids: Optional[list[UUID]] = None
 
 
 class NightOccurrencePlayerVisibilityUpdate(BaseModel):
@@ -220,6 +250,7 @@ class GameSystemMergeRequest(BaseModel):
 class NightTablePlayerRead(BaseModel):
     user_id: UUID
     display_name: str
+    avatar_url: Optional[str] = None
 
 
 class NightTableCreate(BaseModel):
@@ -231,6 +262,7 @@ class NightTableCreate(BaseModel):
     description: Optional[str] = None
     language: Optional[Literal["nl", "en"]] = None
     min_age: Optional[int] = Field(None, ge=0, le=99)
+    max_age: Optional[int] = Field(None, ge=0, le=99)
     min_players: Optional[int] = Field(None, ge=1, le=20)
     max_players: Optional[int] = Field(None, ge=1, le=20)
     max_waitlist: Optional[int] = Field(None, ge=0, le=100)
@@ -244,6 +276,12 @@ class NightTableCreate(BaseModel):
             and self.min_players > self.max_players
         ):
             raise ValueError("min_players cannot exceed max_players")
+        if (
+            self.min_age is not None
+            and self.max_age is not None
+            and self.min_age > self.max_age
+        ):
+            raise ValueError("min_age cannot exceed max_age")
         if not self.publish:
             return self
         missing = []
@@ -272,6 +310,7 @@ class NightTableUpdate(BaseModel):
     game_system_name: Optional[str] = Field(None, min_length=1, max_length=255)
     language: Optional[Literal["nl", "en"]] = None
     min_age: Optional[int] = Field(None, ge=0, le=99)
+    max_age: Optional[int] = Field(None, ge=0, le=99)
     min_players: Optional[int] = Field(None, ge=1, le=20)
     max_players: Optional[int] = Field(None, ge=1, le=20)
     max_waitlist: Optional[int] = Field(None, ge=0, le=100)
@@ -287,6 +326,12 @@ class NightTableUpdate(BaseModel):
             and self.min_players > self.max_players
         ):
             raise ValueError("min_players cannot exceed max_players")
+        if (
+            self.min_age is not None
+            and self.max_age is not None
+            and self.min_age > self.max_age
+        ):
+            raise ValueError("min_age cannot exceed max_age")
         return self
 
 
@@ -339,6 +384,52 @@ class NightTableAdminRead(BaseModel):
 class NightTableParticipantRead(BaseModel):
     user_id: UUID
     display_name: str
+    avatar_url: Optional[str] = None
+
+
+class NightTableCoGmRead(BaseModel):
+    user_id: UUID
+    status: str
+    display_name: str
+    avatar_url: Optional[str] = None
+
+
+class NightTableCoGmInviteRead(BaseModel):
+    night_table_id: UUID
+    user_id: UUID
+    status: str
+    table_title: Optional[str] = None
+
+
+class NightTableCoGmInviteCreate(BaseModel):
+    user_id: UUID
+
+
+class SessionDiscussionPostCreate(BaseModel):
+    body: str = Field(..., min_length=1, max_length=4000)
+
+
+class SessionDiscussionPostRead(BaseModel):
+    id: UUID
+    night_table_id: UUID
+    author_user_id: UUID
+    author_display_name: str
+    author_avatar_url: Optional[str] = None
+    body: str
+    created_at: datetime
+
+
+class SessionDiscussionMuteUpdate(BaseModel):
+    muted: bool
+
+
+class SessionDiscussionRead(BaseModel):
+    night_table_id: UUID
+    posts: list[SessionDiscussionPostRead] = Field(default_factory=list)
+    can_post: bool = False
+    read_only: bool = False
+    discussion_email_muted: bool = False
+    can_access: bool = True
 
 
 class NightTableRead(BaseModel):
@@ -358,8 +449,10 @@ class NightTableRead(BaseModel):
     description: Optional[str] = None
     language: Optional[str] = None
     min_age: Optional[int] = None
+    max_age: Optional[int] = None
     min_players: Optional[int] = None
     max_players: Optional[int] = None
+    room_table_max_players: Optional[int] = None
     status: str
     cancelled_at: Optional[datetime] = None
     confirmed_count: int = 0
@@ -372,6 +465,7 @@ class NightTableRead(BaseModel):
     occurrence_ends_at: Optional[datetime] = None
     venue_path: Optional[str] = None
     host: Optional[NightTableParticipantRead] = None
+    co_gms: Optional[list[NightTableCoGmRead]] = None
     confirmed_players: Optional[list[NightTableParticipantRead]] = None
     waitlist_players: Optional[list[NightTableParticipantRead]] = None
     draft_roster_user_ids: list[UUID] = Field(default_factory=list)

@@ -8,7 +8,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Query, status
+from fastapi import APIRouter, Depends, File, Header, HTTPException, Query, UploadFile, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from pydantic import BaseModel, EmailStr, Field
@@ -34,6 +34,8 @@ from app.domain.user.schemas import (
     UserProfileUpdate,
     UserRead,
 )
+from app.services.user_avatar import UserAvatarService
+from app.services.user_serialization import user_to_read
 from app.services.gdpr import (
     build_user_data_export,
     record_audit,
@@ -65,7 +67,32 @@ async def get_current_user_profile(
     current_user: User = Depends(get_current_active_user),
 ):
     """Get current user's profile."""
-    return current_user
+    return user_to_read(current_user)
+
+
+@router.post("/me/avatar", response_model=UserRead)
+async def upload_my_avatar(
+    file: UploadFile = File(...),
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    body = await file.read()
+    svc = UserAvatarService(db)
+    user = await svc.set_avatar(
+        current_user, body, file.filename or "avatar"
+    )
+    await db.commit()
+    return user_to_read(user)
+
+
+@router.delete("/me/avatar", response_model=UserRead)
+async def delete_my_avatar(
+    current_user: User = Depends(get_current_active_user),
+    db: AsyncSession = Depends(get_db),
+):
+    user = await UserAvatarService(db).delete_avatar(current_user)
+    await db.commit()
+    return user_to_read(user)
 
 
 @router.get(
@@ -190,7 +217,7 @@ async def update_current_user_profile(
     await db.flush()
     await db.refresh(current_user)
 
-    return current_user
+    return user_to_read(current_user)
 
 
 # =============================================================================
@@ -526,7 +553,7 @@ async def update_my_preferences(
         setattr(current_user, field, value)
     await db.flush()
     await db.refresh(current_user)
-    return current_user
+    return user_to_read(current_user)
 
 
 @router.post("/me/delete-request", response_model=UserRead)
@@ -543,5 +570,5 @@ async def request_delete_my_account(
     user = await request_account_deletion(db, current_user)
     await db.commit()
     await db.refresh(user)
-    return user
+    return user_to_read(user)
 

@@ -11,6 +11,8 @@ import {
   WhatsAppLinkStatus,
 } from '@/lib/api/endpoints/messaging';
 import { apiErrorMessage } from '@/lib/api/client';
+import { scheduleScrollToFirstFieldError } from '@/lib/forms/scrollToFirstFieldError';
+import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
 
 interface WhatsAppIntegrationCardProps {
   organizationId: string;
@@ -35,6 +37,7 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
   const [testMessage, setTestMessage] = useState<string | null>(null);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -108,14 +111,18 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
     setBusy(false);
   };
 
+  useScrollToFieldErrors(phoneError);
+
   const startLink = useCallback(
     async (method: 'qr' | 'pairing', pairingPhone?: string) => {
       if (method === 'pairing' && !pairingPhone?.trim()) {
-        setError(t('phoneRequired'));
+        setPhoneError(t('phoneRequired'));
+        scheduleScrollToFirstFieldError();
         return;
       }
       setBusy(true);
       setError(null);
+      setPhoneError(null);
       setLinkStatus(null);
       const res = await messagingApi.startWhatsAppLink(organizationId, {
         method,
@@ -272,7 +279,16 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
             </Button>
           </div>
           {linkMethod === 'pairing' ? (
-            <Input value={phone} onChange={(e) => setPhone(e.target.value)} placeholder={t('phonePlaceholder')} />
+            <Input
+              name="whatsappPairingPhone"
+              value={phone}
+              error={phoneError ?? undefined}
+              onChange={(e) => {
+                setPhoneError(null);
+                setPhone(e.target.value);
+              }}
+              placeholder={t('phonePlaceholder')}
+            />
           ) : null}
           {linkMethod === 'pairing' ? (
             <Button type="submit" disabled={busy} isLoading={busy}>

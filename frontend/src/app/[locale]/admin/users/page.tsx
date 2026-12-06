@@ -66,6 +66,7 @@ export default function AdminUsersPage() {
   const [orgMembershipDraft, setOrgMembershipDraft] = useState<OrgMembershipEntry[]>([]);
 
   const [statusChangeUser, setStatusChangeUser] = useState<AdminUser | null>(null);
+  const [passwordResetUser, setPasswordResetUser] = useState<AdminUser | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const roleLabels = useMemo(
@@ -175,6 +176,19 @@ export default function AdminUsersPage() {
       showSuccess(t('inviteResent'));
       void loadUsers();
     }
+  };
+
+  const confirmPasswordReset = async () => {
+    if (!passwordResetUser) return;
+    setIsSubmitting(true);
+    const res = await adminApi.sendPasswordReset(passwordResetUser.id);
+    setIsSubmitting(false);
+    if (res.error) {
+      showError(res.error.message);
+    } else {
+      showSuccess(t('passwordResetSent'));
+    }
+    setPasswordResetUser(null);
   };
 
   const handleRoleChange = (user: AdminUser, role: GlobalRole) => {
@@ -372,6 +386,14 @@ export default function AdminUsersPage() {
                 >
                   {t('resendInvite')}
                 </Button>
+              ) : user.is_active ? (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => setPasswordResetUser(user)}
+                >
+                  {t('sendPasswordReset')}
+                </Button>
               ) : null}
               <Button variant="ghost" size="sm" onClick={() => handleStatusToggle(user)}>
                 {user.is_active ? t('deactivate') : t('activate')}
@@ -542,6 +564,19 @@ export default function AdminUsersPage() {
         onClose={() => setShowAddUser(false)}
         organizations={organizations}
         onCreated={() => void loadUsers()}
+      />
+
+      <ConfirmDialog
+        isOpen={!!passwordResetUser}
+        onClose={() => setPasswordResetUser(null)}
+        onConfirm={() => void confirmPasswordReset()}
+        title={t('confirmPasswordResetTitle')}
+        message={t('confirmPasswordResetMessage', {
+          name: passwordResetUser?.full_name || passwordResetUser?.email || '',
+        })}
+        confirmLabel={t('sendPasswordReset')}
+        cancelLabel={tCommon('cancel')}
+        isLoading={isSubmitting}
       />
 
       <ConfirmDialog

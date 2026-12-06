@@ -29,13 +29,15 @@ def assert_user_may_host_sessions(user: User) -> None:
         )
 
 
-def _user_meets_min_age(user: User, min_age: Optional[int]) -> bool:
-    if min_age is None:
-        return True
-    age = user.get_age()
-    if age is None:
-        return False
-    return age >= min_age
+def _user_meets_age_bounds(
+    user: User,
+    min_age: Optional[int],
+    max_age: Optional[int] = None,
+) -> bool:
+    from app.services.night.age_policy import user_meets_table_age
+
+    ok, _ = user_meets_table_age(user, min_age=min_age, max_age=max_age)
+    return ok
 
 
 async def _org_member_user_ids(db: AsyncSession, organization_id: UUID) -> set[UUID]:
@@ -60,6 +62,7 @@ async def validate_draft_roster_user_ids(
     host_user_id: UUID,
     min_age: Optional[int],
     user_ids: list[UUID],
+    max_age: Optional[int] = None,
 ) -> list[UUID]:
     """Return deduplicated valid roster ids in request order."""
     seen: set[UUID] = set()
@@ -95,10 +98,10 @@ async def validate_draft_roster_user_ids(
                 detail=f"User {uid} not found",
             )
         assert_user_may_join_sessions(user)
-        if not _user_meets_min_age(user, min_age):
+        if not _user_meets_age_bounds(user, min_age, max_age):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"User {uid} does not meet the minimum age for this table",
+                detail=f"User {uid} does not meet the age limits for this table",
             )
     return ordered
 
@@ -109,6 +112,7 @@ async def list_eligible_table_players(
     organization_id: UUID,
     host_user_id: UUID,
     min_age: Optional[int] = None,
+    max_age: Optional[int] = None,
 ) -> list[tuple[UUID, str]]:
     members = await _org_member_user_ids(db, organization_id)
     members.discard(host_user_id)
@@ -119,7 +123,7 @@ async def list_eligible_table_players(
     for user in result.scalars().all():
         if user.global_role == GlobalRole.SUPER_ADMIN:
             continue
-        if not _user_meets_min_age(user, min_age):
+        if not _user_meets_age_bounds(user, min_age, max_age):
             continue
         rows.append((user.id, user.full_name or user.email))
     rows.sort(key=lambda r: r[1].lower())

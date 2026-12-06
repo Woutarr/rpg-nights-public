@@ -32,5 +32,6 @@ async def get_media_content(
         path,
         media_type=media.mime_type,
         filename=media.file_name,
+        content_disposition_type="inline",
         headers={"Cache-Control": "public, max-age=86400"},
     )

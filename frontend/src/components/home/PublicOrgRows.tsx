@@ -4,6 +4,7 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { Button } from '@/components/ui';
+import { AppDiceIcon } from '@/components/layout/AppDiceIcon';
 import { OrgHeaderIcon } from '@/components/layout/OrgHeaderIcon';
 import { HomePreviewTableCard } from '@/components/home/HomePreviewTableCard';
 import {
@@ -88,12 +89,7 @@ export function PublicOrgRows() {
                 {row.icon_url ? (
                   <OrgHeaderIcon src={row.icon_url} alt="" />
                 ) : (
-                  <span
-                    className="flex h-10 w-10 items-center justify-center rounded-lg bg-slate-200 dark:bg-slate-700 text-lg"
-                    aria-hidden
-                  >
-                    🎲
-                  </span>
+                  <AppDiceIcon seed={row.id} />
                 )}
                 <Link
                   href={

@@ -12,9 +12,11 @@ import { Button } from '@/components/ui';
 import { LanguageSwitcher } from './LanguageSwitcher';
 import { ThemeToggle } from './ThemeToggle';
 import { OrgSwitcher } from './OrgSwitcher';
+import { AppDiceIcon } from './AppDiceIcon';
 import { OrgHeaderIcon } from './OrgHeaderIcon';
 import { isSuperAdmin } from '@/lib/auth/roles';
 import { resolveHomeHref } from '@/lib/homeHref';
+import { UserAvatar } from '@/components/ui/UserAvatar';
 
 function pathMatches(pathname: string, href: string) {
   return pathname === href || pathname.startsWith(`${href}/`);
@@ -69,7 +71,7 @@ export function Header() {
       cancelled = true;
     };
   }, [showPersonalHistoryAndCredits, activeOrganizationId]);
-  const orgFromPath = useOrgFromPath();
+  const { org: orgFromPath } = useOrgFromPath();
   const router = useRouter();
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -91,7 +93,9 @@ export function Header() {
     router.push(loginHref);
   };
 
-  const brandIconUrl = orgFromPath?.icon_url ?? activeOrg?.icon_url ?? null;
+  const brandOrg = orgFromPath ?? activeOrg;
+  const brandIconUrl = brandOrg?.icon_url ?? null;
+  const brandDiceSeed = brandIconUrl ? null : (brandOrg?.id ?? null);
   const brandName =
     orgFromPath?.name ?? activeOrg?.name ?? displayOrgLabel ?? 'RPG Nights';
   const hasOrgBrand = Boolean(orgFromPath ?? activeOrg);
@@ -114,7 +118,9 @@ export function Header() {
             >
               {brandIconUrl ? (
                 <OrgHeaderIcon src={brandIconUrl} alt="" />
-              ) : null}
+              ) : (
+                <AppDiceIcon seed={brandDiceSeed} />
+              )}
               <span
                 className={
                   hasOrgBrand
@@ -186,6 +192,11 @@ export function Header() {
 
             {isAuthenticated ? (
               <div className="flex items-center space-x-4">
+                <UserAvatar
+                  src={user?.avatar_url}
+                  name={user?.full_name || user?.email}
+                  size={28}
+                />
                 <span
                   className="text-sm hidden lg:block"
                   style={{ color: 'var(--color-text-muted)' }}

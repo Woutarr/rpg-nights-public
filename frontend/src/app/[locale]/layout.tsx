@@ -1,4 +1,6 @@
+import type { Metadata } from 'next';
 import { NextIntlClientProvider } from 'next-intl';
+import { DEFAULT_APP_ICON_PATH } from '@/lib/branding/appIcon';
 import { getMessages } from 'next-intl/server';
 import { notFound } from 'next/navigation';
 import { Inter } from 'next/font/google';
@@ -8,10 +10,18 @@ import { ActiveOrgProvider } from '@/contexts/ActiveOrgContext';
 import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { Header } from '@/components/layout';
+import { OrgTabFavicon } from '@/components/layout/OrgTabFavicon';
 import { EmailVerificationBanner } from '@/components/auth';
 import '../globals.css';
 
 const inter = Inter({ subsets: ['latin'], variable: '--font-inter' });
+
+export const metadata: Metadata = {
+  icons: {
+    icon: DEFAULT_APP_ICON_PATH,
+    shortcut: DEFAULT_APP_ICON_PATH,
+  },
+};
 
 export function generateStaticParams() {
   return routing.locales.map((locale) => ({ locale }));
@@ -63,6 +73,7 @@ export default async function LocaleLayout({
           <ThemeProvider>
             <AuthProvider>
               <ActiveOrgProvider>
+                <OrgTabFavicon />
               <ToastProvider>
                 <div className="flex flex-col min-h-screen">
                   <Header />
@@ -79,7 +90,27 @@ export default async function LocaleLayout({
                       style={{ color: 'var(--color-text-muted)' }}
                     >
                       RPG Nights — forked from Structura Ludis &copy;{' '}
-                      {new Date().getFullYear()} · AGPL-3.0
+                      {new Date().getFullYear()} ·{' '}
+                      <a
+                        href="https://www.gnu.org/licenses/agpl-3.0.html"
+                        className="underline hover:opacity-80"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        AGPL-3.0
+                      </a>{' '}
+                      ·{' '}
+                      <a
+                        href={
+                          process.env.NEXT_PUBLIC_SOURCE_REPOSITORY_URL ??
+                          'https://github.com/Woutarr/rpg-nights-public'
+                        }
+                        className="underline hover:opacity-80"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Source code
+                      </a>
                     </div>
                   </footer>
                 </div>

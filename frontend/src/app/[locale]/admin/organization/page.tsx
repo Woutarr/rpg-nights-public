@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { organizationsApi, Organization } from '@/lib/api/endpoints/organizations';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { OrgScopeEmptyState } from '@/components/admin/OrgScopeEmptyState';
+import { AppDiceIcon } from '@/components/layout/AppDiceIcon';
 import { OrgHeaderIcon } from '@/components/layout/OrgHeaderIcon';
 import { Button, Card, Input, Select } from '@/components/ui';
 import { TIMEZONE_OPTIONS } from '@/lib/timezones';
@@ -183,9 +184,12 @@ export default function AdminOrganizationSettingsPage() {
           {org?.icon_url ? (
             <OrgHeaderIcon src={org.icon_url} alt={org.name} />
           ) : (
-            <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
-              {t('noIcon')}
-            </span>
+            <div className="flex items-center gap-3">
+              <AppDiceIcon seed={org.id} />
+              <span className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
+                {t('noIcon')}
+              </span>
+            </div>
           )}
         </div>
 

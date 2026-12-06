@@ -12,7 +12,7 @@ export function OrgHeaderIcon({ src, alt }: OrgHeaderIconProps) {
       alt={alt}
       width={40}
       height={40}
-      className="h-10 w-10 shrink-0 object-contain"
+      className="h-10 w-10 shrink-0 rounded-md object-contain"
     />
   );
 }

@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Button, Card, Input, Modal, Select } from '@/components/ui';
+import { Button, Card, ConfirmDialog, Input, Modal, Select } from '@/components/ui';
 import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { useAdminOrgScope } from '@/hooks/useAdminOrgScope';
@@ -16,7 +16,10 @@ import {
   OrganizationMemberRole,
 } from '@/lib/api/endpoints/organizations';
 import { downloadCsvRows } from '@/lib/csv';
+import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
+import { mapEmailFieldError } from '@/lib/forms/mapAuthFieldErrors';
 import { filterRowsBySearch, paginateRows, sortRows } from '@/lib/clientList';
+import { useToast } from '@/contexts/ToastContext';
 
 export default function AdminMembersPage() {
   const t = useTranslations('SuperAdmin.members');
@@ -27,7 +30,8 @@ export default function AdminMembersPage() {
   const [members, setMembers] = useState<OrganizationMember[]>([]);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<OrganizationMemberRole>('GM');
-  const [error, setError] = useState('');
+  const [emailError, setEmailError] = useState('');
+  const [formError, setFormError] = useState('');
   const [loading, setLoading] = useState(false);
   const [search, setSearch] = useState('');
   const [roleFilter, setRoleFilter] = useState('');
@@ -35,6 +39,11 @@ export default function AdminMembersPage() {
   const [skip, setSkip] = useState(0);
   const [pageSize, setPageSize] = useState(25);
   const [addOpen, setAddOpen] = useState(false);
+  const [passwordResetMember, setPasswordResetMember] = useState<OrganizationMember | null>(
+    null
+  );
+  const [passwordResetLoading, setPasswordResetLoading] = useState(false);
+  const { showSuccess, showError } = useToast();
 
   useEffect(() => {
     if (lockedOrgId) setOrganizationId(lockedOrgId);
@@ -62,24 +71,29 @@ export default function AdminMembersPage() {
     ...roleOptions,
   ];
 
+  useScrollToFieldErrors(emailError);
+
   const closeAddModal = () => {
     setAddOpen(false);
-    setError('');
+    setEmailError('');
+    setFormError('');
     setEmail('');
     setRole('GM');
   };
 
   const openAddModal = () => {
-    setError('');
+    setEmailError('');
+    setFormError('');
     setAddOpen(true);
   };
 
   const addMember = async () => {
-    setError('');
+    setFormError('');
     if (!organizationId || !email.trim()) {
-      setError(t('emailRequired'));
+      setEmailError(t('emailRequired'));
       return;
     }
+    setEmailError('');
     setLoading(true);
     const res = await organizationsApi.addMember(organizationId, {
       email: email.trim(),
@@ -87,7 +101,9 @@ export default function AdminMembersPage() {
     });
     setLoading(false);
     if (res.error) {
-      setError(res.error.message);
+      const mapped = mapEmailFieldError(res.error.message);
+      setEmailError(mapped.email ?? '');
+      setFormError(mapped.form ?? (mapped.email ? '' : res.error.message));
       return;
     }
     closeAddModal();
@@ -109,6 +125,22 @@ export default function AdminMembersPage() {
   const removeMember = async (userId: string) => {
     const res = await organizationsApi.removeMember(organizationId, userId);
     if (!res.error) refreshMembers();
+  };
+
+  const confirmMemberPasswordReset = async () => {
+    if (!passwordResetMember || !organizationId) return;
+    setPasswordResetLoading(true);
+    const res = await organizationsApi.sendMemberPasswordReset(
+      organizationId,
+      passwordResetMember.user_id
+    );
+    setPasswordResetLoading(false);
+    if (res.error) {
+      showError(res.error.message);
+    } else {
+      showSuccess(t('passwordResetSent'));
+    }
+    setPasswordResetMember(null);
   };
 
   const filteredMembers = useMemo(() => {
@@ -176,6 +208,13 @@ export default function AdminMembersPage() {
               />
               {t('canCollectPayments')}
             </label>
+            <Button
+              variant="ghost"
+              size="sm"
+              onClick={() => setPasswordResetMember(m)}
+            >
+              {t('sendPasswordReset')}
+            </Button>
             {m.role !== 'ADMIN' ? (
               <Button variant="ghost" size="sm" onClick={() => void removeMember(m.user_id)}>
                 {t('remove')}
@@ -298,7 +337,11 @@ export default function AdminMembersPage() {
                 name="member-email"
                 label={t('email')}
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                error={emailError || undefined}
+                onChange={(e) => {
+                  setEmailError('');
+                  setEmail(e.target.value);
+                }}
                 type="email"
                 autoComplete="email"
               />
@@ -309,9 +352,23 @@ export default function AdminMembersPage() {
                 onChange={(e) => setRole(e.target.value as OrganizationMemberRole)}
                 options={roleOptions}
               />
-              {error ? <p className="text-red-600 text-sm">{error}</p> : null}
+              {formError ? <p className="text-red-600 text-sm">{formError}</p> : null}
             </div>
           </Modal>
+
+          <ConfirmDialog
+            isOpen={!!passwordResetMember}
+            onClose={() => setPasswordResetMember(null)}
+            onConfirm={() => void confirmMemberPasswordReset()}
+            title={t('confirmPasswordResetTitle')}
+            message={t('confirmPasswordResetMessage', {
+              name:
+                passwordResetMember?.full_name || passwordResetMember?.email || '',
+            })}
+            confirmLabel={t('sendPasswordReset')}
+            cancelLabel={tc('cancel')}
+            isLoading={passwordResetLoading}
+          />
         </>
       )}
     </div>

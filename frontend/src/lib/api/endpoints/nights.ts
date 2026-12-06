@@ -84,6 +84,7 @@ export interface RoomTable {
   id: string;
   room_id: string;
   label: string;
+  max_players: number;
 }
 
 export type NightOccurrencePlayerVisibility = 'AUTO' | 'OPEN' | 'HIDDEN';
@@ -98,6 +99,9 @@ export interface NightOccurrence {
   status: string;
   bookable?: boolean;
   player_visibility?: NightOccurrencePlayerVisibility;
+  series_min_age?: number | null;
+  series_max_age?: number | null;
+  series_room_table_ids?: string[] | null;
 }
 
 export interface NightResourceBlock {
@@ -125,6 +129,10 @@ export interface NightSeries {
   waitlist_enabled: boolean;
   visible_occurrence_count: number;
   player_payments_enabled: boolean;
+  min_age?: number | null;
+  max_age?: number | null;
+  locations_restricted?: boolean;
+  room_table_ids?: string[] | null;
 }
 
 export interface GameSystem {
@@ -137,6 +145,33 @@ export interface GameSystem {
 export interface NightTableParticipant {
   user_id: string;
   display_name: string;
+  avatar_url?: string | null;
+}
+
+export interface NightTableCoGm {
+  user_id: string;
+  status: string;
+  display_name: string;
+  avatar_url?: string | null;
+}
+
+export interface SessionDiscussionPost {
+  id: string;
+  night_table_id: string;
+  author_user_id: string;
+  author_display_name: string;
+  author_avatar_url?: string | null;
+  body: string;
+  created_at: string;
+}
+
+export interface SessionDiscussion {
+  night_table_id: string;
+  posts: SessionDiscussionPost[];
+  can_post: boolean;
+  read_only: boolean;
+  discussion_email_muted: boolean;
+  can_access: boolean;
 }
 
 export interface NightTable {
@@ -154,8 +189,10 @@ export interface NightTable {
   description?: string;
   language?: string | null;
   min_age?: number;
+  max_age?: number | null;
   min_players?: number | null;
   max_players?: number | null;
+  room_table_max_players?: number | null;
   status: string;
   cancelled_at?: string | null;
   confirmed_count: number;
@@ -168,6 +205,7 @@ export interface NightTable {
   occurrence_ends_at?: string;
   venue_path?: string;
   host?: NightTableParticipant;
+  co_gms?: NightTableCoGm[];
   confirmed_players?: NightTableParticipant[];
   waitlist_players?: NightTableParticipant[];
   draft_roster_user_ids?: string[];
@@ -177,6 +215,7 @@ export interface NightTable {
 export interface NightTablePlayer {
   user_id: string;
   display_name: string;
+  avatar_url?: string | null;
 }
 
 export interface NightBooking {
@@ -330,8 +369,10 @@ export const nightsApi = {
     api.post<Room>('/api/v1/nights/rooms', data),
   listRoomTables: (roomId: string) =>
     api.get<RoomTable[]>(`/api/v1/nights/rooms/${roomId}/tables`),
-  createRoomTable: (data: { room_id: string; label: string }) =>
+  createRoomTable: (data: { room_id: string; label: string; max_players?: number }) =>
     api.post<RoomTable>('/api/v1/nights/room-tables', data),
+  updateRoomTable: (roomTableId: string, data: { label?: string; max_players?: number }) =>
+    api.patch<RoomTable>(`/api/v1/nights/room-tables/${roomTableId}`, data),
 
   listSeries: () => api.get<NightSeries[]>('/api/v1/nights/series'),
   createSeries: (data: {
@@ -348,8 +389,14 @@ export const nightsApi = {
     waitlist_enabled?: boolean;
     visible_occurrence_count?: number;
     player_payments_enabled?: boolean;
+    min_age?: number;
+    max_age?: number;
+    room_table_ids?: string[] | null;
   }) => api.post<NightSeries>('/api/v1/nights/series', data),
-  updateSeries: (id: string, data: Partial<NightSeries>) =>
+  updateSeries: (
+    id: string,
+    data: Partial<NightSeries> & { room_table_ids?: string[] | null }
+  ) =>
     api.patch<NightSeries>(`/api/v1/nights/series/${id}`, data),
   listSeriesOccurrences: (seriesId: string) =>
     api.get<NightOccurrence[]>(`/api/v1/nights/series/${seriesId}/occurrences`),
@@ -456,6 +503,7 @@ export const nightsApi = {
     description?: string;
     language?: 'nl' | 'en';
     min_age?: number;
+    max_age?: number;
     min_players?: number;
     max_players?: number;
     draft_roster_user_ids?: string[];
@@ -470,6 +518,7 @@ export const nightsApi = {
     description?: string;
     language?: 'nl' | 'en';
     min_age?: number;
+    max_age?: number;
     min_players?: number;
     max_players?: number;
     draft_roster_user_ids?: string[];
@@ -483,6 +532,7 @@ export const nightsApi = {
       game_system_name?: string;
       language?: 'nl' | 'en';
       min_age?: number | null;
+      max_age?: number | null;
       min_players?: number | null;
       max_players?: number;
       occurrence_id?: string;
@@ -770,4 +820,42 @@ export const nightsApi = {
       'session-events.csv'
     );
   },
+
+  getDiscussion: (nightTableId: string) =>
+    api.get<SessionDiscussion>(`/api/v1/nights/tables/${nightTableId}/discussion`),
+
+  postDiscussion: (nightTableId: string, body: string) =>
+    api.post<SessionDiscussionPost>(
+      `/api/v1/nights/tables/${nightTableId}/discussion/posts`,
+      { body }
+    ),
+
+  setDiscussionMute: (nightTableId: string, muted: boolean) =>
+    api.put<SessionDiscussion>(
+      `/api/v1/nights/tables/${nightTableId}/discussion/mute`,
+      { muted }
+    ),
+
+  inviteCoGm: (nightTableId: string, userId: string) =>
+    api.post<{ night_table_id: string; user_id: string; status: string }>(
+      `/api/v1/nights/tables/${nightTableId}/co-gms`,
+      { user_id: userId }
+    ),
+
+  acceptCoGm: (nightTableId: string, userId: string) =>
+    api.post<NightTableCoGm>(
+      `/api/v1/nights/tables/${nightTableId}/co-gms/${userId}/accept`,
+      {}
+    ),
+
+  declineCoGm: (nightTableId: string, userId: string) =>
+    api.post<void>(`/api/v1/nights/tables/${nightTableId}/co-gms/${userId}/decline`, {}),
+
+  removeCoGm: (nightTableId: string, userId: string) =>
+    api.delete<void>(`/api/v1/nights/tables/${nightTableId}/co-gms/${userId}`),
+
+  listPendingCoGmInvites: () =>
+  api.get<{ night_table_id: string; user_id: string; status: string; table_title?: string }[]>(
+      '/api/v1/nights/me/pending-co-gm-invites'
+    ),
 };

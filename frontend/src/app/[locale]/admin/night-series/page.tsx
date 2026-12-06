@@ -13,6 +13,8 @@ import {
   type ResourceReopenTarget,
   type VenueTreeNode,
 } from '@/components/admin/OccurrenceResourceTree';
+import { SeriesLocationTree } from '@/components/admin/SeriesLocationTree';
+import { fetchOrgVenueTree } from '@/lib/nights/venueTree';
 import {
   nightsApi,
   NightOccurrence,
@@ -79,6 +81,8 @@ export default function AdminNightSeriesPage() {
   const [dayOfMonth, setDayOfMonth] = useState('15');
   const [occursOn, setOccursOn] = useState(defaultOccursOn);
   const [waitlistEnabled, setWaitlistEnabled] = useState(true);
+  const [seriesMinAge, setSeriesMinAge] = useState('');
+  const [seriesMaxAge, setSeriesMaxAge] = useState('');
   const [createPlayerPaymentsEnabled, setCreatePlayerPaymentsEnabled] = useState(true);
   const [createVisibleCount, setCreateVisibleCount] = useState('1');
   const [seriesVisibleCounts, setSeriesVisibleCounts] = useState<Record<string, string>>({});
@@ -87,6 +91,20 @@ export default function AdminNightSeriesPage() {
   >({});
   const [savingSeriesId, setSavingSeriesId] = useState<string | null>(null);
   const [expandedSeriesId, setExpandedSeriesId] = useState<string | null>(null);
+  const [locationVenueTree, setLocationVenueTree] = useState<VenueTreeNode[]>([]);
+  const [venueTreesByOrg, setVenueTreesByOrg] = useState<
+    Record<string, VenueTreeNode[]>
+  >({});
+  const [createLocationMode, setCreateLocationMode] = useState<'all' | 'selected'>('all');
+  const [createSelectedTableIds, setCreateSelectedTableIds] = useState<Set<string>>(
+    () => new Set()
+  );
+  const [seriesLocationMode, setSeriesLocationMode] = useState<
+    Record<string, 'all' | 'selected'>
+  >({});
+  const [seriesSelectedTableIds, setSeriesSelectedTableIds] = useState<
+    Record<string, Set<string>>
+  >({});
 
   const load = () =>
     nightsApi.listSeries().then((r) => {
@@ -102,6 +120,19 @@ export default function AdminNightSeriesPage() {
             r.data.map((s) => [s.id, s.player_payments_enabled !== false])
           )
         );
+        setSeriesLocationMode(
+          Object.fromEntries(
+            r.data.map((s) => [
+              s.id,
+              s.locations_restricted ? 'selected' : 'all',
+            ])
+          )
+        );
+        setSeriesSelectedTableIds(
+          Object.fromEntries(
+            r.data.map((s) => [s.id, new Set(s.room_table_ids ?? [])])
+          )
+        );
       }
     });
 
@@ -114,15 +145,42 @@ export default function AdminNightSeriesPage() {
     setOrganizationId(lockedOrgId);
   }, [lockedOrgId]);
 
+  useEffect(() => {
+    if (!organizationId) {
+      setLocationVenueTree([]);
+      return;
+    }
+    void fetchOrgVenueTree(organizationId).then((tree) => {
+      setLocationVenueTree(tree);
+      setVenueTreesByOrg((prev) => ({ ...prev, [organizationId]: tree }));
+    });
+  }, [organizationId]);
+
   const visibleSeries = useMemo(() => {
     if (!organizationId) return series;
     return series.filter((s) => s.organization_id === organizationId);
   }, [series, organizationId]);
 
+  useEffect(() => {
+    const orgIds = [...new Set(visibleSeries.map((s) => s.organization_id))];
+    orgIds.forEach((orgId) => {
+      void fetchOrgVenueTree(orgId).then((tree) =>
+        setVenueTreesByOrg((prev) => {
+          if (prev[orgId]) return prev;
+          return { ...prev, [orgId]: tree };
+        })
+      );
+    });
+  }, [visibleSeries]);
+
   const closeModal = () => setShowCreateModal(false);
 
   const create = async () => {
     if (!organizationId) return;
+    if (createLocationMode === 'selected' && createSelectedTableIds.size === 0) {
+      showError(t('seriesLocationPickAtLeastOne'));
+      return;
+    }
     setIsSubmitting(true);
     const res = await nightsApi.createSeries({
       organization_id: organizationId,
@@ -143,6 +201,12 @@ export default function AdminNightSeriesPage() {
       waitlist_enabled: waitlistEnabled,
       visible_occurrence_count: Number(createVisibleCount),
       player_payments_enabled: createPlayerPaymentsEnabled,
+      min_age: seriesMinAge !== '' ? Number(seriesMinAge) : undefined,
+      max_age: seriesMaxAge !== '' ? Number(seriesMaxAge) : undefined,
+      room_table_ids:
+        createLocationMode === 'selected'
+          ? Array.from(createSelectedTableIds)
+          : null,
     });
     setIsSubmitting(false);
     if (res.error) {
@@ -168,6 +232,26 @@ export default function AdminNightSeriesPage() {
       return;
     }
     showSuccess(t('visibleDatesSaved'));
+    void load();
+  };
+
+  const saveSeriesLocations = async (seriesId: string) => {
+    const mode = seriesLocationMode[seriesId] ?? 'all';
+    const selected = seriesSelectedTableIds[seriesId] ?? new Set<string>();
+    if (mode === 'selected' && selected.size === 0) {
+      showError(t('seriesLocationPickAtLeastOne'));
+      return;
+    }
+    setSavingSeriesId(seriesId);
+    const res = await nightsApi.updateSeries(seriesId, {
+      room_table_ids: mode === 'selected' ? Array.from(selected) : null,
+    });
+    setSavingSeriesId(null);
+    if (res.error) {
+      showError(res.error.message);
+      return;
+    }
+    showSuccess(t('seriesLocationsSaved'));
     void load();
   };
 
@@ -215,33 +299,7 @@ export default function AdminNightSeriesPage() {
     }
     const orgId = lockedOrgId || organizationId;
     if (orgId) {
-      const v = await nightsApi.listVenues(orgId);
-      if (!v.data) {
-        setVenueTree([]);
-        return;
-      }
-      const tree: VenueTreeNode[] = await Promise.all(
-        v.data.map(async (venue) => {
-          const roomsRes = await nightsApi.listRooms(venue.id);
-          const rooms = await Promise.all(
-            (roomsRes.data ?? []).map(async (room) => {
-              const tablesRes = await nightsApi.listRoomTables(room.id);
-              return {
-                id: room.id,
-                venue_id: venue.id,
-                name: room.name,
-                tables: (tablesRes.data ?? []).map((table) => ({
-                  id: table.id,
-                  room_id: room.id,
-                  label: table.label,
-                })),
-              };
-            })
-          );
-          return { id: venue.id, name: venue.name, rooms };
-        })
-      );
-      setVenueTree(tree);
+      setVenueTree(await fetchOrgVenueTree(orgId));
     }
   };
 
@@ -442,6 +500,59 @@ export default function AdminNightSeriesPage() {
                 <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">
                   {t('playerPaymentsHint')}
                 </p>
+                <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-700 p-3">
+                  <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                    {t('seriesLocationsLabel')}
+                  </p>
+                  <div className="flex flex-wrap gap-3 text-sm">
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name={`series-loc-${s.id}`}
+                        checked={(seriesLocationMode[s.id] ?? 'all') === 'all'}
+                        onChange={() =>
+                          setSeriesLocationMode((prev) => ({ ...prev, [s.id]: 'all' }))
+                        }
+                      />
+                      {t('seriesLocationsAll')}
+                    </label>
+                    <label className="flex items-center gap-2 cursor-pointer">
+                      <input
+                        type="radio"
+                        name={`series-loc-${s.id}`}
+                        checked={seriesLocationMode[s.id] === 'selected'}
+                        onChange={() =>
+                          setSeriesLocationMode((prev) => ({
+                            ...prev,
+                            [s.id]: 'selected',
+                          }))
+                        }
+                      />
+                      {t('seriesLocationsSelected')}
+                    </label>
+                  </div>
+                  {seriesLocationMode[s.id] === 'selected' ? (
+                    <SeriesLocationTree
+                      tree={venueTreesByOrg[s.organization_id] ?? []}
+                      selectedTableIds={seriesSelectedTableIds[s.id] ?? new Set()}
+                      onChange={(next) =>
+                        setSeriesSelectedTableIds((prev) => ({
+                          ...prev,
+                          [s.id]: next,
+                        }))
+                      }
+                    />
+                  ) : null}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={savingSeriesId === s.id}
+                    onClick={() => void saveSeriesLocations(s.id)}
+                  >
+                    {tCommon('save')}
+                  </Button>
+                </div>
                 <Button
                   type="button"
                   size="sm"
@@ -687,6 +798,22 @@ export default function AdminNightSeriesPage() {
               onChange={(e) => setOccursOn(e.target.value)}
             />
           )}
+          <Input
+            label={t('seriesMinAge')}
+            type="number"
+            min={0}
+            max={99}
+            value={seriesMinAge}
+            onChange={(e) => setSeriesMinAge(e.target.value)}
+          />
+          <Input
+            label={t('seriesMaxAge')}
+            type="number"
+            min={0}
+            max={99}
+            value={seriesMaxAge}
+            onChange={(e) => setSeriesMaxAge(e.target.value)}
+          />
           <Checkbox
             label={t('waitlistEnabled')}
             checked={waitlistEnabled}
@@ -700,6 +827,38 @@ export default function AdminNightSeriesPage() {
           <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">
             {t('playerPaymentsHint')}
           </p>
+          <div className="space-y-2 border-t border-slate-200 dark:border-slate-700 pt-3">
+            <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+              {t('seriesLocationsLabel')}
+            </p>
+            <div className="flex flex-wrap gap-3 text-sm">
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="create-series-loc"
+                  checked={createLocationMode === 'all'}
+                  onChange={() => setCreateLocationMode('all')}
+                />
+                {t('seriesLocationsAll')}
+              </label>
+              <label className="flex items-center gap-2 cursor-pointer">
+                <input
+                  type="radio"
+                  name="create-series-loc"
+                  checked={createLocationMode === 'selected'}
+                  onChange={() => setCreateLocationMode('selected')}
+                />
+                {t('seriesLocationsSelected')}
+              </label>
+            </div>
+            {createLocationMode === 'selected' ? (
+              <SeriesLocationTree
+                tree={locationVenueTree}
+                selectedTableIds={createSelectedTableIds}
+                onChange={setCreateSelectedTableIds}
+              />
+            ) : null}
+          </div>
         </div>
       </Modal>
     </div>

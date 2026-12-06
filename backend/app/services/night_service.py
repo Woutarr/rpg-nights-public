@@ -27,7 +27,9 @@ from app.domain.night.entity import (
 from app.domain.night.schemas import (
     GameSystemCreate,
     GameSystemMergeRequest,
+    NightOccurrenceRead,
     NightSeriesCreate,
+    NightSeriesRead,
     NightSeriesUpdate,
     NightTableAdminRead,
     NightTableCloseRequest,
@@ -120,9 +122,28 @@ class NightService:
         )
         return list(result.scalars().all())
 
-    async def create_room_table(self, room_id: UUID, label: str) -> RoomTable:
-        table = RoomTable(room_id=room_id, label=label)
+    async def create_room_table(
+        self, room_id: UUID, label: str, max_players: int = 6
+    ) -> RoomTable:
+        table = RoomTable(room_id=room_id, label=label, max_players=max_players)
         self.db.add(table)
+        await self.db.commit()
+        await self.db.refresh(table)
+        return table
+
+    async def update_room_table(
+        self, room_table_id: UUID, *, label: Optional[str] = None, max_players: Optional[int] = None
+    ) -> RoomTable:
+        from app.services.night.venue_capacity import assert_room_table_cap_can_lower
+
+        table = await self.db.get(RoomTable, room_table_id)
+        if table is None:
+            raise HTTPException(status_code=404, detail="Room table not found")
+        if label is not None:
+            table.label = label
+        if max_players is not None:
+            await assert_room_table_cap_can_lower(self.db, table, max_players)
+            table.max_players = max_players
         await self.db.commit()
         await self.db.refresh(table)
         return table
@@ -155,8 +176,19 @@ class NightService:
             waitlist_enabled=data.waitlist_enabled,
             visible_occurrence_count=data.visible_occurrence_count,
             player_payments_enabled=data.player_payments_enabled,
+            min_age=data.min_age,
+            max_age=data.max_age,
         )
+        from app.services.night.age_policy import validate_series_age_bounds
+
+        validate_series_age_bounds(series.min_age, series.max_age)
+        room_table_ids = data.room_table_ids
         self.db.add(series)
+        await self.db.flush()
+        from app.services.night.series_locations import apply_series_room_tables
+
+        if room_table_ids is not None:
+            await apply_series_room_tables(self.db, series, room_table_ids)
         await self.db.commit()
         await self.db.refresh(series)
         await self.materialize_open_occurrences(series.id)
@@ -167,10 +199,25 @@ class NightService:
     ) -> NightSeries:
         series = await self._get_series(series_id)
         payload = data.model_dump(exclude_unset=True)
+        room_table_ids = payload.pop("room_table_ids", "__unset__")
         if "frequency" in payload and payload["frequency"] is not None:
             payload["frequency"] = payload["frequency"].value
+        from app.services.night.age_policy import assert_series_age_update_allowed
+
+        new_min = payload.get("min_age", series.min_age)
+        new_max = payload.get("max_age", series.max_age)
+        if "min_age" in payload or "max_age" in payload:
+            await assert_series_age_update_allowed(
+                self.db, series, new_min=new_min, new_max=new_max
+            )
         for key, value in payload.items():
             setattr(series, key, value)
+        if room_table_ids != "__unset__":
+            from app.services.night.series_locations import apply_series_room_tables
+
+            await apply_series_room_tables(
+                self.db, series, room_table_ids
+            )
         await self.db.commit()
         await self.db.refresh(series)
         await self.materialize_open_occurrences(series.id)
@@ -938,6 +985,13 @@ class NightService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This table belongs to another organisation",
             )
+        from app.services.night.series_locations import (
+            assert_room_table_allowed_for_series,
+        )
+
+        await assert_room_table_allowed_for_series(
+            self.db, series, room_table_id
+        )
         taken_q = select(NightTable).where(
             NightTable.occurrence_id == occurrence_id,
             NightTable.room_table_id == room_table_id,
@@ -1072,9 +1126,27 @@ class NightService:
                 organization_id=series.organization_id,
                 host_user_id=user.id,
                 min_age=data.min_age,
+                max_age=data.max_age,
                 user_ids=data.draft_roster_user_ids,
             )
             roster_json = roster_ids_to_json(validated)
+        if data.occurrence_id:
+            occ_for_age = await self._get_occurrence(data.occurrence_id)
+            series_for_age = await self._get_series(occ_for_age.series_id)
+            from app.services.night.age_policy import validate_table_age_against_series
+
+            validate_table_age_against_series(
+                series_for_age,
+                min_age=data.min_age,
+                max_age=data.max_age,
+            )
+        from app.services.night.venue_capacity import assert_session_max_players_within_venue
+
+        await assert_session_max_players_within_venue(
+            self.db,
+            room_table_id=data.room_table_id,
+            max_players=data.max_players,
+        )
         published_at = now_utc if data.publish else None
         table = NightTable(
             occurrence_id=data.occurrence_id,
@@ -1086,6 +1158,7 @@ class NightService:
             description=sanitize_night_table_description(data.description),
             language=data.language,
             min_age=data.min_age,
+            max_age=data.max_age,
             min_players=data.min_players,
             max_players=data.max_players,
             max_waitlist=data.max_waitlist,
@@ -1225,11 +1298,19 @@ class NightService:
         await assert_can_host_tables_for_org(
             host, target_series.organization_id, self.db
         )
+        from app.services.night.age_policy import resolve_session_ages_for_series_copy
+
+        copy_min, copy_max = resolve_session_ages_for_series_copy(
+            target_series,
+            min_age=source.min_age,
+            max_age=source.max_age,
+        )
         roster = await validate_draft_roster_user_ids(
             self.db,
             organization_id=target_series.organization_id,
             host_user_id=host.id,
-            min_age=source.min_age,
+            min_age=copy_min,
+            max_age=copy_max,
             user_ids=user_ids,
         )
         table = NightTable(
@@ -1241,7 +1322,8 @@ class NightService:
             title=source.title,
             description=source.description,
             language=source.language,
-            min_age=source.min_age,
+            min_age=copy_min,
+            max_age=copy_max,
             min_players=source.min_players,
             max_players=source.max_players,
             max_waitlist=source.max_waitlist,
@@ -1321,7 +1403,7 @@ class NightService:
         if admin_publish:
             await self._assert_admin_may_manage_table(user, table)
         else:
-            assert_can_edit_night_table(user, table)
+            await assert_can_edit_night_table(user, table, self.db)
         if table.status != NightTableStatus.DRAFT.value:
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
@@ -1358,6 +1440,13 @@ class NightService:
         tz_name = await self._get_org_timezone(series.organization_id)
         if not admin_publish:
             await self.is_proposal_allowed(series, occ, now_utc, tz_name)
+        from app.services.night.age_policy import validate_table_age_against_series
+
+        validate_table_age_against_series(
+            series,
+            min_age=table.min_age,
+            max_age=table.max_age,
+        )
         host_id = table.created_by_user_id if admin_publish else user.id
         overlap = await self._gm_occurrence_overlap(
             host_id, occ.starts_at, occ.ends_at, exclude_table_id=table.id
@@ -1389,7 +1478,7 @@ class NightService:
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
         await self.release_expired_draft_room_holds(now_utc)
         table = await self._get_night_table(night_table_id)
-        assert_can_edit_night_table(user, table)
+        await assert_can_edit_night_table(user, table, self.db)
         if table.status not in (
             NightTableStatus.DRAFT.value,
             NightTableStatus.PUBLISHED.value,
@@ -1457,6 +1546,26 @@ class NightService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="min_players cannot exceed max_players",
             )
+        effective_min_age = payload.get("min_age", table.min_age)
+        effective_max_age = payload.get("max_age", table.max_age)
+        if table.occurrence_id:
+            occ_age = await self._get_occurrence(table.occurrence_id)
+            series_age = await self._get_series(occ_age.series_id)
+            from app.services.night.age_policy import validate_table_age_against_series
+
+            validate_table_age_against_series(
+                series_age,
+                min_age=effective_min_age,
+                max_age=effective_max_age,
+            )
+        from app.services.night.venue_capacity import assert_session_max_players_within_venue
+
+        effective_max_players = payload.get("max_players", table.max_players)
+        await assert_session_max_players_within_venue(
+            self.db,
+            room_table_id=table.room_table_id,
+            max_players=effective_max_players,
+        )
         if "language" in payload and payload["language"] not in ("nl", "en"):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -1482,11 +1591,13 @@ class NightService:
             occ = await self._get_occurrence(occ_id)
             series = await self._get_series(occ.series_id)
             min_age = payload.get("min_age", table.min_age)
+            max_age = payload.get("max_age", table.max_age)
             validated = await validate_draft_roster_user_ids(
                 self.db,
                 organization_id=series.organization_id,
                 host_user_id=table.created_by_user_id,
                 min_age=min_age,
+                max_age=max_age,
                 user_ids=roster_payload,
             )
             table.draft_roster_user_ids = roster_ids_to_json(validated)
@@ -2048,11 +2159,9 @@ class NightService:
     ]:
         host_user = await self.db.get(User, table.created_by_user_id)
         host = None
-        if host_user:
-            host = NightTableParticipantRead(
-                user_id=host_user.id,
-                display_name=host_user.full_name or host_user.email,
-            )
+        from app.services.night.participants import participant_from_user
+
+        host = participant_from_user(host_user) if host_user else None
         result = await self.db.execute(
             select(NightBooking, User)
             .join(User, NightBooking.user_id == User.id)
@@ -2065,10 +2174,7 @@ class NightService:
         confirmed: list[NightTableParticipantRead] = []
         waitlist: list[NightTableParticipantRead] = []
         for booking, player in result.all():
-            participant = NightTableParticipantRead(
-                user_id=player.id,
-                display_name=player.full_name or player.email,
-            )
+            participant = participant_from_user(player)
             if booking.status == NightBookingStatus.CONFIRMED.value:
                 confirmed.append(participant)
             elif booking.status == NightBookingStatus.WAITING_LIST.value:
@@ -2406,19 +2512,11 @@ class NightService:
                 detail="This night is outside the booking window",
             )
 
-        if table.min_age is not None:
-            user_age = user.get_age()
-            if user_age is None:
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"This table requires a minimum age of {table.min_age}. "
-                    "Please update your profile with your birth date.",
-                )
-            if user_age < table.min_age:
-                raise HTTPException(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"You must be at least {table.min_age} years old to join this table",
-                )
+        from app.services.night.age_policy import assert_user_meets_table_age
+
+        assert_user_meets_table_age(
+            user, min_age=table.min_age, max_age=table.max_age
+        )
 
         existing = await self.db.execute(
             select(NightBooking).where(
@@ -2619,20 +2717,44 @@ class NightService:
         end: datetime,
         exclude_table_id: Optional[UUID] = None,
     ) -> Optional[NightTable]:
-        q = (
+        from app.domain.night.entity import NightTableCoGm
+        from app.domain.shared.entity import NightTableCoGmStatus
+
+        window = (
+            NightTable.status.in_(NightTableStatus.holds_seat()),
+            NightOccurrence.starts_at < end,
+            NightOccurrence.ends_at > start,
+        )
+        q_primary = (
             select(NightTable)
             .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
             .where(
                 NightTable.created_by_user_id == user_id,
-                NightTable.status.in_(NightTableStatus.holds_seat()),
-                NightOccurrence.starts_at < end,
-                NightOccurrence.ends_at > start,
+                *window,
+            )
+        )
+        q_co = (
+            select(NightTable)
+            .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
+            .join(
+                NightTableCoGm,
+                NightTableCoGm.night_table_id == NightTable.id,
+            )
+            .where(
+                NightTableCoGm.user_id == user_id,
+                NightTableCoGm.status == NightTableCoGmStatus.ACCEPTED.value,
+                *window,
             )
         )
         if exclude_table_id:
-            q = q.where(NightTable.id != exclude_table_id)
-        result = await self.db.execute(q)
-        return result.scalar_one_or_none()
+            q_primary = q_primary.where(NightTable.id != exclude_table_id)
+            q_co = q_co.where(NightTable.id != exclude_table_id)
+        primary = await self.db.execute(q_primary.limit(1))
+        hit = primary.scalar_one_or_none()
+        if hit:
+            return hit
+        co_hit = await self.db.execute(q_co.limit(1))
+        return co_hit.scalar_one_or_none()
 
     async def _player_time_overlap(
         self,
@@ -2686,6 +2808,72 @@ class NightService:
             )
         )
         return {row[0]: row[1] for row in result.all()}
+
+    async def series_room_table_ids_payload(
+        self, series: NightSeries
+    ) -> Optional[list[UUID]]:
+        if not series.locations_restricted:
+            return None
+        from app.services.night.series_locations import list_series_room_table_ids
+
+        return await list_series_room_table_ids(self.db, series.id)
+
+    async def build_series_read(self, series: NightSeries) -> NightSeriesRead:
+        room_table_ids = await self.series_room_table_ids_payload(series)
+        return NightSeriesRead(
+            id=series.id,
+            organization_id=series.organization_id,
+            name=series.name,
+            local_start_time=series.local_start_time,
+            local_end_time=series.local_end_time,
+            frequency=series.frequency,
+            weekday=series.weekday,
+            day_of_month=series.day_of_month,
+            occurs_on=series.occurs_on,
+            anchor_date=series.anchor_date,
+            week_of_month=series.week_of_month,
+            waitlist_enabled=series.waitlist_enabled,
+            visible_occurrence_count=series.visible_occurrence_count,
+            player_payments_enabled=series.player_payments_enabled,
+            min_age=series.min_age,
+            max_age=series.max_age,
+            locations_restricted=series.locations_restricted,
+            room_table_ids=room_table_ids,
+        )
+
+    async def build_occurrence_read(
+        self,
+        occ: NightOccurrence,
+        *,
+        organization_timezone: str,
+        bookable: bool = True,
+        grants_cache: Optional[dict[UUID, list[UUID]]] = None,
+    ) -> NightOccurrenceRead:
+        series = occ.series
+        if grants_cache is None:
+            from app.services.night.series_locations import (
+                batch_series_room_table_ids,
+            )
+
+            grants_cache = await batch_series_room_table_ids(
+                self.db, {series.id}
+            )
+        from app.services.night.series_locations import allowed_ids_for_series
+
+        return NightOccurrenceRead(
+            id=occ.id,
+            series_id=occ.series_id,
+            organization_id=series.organization_id,
+            organization_timezone=organization_timezone,
+            starts_at=occ.starts_at,
+            ends_at=occ.ends_at,
+            status=occ.status,
+            bookable=bookable,
+            player_visibility=occ.player_visibility,
+            series_min_age=series.min_age,
+            series_max_age=series.max_age,
+            series_room_table_ids=allowed_ids_for_series(series, grants_cache),
+        )
 
     async def _get_occurrence(self, occurrence_id: UUID) -> NightOccurrence:
         result = await self.db.execute(

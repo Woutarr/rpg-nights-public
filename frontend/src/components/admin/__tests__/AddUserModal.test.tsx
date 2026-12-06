@@ -24,6 +24,7 @@ describe('AddUserModal', () => {
       />
     );
     fireEvent.click(screen.getByRole('button', { name: 'addUser' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('emailRequired');
+    expect(screen.getByLabelText('email')).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText('emailRequired')).toBeInTheDocument();
   });
 });

@@ -39,9 +39,11 @@ export interface User {
   is_active: boolean;
   email_verified: boolean;
   birth_date: string | null;
+  avatar_url?: string | null;
   last_login: string | null;
   privacy_accepted_at: string | null;
   email_notifications?: boolean;
+  discussion_email_default?: boolean;
   deletion_requested_at?: string | null;
   created_at: string;
   updated_at: string | null;

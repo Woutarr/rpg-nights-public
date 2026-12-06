@@ -37,10 +37,16 @@ async def assert_can_create_night_table(
         )
 
 
-def assert_can_edit_night_table(user: User, table: NightTable) -> None:
+async def assert_can_edit_night_table(
+    user: User, table: NightTable, db: AsyncSession
+) -> None:
     if user.global_role == GlobalRole.SUPER_ADMIN:
         return
     if table.created_by_user_id == user.id:
+        return
+    from app.services.night.co_gm_service import NightCoGmService
+
+    if await NightCoGmService(db).is_accepted_co_gm(user.id, table.id):
         return
     raise HTTPException(
         status_code=status.HTTP_403_FORBIDDEN,

@@ -10,6 +10,7 @@ import { useAuth } from '@/contexts/AuthContext';
 import { Button, Input, Checkbox, Select } from '@/components/ui';
 import { organizationsApi } from '@/lib/api/endpoints/organizations';
 import { PasswordStrength } from './PasswordStrength';
+import { onRhfInvalid } from '@/lib/forms/scrollToFirstFieldError';
 
 type RegisterFormData = {
   email: string;
@@ -71,6 +72,7 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
     handleSubmit,
     watch,
     setValue,
+    setError,
     formState: { errors, isSubmitting },
   } = useForm<RegisterFormData>({
     resolver: zodResolver(registerSchema),
@@ -115,7 +117,7 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
     } else {
       // Map API errors to translated messages
       if (result.error?.includes('email') && result.error?.includes('exists')) {
-        setServerError(t('emailExists'));
+        setError('email', { message: t('emailExists') });
       } else {
         setServerError(result.error || tErrors('generic'));
       }
@@ -140,7 +142,7 @@ export function RegisterForm({ organizationSlug: fixedOrganizationSlug }: Regist
   }
 
   return (
-    <form onSubmit={handleSubmit(onSubmit)} className="space-y-4">
+    <form onSubmit={handleSubmit(onSubmit, onRhfInvalid)} className="space-y-4">
       {serverError && (
         <div className="p-3 bg-red-500/10 border border-red-500/30 rounded-lg text-red-600 dark:text-red-400 text-sm">
           {serverError}

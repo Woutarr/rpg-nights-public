@@ -156,12 +156,15 @@ erDiagram
         uuid organization_id FK "legacy optional"
         string locale
         date birth_date
+        uuid avatar_media_id "nullable"
         boolean is_active
         datetime privacy_accepted_at
         boolean email_verified
         boolean totp_enabled
         string totp_secret_encrypted "nullable encrypted"
         datetime invited_at "nullable"
+        boolean email_notifications
+        boolean discussion_email_default
         datetime created_at
         datetime updated_at
     }
@@ -216,6 +219,7 @@ erDiagram
         uuid id PK
         uuid room_id FK
         string label
+        int max_players
         datetime created_at
         datetime updated_at
     }
@@ -253,6 +257,17 @@ erDiagram
         boolean waitlist_enabled
         int visible_occurrence_count "1-4"
         boolean player_payments_enabled
+        int min_age "nullable series floor"
+        int max_age "nullable series ceiling"
+        boolean locations_restricted "default false"
+        datetime created_at
+        datetime updated_at
+    }
+
+    NightSeriesRoomTable {
+        uuid id PK
+        uuid series_id FK
+        uuid room_table_id FK
         datetime created_at
         datetime updated_at
     }
@@ -279,6 +294,7 @@ erDiagram
         text description
         string language "nullable ISO 639-1"
         int min_age "nullable"
+        int max_age "nullable"
         int min_players "nullable"
         int max_players "nullable for drafts"
         int max_waitlist "nullable"
@@ -316,6 +332,53 @@ erDiagram
         boolean no_show
         string status_before_cancel "nullable"
         string cancel_cause "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
+    NightTableCoGm {
+        uuid id PK
+        uuid night_table_id FK
+        uuid user_id FK
+        enum status "PENDING|ACCEPTED|DECLINED"
+        uuid invited_by_user_id FK
+        datetime created_at
+        datetime updated_at
+    }
+
+    SessionDiscussionPost {
+        uuid id PK
+        uuid night_table_id FK
+        uuid author_user_id FK
+        text body
+        datetime created_at
+        datetime updated_at
+    }
+
+    SessionDiscussionMute {
+        uuid id PK
+        uuid night_table_id FK
+        uuid user_id FK
+        boolean emails_enabled "per-table override"
+        datetime created_at
+        datetime updated_at
+    }
+
+    SessionDiscussionCursor {
+        uuid id PK
+        uuid night_table_id FK
+        uuid user_id FK
+        datetime last_seen_at
+        datetime last_notified_at "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
+    DiscussionDigestSweep {
+        uuid id PK
+        uuid organization_id FK
+        date local_date
+        int local_hour "0-23 org local time"
         datetime created_at
         datetime updated_at
     }
@@ -361,10 +424,16 @@ erDiagram
     GameSystem ||--o{ GameSystemAlias : has
     GameSystem ||--o{ NightTable : used by
     NightSeries ||--o{ NightOccurrence : generates
+    NightSeries ||--o{ NightSeriesRoomTable : grants
+    RoomTable ||--o{ NightSeriesRoomTable : grant_target
     NightOccurrence ||--o{ NightResourceBlock : blocks
     NightOccurrence ||--o{ NightTable : hosts
     RoomTable ||--o{ NightTable : assigned
     NightTable ||--o{ NightBooking : has
+    NightTable ||--o{ SessionDiscussionPost : discussion_posts
+    NightTable ||--o{ SessionDiscussionMute : discussion_mutes
+    NightTable ||--o{ SessionDiscussionCursor : discussion_cursors
+    Organization ||--o{ DiscussionDigestSweep : discussion_digest_sweeps
     Organization ||--o{ GmCreditStore : credit_stores
     Organization ||--o{ GmCreditLedgerEntry : gm_credit_ledger
     Organization ||--o{ GmCreditRedemption : gm_credit_redemptions
