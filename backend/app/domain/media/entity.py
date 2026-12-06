@@ -11,7 +11,7 @@ from sqlalchemy import DateTime, ForeignKey, Integer, String, func
 from sqlalchemy.dialects.postgresql import JSONB, UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from app.domain.shared.entity import Base
+from app.domain.shared.entity import Base, TimestampMixin, UUIDMixin
 
 if TYPE_CHECKING:
     from app.domain.user.entity import User
@@ -76,3 +76,18 @@ class AuditLog(Base):
 
     # Relationships
     user: Mapped[Optional["User"]] = relationship()
+
+
+class EmailLog(Base, UUIDMixin, TimestampMixin):
+    """
+    Record of an outbound email attempt (metadata only; no body stored).
+    """
+
+    __tablename__ = "email_logs"
+
+    to_email: Mapped[str] = mapped_column(String(320), index=True)
+    to_name: Mapped[Optional[str]] = mapped_column(String(255), nullable=True)
+    subject: Mapped[str] = mapped_column(String(998))
+    status: Mapped[str] = mapped_column(String(20), index=True)
+    backend: Mapped[str] = mapped_column(String(32))
+    error_message: Mapped[Optional[str]] = mapped_column(String(500), nullable=True)

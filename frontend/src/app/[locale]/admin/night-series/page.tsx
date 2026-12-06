@@ -14,7 +14,15 @@ import {
   type VenueTreeNode,
 } from '@/components/admin/OccurrenceResourceTree';
 import { SeriesLocationTree } from '@/components/admin/SeriesLocationTree';
+import { SeriesScheduleOverlapModal } from '@/components/admin/SeriesScheduleOverlapModal';
 import { fetchOrgVenueTree } from '@/lib/nights/venueTree';
+import {
+  parseScheduleConflicts,
+  timeInputFromApi,
+  toApiTime,
+  type SeriesOverlapResolution,
+  type SeriesScheduleConflict,
+} from '@/lib/nights/seriesScheduleConflict';
 import {
   nightsApi,
   NightOccurrence,
@@ -105,6 +113,32 @@ export default function AdminNightSeriesPage() {
   const [seriesSelectedTableIds, setSeriesSelectedTableIds] = useState<
     Record<string, Set<string>>
   >({});
+  const [createStartTime, setCreateStartTime] = useState('19:00');
+  const [createEndTime, setCreateEndTime] = useState('23:00');
+  const [existingConflicts, setExistingConflicts] = useState<SeriesScheduleConflict[]>([]);
+  const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
+  const [scheduleFrequency, setScheduleFrequency] = useState<NightSeriesFrequency>('WEEKLY');
+  const [scheduleWeekday, setScheduleWeekday] = useState('2');
+  const [scheduleStartTime, setScheduleStartTime] = useState('19:00');
+  const [scheduleEndTime, setScheduleEndTime] = useState('23:00');
+  const [overlapUi, setOverlapUi] = useState<{
+    conflicts: SeriesScheduleConflict[];
+    pending: 'create' | { kind: 'locations' | 'schedule'; seriesId: string };
+    step: 'warn' | 'confirm';
+    confirmAction: 'close_own' | 'close_other' | null;
+    otherSeriesId: string;
+    otherSeriesName: string;
+  } | null>(null);
+
+  const refreshConflicts = () => {
+    if (!organizationId) {
+      setExistingConflicts([]);
+      return Promise.resolve();
+    }
+    return nightsApi.listSeriesScheduleConflicts(organizationId).then((r) => {
+      if (r.data) setExistingConflicts(r.data.conflicts);
+    });
+  };
 
   const load = () =>
     nightsApi.listSeries().then((r) => {
@@ -134,11 +168,16 @@ export default function AdminNightSeriesPage() {
           )
         );
       }
+      void refreshConflicts();
     });
 
   useEffect(() => {
     load();
   }, []);
+
+  useEffect(() => {
+    void refreshConflicts();
+  }, [organizationId]);
 
   useEffect(() => {
     if (!lockedOrgId) return;
@@ -175,46 +214,167 @@ export default function AdminNightSeriesPage() {
 
   const closeModal = () => setShowCreateModal(false);
 
-  const create = async () => {
+  const openScheduleEditor = (s: NightSeries) => {
+    setEditingScheduleId(s.id);
+    setScheduleFrequency(s.frequency);
+    setScheduleWeekday(String(s.weekday ?? 2));
+    setScheduleStartTime(timeInputFromApi(s.local_start_time));
+    setScheduleEndTime(timeInputFromApi(s.local_end_time));
+  };
+
+  const conflictsForSeries = (seriesId: string) =>
+    existingConflicts.filter(
+      (c) => c.series_id === seriesId || c.other_series_id === seriesId
+    );
+
+  const buildCreatePayload = (resolution?: SeriesOverlapResolution) => ({
+    organization_id: organizationId,
+    name,
+    local_start_time: toApiTime(createStartTime),
+    local_end_time: toApiTime(createEndTime),
+    frequency,
+    weekday:
+      frequency === 'WEEKLY' || frequency === 'BIWEEKLY' || (frequency === 'MONTHLY' && monthlyMode === 'nth')
+        ? Number(weekday)
+        : undefined,
+    anchor_date: frequency === 'BIWEEKLY' ? anchorDate : undefined,
+    day_of_month:
+      frequency === 'MONTHLY' && monthlyMode === 'day' ? Number(dayOfMonth) : undefined,
+    week_of_month:
+      frequency === 'MONTHLY' && monthlyMode === 'nth' ? Number(weekOfMonth) : undefined,
+    occurs_on: frequency === 'ONCE' ? occursOn : undefined,
+    waitlist_enabled: waitlistEnabled,
+    visible_occurrence_count: Number(createVisibleCount),
+    player_payments_enabled: createPlayerPaymentsEnabled,
+    min_age: seriesMinAge !== '' ? Number(seriesMinAge) : undefined,
+    max_age: seriesMaxAge !== '' ? Number(seriesMaxAge) : undefined,
+    room_table_ids:
+      createLocationMode === 'selected' ? Array.from(createSelectedTableIds) : null,
+    overlap_resolution: resolution,
+  });
+
+  const runCreate = async (resolution?: SeriesOverlapResolution) => {
     if (!organizationId) return;
     if (createLocationMode === 'selected' && createSelectedTableIds.size === 0) {
       showError(t('seriesLocationPickAtLeastOne'));
       return;
     }
     setIsSubmitting(true);
-    const res = await nightsApi.createSeries({
-      organization_id: organizationId,
-      name,
-      local_start_time: '19:00:00',
-      local_end_time: '23:00:00',
-      frequency,
-      weekday:
-        frequency === 'WEEKLY' || frequency === 'BIWEEKLY' || (frequency === 'MONTHLY' && monthlyMode === 'nth')
-          ? Number(weekday)
-          : undefined,
-      anchor_date: frequency === 'BIWEEKLY' ? anchorDate : undefined,
-      day_of_month:
-        frequency === 'MONTHLY' && monthlyMode === 'day' ? Number(dayOfMonth) : undefined,
-      week_of_month:
-        frequency === 'MONTHLY' && monthlyMode === 'nth' ? Number(weekOfMonth) : undefined,
-      occurs_on: frequency === 'ONCE' ? occursOn : undefined,
-      waitlist_enabled: waitlistEnabled,
-      visible_occurrence_count: Number(createVisibleCount),
-      player_payments_enabled: createPlayerPaymentsEnabled,
-      min_age: seriesMinAge !== '' ? Number(seriesMinAge) : undefined,
-      max_age: seriesMaxAge !== '' ? Number(seriesMaxAge) : undefined,
-      room_table_ids:
-        createLocationMode === 'selected'
-          ? Array.from(createSelectedTableIds)
-          : null,
-    });
+    const res = await nightsApi.createSeries(buildCreatePayload(resolution));
     setIsSubmitting(false);
     if (res.error) {
+      const conflicts = parseScheduleConflicts(res.error);
+      if (conflicts) {
+        setOverlapUi({
+          conflicts,
+          pending: 'create',
+          step: 'warn',
+          confirmAction: null,
+          otherSeriesId: '',
+          otherSeriesName: '',
+        });
+        return;
+      }
       showError(res.error.message);
       return;
     }
+    setOverlapUi(null);
     closeModal();
     load();
+  };
+
+  const create = () => void runCreate();
+
+  const confirmOverlapSave = async () => {
+    if (!overlapUi?.confirmAction || !overlapUi.otherSeriesId) return;
+    const resolution: SeriesOverlapResolution = {
+      action: overlapUi.confirmAction,
+      other_series_id: overlapUi.otherSeriesId,
+    };
+    if (overlapUi.pending === 'create') {
+      await runCreate(resolution);
+      return;
+    }
+    if (overlapUi.pending.kind === 'locations') {
+      await executeLocationSave(overlapUi.pending.seriesId, resolution);
+      return;
+    }
+    await executeScheduleSave(overlapUi.pending.seriesId, resolution);
+  };
+
+  const executeLocationSave = async (
+    seriesId: string,
+    resolution?: SeriesOverlapResolution
+  ) => {
+    const mode = seriesLocationMode[seriesId] ?? 'all';
+    const selected = seriesSelectedTableIds[seriesId] ?? new Set<string>();
+    if (mode === 'selected' && selected.size === 0) {
+      showError(t('seriesLocationPickAtLeastOne'));
+      return;
+    }
+    setSavingSeriesId(seriesId);
+    const res = await nightsApi.updateSeries(seriesId, {
+      room_table_ids: mode === 'selected' ? Array.from(selected) : null,
+      overlap_resolution: resolution,
+    });
+    setSavingSeriesId(null);
+    if (res.error) {
+      const conflicts = parseScheduleConflicts(res.error);
+      if (conflicts) {
+        setOverlapUi({
+          conflicts,
+          pending: { kind: 'locations', seriesId },
+          step: 'warn',
+          confirmAction: null,
+          otherSeriesId: '',
+          otherSeriesName: '',
+        });
+        return;
+      }
+      showError(res.error.message);
+      return;
+    }
+    setOverlapUi(null);
+    showSuccess(t('seriesLocationsSaved'));
+    void load();
+  };
+
+  const executeScheduleSave = async (
+    seriesId: string,
+    resolution?: SeriesOverlapResolution
+  ) => {
+    setSavingSeriesId(seriesId);
+    const res = await nightsApi.updateSeries(seriesId, {
+      local_start_time: toApiTime(scheduleStartTime),
+      local_end_time: toApiTime(scheduleEndTime),
+      frequency: scheduleFrequency,
+      weekday:
+        scheduleFrequency === 'WEEKLY' || scheduleFrequency === 'BIWEEKLY'
+          ? Number(scheduleWeekday)
+          : undefined,
+      overlap_resolution: resolution,
+    });
+    setSavingSeriesId(null);
+    if (res.error) {
+      const conflicts = parseScheduleConflicts(res.error);
+      if (conflicts) {
+        setOverlapUi({
+          conflicts,
+          pending: { kind: 'schedule', seriesId },
+          step: 'warn',
+          confirmAction: null,
+          otherSeriesId: '',
+          otherSeriesName: '',
+        });
+        return;
+      }
+      showError(res.error.message);
+      return;
+    }
+    setOverlapUi(null);
+    setEditingScheduleId(null);
+    showSuccess(t('seriesScheduleSaved'));
+    void load();
   };
 
   const changeSeriesVisibleCount = async (seriesId: string, value: string) => {
@@ -236,23 +396,7 @@ export default function AdminNightSeriesPage() {
   };
 
   const saveSeriesLocations = async (seriesId: string) => {
-    const mode = seriesLocationMode[seriesId] ?? 'all';
-    const selected = seriesSelectedTableIds[seriesId] ?? new Set<string>();
-    if (mode === 'selected' && selected.size === 0) {
-      showError(t('seriesLocationPickAtLeastOne'));
-      return;
-    }
-    setSavingSeriesId(seriesId);
-    const res = await nightsApi.updateSeries(seriesId, {
-      room_table_ids: mode === 'selected' ? Array.from(selected) : null,
-    });
-    setSavingSeriesId(null);
-    if (res.error) {
-      showError(res.error.message);
-      return;
-    }
-    showSuccess(t('seriesLocationsSaved'));
-    void load();
+    await executeLocationSave(seriesId);
   };
 
   const changeSeriesPlayerPayments = async (seriesId: string, enabled: boolean) => {
@@ -448,6 +592,7 @@ export default function AdminNightSeriesPage() {
         {visibleSeries.map((s) => {
           const isExpanded = expandedSeriesId === s.id;
           const visibleCount = seriesVisibleCounts[s.id] ?? '1';
+          const seriesConflicts = conflictsForSeries(s.id);
           return (
             <Card key={s.id}>
               <Card.Header className="space-y-3">
@@ -458,8 +603,20 @@ export default function AdminNightSeriesPage() {
                       <span className="ml-2 font-normal text-slate-500 dark:text-slate-400">
                         {s.frequency.toLowerCase()}
                         {s.frequency === 'ONCE' && s.occurs_on ? ` · ${s.occurs_on}` : ''}
+                        {' · '}
+                        {timeInputFromApi(s.local_start_time)}–{timeInputFromApi(s.local_end_time)}
                       </span>
                     </Card.Title>
+                    {seriesConflicts.length > 0 ? (
+                      <p className="mt-2 text-sm text-amber-800 dark:text-amber-200">
+                        {t('seriesOverlapCardWarning', {
+                          name:
+                            seriesConflicts[0].other_series_name ??
+                            seriesConflicts[0].series_name ??
+                            '',
+                        })}
+                      </p>
+                    ) : null}
                     <Card.Description className="mt-2">{t('visibleDatesHint')}</Card.Description>
                   </div>
                   <div className="flex flex-col gap-1 sm:items-end shrink-0">
@@ -500,6 +657,64 @@ export default function AdminNightSeriesPage() {
                 <p className="text-xs text-slate-500 dark:text-slate-400 -mt-2">
                   {t('playerPaymentsHint')}
                 </p>
+                <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-700 p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
+                      {t('seriesScheduleLabel')}
+                    </p>
+                    {editingScheduleId !== s.id ? (
+                      <Button type="button" size="sm" variant="ghost" onClick={() => openScheduleEditor(s)}>
+                        {t('editSeriesSchedule')}
+                      </Button>
+                    ) : null}
+                  </div>
+                  {editingScheduleId === s.id ? (
+                    <div className="space-y-2">
+                      <Select
+                        label={t('frequency')}
+                        value={scheduleFrequency}
+                        onChange={(e) =>
+                          setScheduleFrequency(e.target.value as NightSeriesFrequency)
+                        }
+                        options={[
+                          { value: 'WEEKLY', label: t('frequencyWeekly') },
+                          { value: 'BIWEEKLY', label: t('frequencyBiweekly') },
+                        ]}
+                      />
+                      {(scheduleFrequency === 'WEEKLY' || scheduleFrequency === 'BIWEEKLY') && (
+                        <Select
+                          label={t('weekday')}
+                          value={scheduleWeekday}
+                          onChange={(e) => setScheduleWeekday(e.target.value)}
+                          options={WEEKDAYS}
+                        />
+                      )}
+                      <span className="flex flex-wrap gap-3">
+                        <Input
+                          label={t('seriesStartTime')}
+                          type="time"
+                          value={scheduleStartTime}
+                          onChange={(e) => setScheduleStartTime(e.target.value)}
+                        />
+                        <Input
+                          label={t('seriesEndTime')}
+                          type="time"
+                          value={scheduleEndTime}
+                          onChange={(e) => setScheduleEndTime(e.target.value)}
+                        />
+                      </span>
+                      <Button
+                        type="button"
+                        size="sm"
+                        disabled={savingSeriesId === s.id}
+                        isLoading={savingSeriesId === s.id}
+                        onClick={() => void executeScheduleSave(s.id)}
+                      >
+                        {t('saveSeriesSchedule')}
+                      </Button>
+                    </div>
+                  ) : null}
+                </div>
                 <div className="space-y-2 rounded-lg border border-slate-200 dark:border-slate-700 p-3">
                   <p className="text-sm font-medium text-slate-800 dark:text-slate-200">
                     {t('seriesLocationsLabel')}
@@ -798,6 +1013,20 @@ export default function AdminNightSeriesPage() {
               onChange={(e) => setOccursOn(e.target.value)}
             />
           )}
+          <div className="flex flex-wrap gap-3">
+            <Input
+              label={t('seriesStartTime')}
+              type="time"
+              value={createStartTime}
+              onChange={(e) => setCreateStartTime(e.target.value)}
+            />
+            <Input
+              label={t('seriesEndTime')}
+              type="time"
+              value={createEndTime}
+              onChange={(e) => setCreateEndTime(e.target.value)}
+            />
+          </div>
           <Input
             label={t('seriesMinAge')}
             type="number"
@@ -861,6 +1090,71 @@ export default function AdminNightSeriesPage() {
           </div>
         </div>
       </Modal>
+
+      <SeriesScheduleOverlapModal
+        isOpen={overlapUi !== null}
+        conflicts={overlapUi?.conflicts ?? []}
+        step={overlapUi?.step ?? 'warn'}
+        confirmAction={overlapUi?.confirmAction ?? null}
+        otherSeriesName={overlapUi?.otherSeriesName ?? ''}
+        sessionsToCancel={
+          overlapUi?.confirmAction && overlapUi.otherSeriesId
+            ? (overlapUi.conflicts.find((c) => c.other_series_id === overlapUi.otherSeriesId)?.[
+                overlapUi.confirmAction === 'close_own'
+                  ? 'sessions_cancelled_if_close_own'
+                  : 'sessions_cancelled_if_close_other'
+              ] ?? [])
+            : []
+        }
+        isSubmitting={isSubmitting || savingSeriesId !== null}
+        onClose={() => setOverlapUi(null)}
+        onChangeSchedule={() => {
+          setOverlapUi(null);
+          if (overlapUi?.pending === 'create') {
+            setShowCreateModal(true);
+          }
+        }}
+        onChooseCloseOwn={(otherSeriesId, otherSeriesName) =>
+          setOverlapUi((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  step: 'confirm',
+                  confirmAction: 'close_own',
+                  otherSeriesId,
+                  otherSeriesName,
+                }
+              : prev
+          )
+        }
+        onChooseCloseOther={(otherSeriesId, otherSeriesName) =>
+          setOverlapUi((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  step: 'confirm',
+                  confirmAction: 'close_other',
+                  otherSeriesId,
+                  otherSeriesName,
+                }
+              : prev
+          )
+        }
+        onConfirm={() => void confirmOverlapSave()}
+        onBack={() =>
+          setOverlapUi((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  step: 'warn',
+                  confirmAction: null,
+                  otherSeriesId: '',
+                  otherSeriesName: '',
+                }
+              : prev
+          )
+        }
+      />
     </div>
   );
 }

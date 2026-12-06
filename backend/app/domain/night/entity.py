@@ -104,6 +104,48 @@ class GameSystemAlias(Base, UUIDMixin, TimestampMixin):
     game_system: Mapped["GameSystem"] = relationship(back_populates="aliases")
 
 
+class GameSystemImageProposalStatus:
+    PENDING = "PENDING"
+    ACCEPTED = "ACCEPTED"
+    DISMISSED = "DISMISSED"
+
+
+class GameSystemImageProposal(Base, UUIDMixin, TimestampMixin):
+    __tablename__ = "game_system_image_proposals"
+    __table_args__ = (
+        Index(
+            "uq_game_system_image_proposals_pending_user",
+            "game_system_id",
+            "submitted_by_user_id",
+            unique=True,
+            postgresql_where="status = 'PENDING'",
+        ),
+    )
+
+    game_system_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("game_systems.id", ondelete="CASCADE"), index=True
+    )
+    night_table_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_tables.id", ondelete="CASCADE")
+    )
+    submitted_by_user_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("users.id", ondelete="CASCADE")
+    )
+    image_media_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        UUID(as_uuid=True), nullable=True
+    )
+    image_external_url: Mapped[Optional[str]] = mapped_column(
+        String(2048), nullable=True
+    )
+    status: Mapped[str] = mapped_column(
+        String(20), default=GameSystemImageProposalStatus.PENDING
+    )
+
+    game_system: Mapped["GameSystem"] = relationship()
+    night_table: Mapped["NightTable"] = relationship()
+    submitted_by: Mapped["User"] = relationship()
+
+
 class NightSeries(Base, UUIDMixin, TimestampMixin):
     __tablename__ = "night_series"
 
@@ -374,6 +416,53 @@ class NightBooking(Base, UUIDMixin, TimestampMixin):
     night_table: Mapped["NightTable"] = relationship(back_populates="bookings")
 
 
+class NightSeriesSpotClosure(Base, UUIDMixin, TimestampMixin):
+    """Series-level decision to close spots on one series when it overlaps another."""
+
+    __tablename__ = "night_series_spot_closures"
+    __table_args__ = (
+        UniqueConstraint(
+            "yielding_series_id",
+            "kept_series_id",
+            "venue_id",
+            name="uq_night_spot_closure_yield_kept_venue",
+        ),
+        UniqueConstraint(
+            "yielding_series_id",
+            "kept_series_id",
+            "room_id",
+            name="uq_night_spot_closure_yield_kept_room",
+        ),
+        UniqueConstraint(
+            "yielding_series_id",
+            "kept_series_id",
+            "room_table_id",
+            name="uq_night_spot_closure_yield_kept_room_table",
+        ),
+    )
+
+    yielding_series_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_series.id", ondelete="CASCADE"), index=True
+    )
+    kept_series_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey("night_series.id", ondelete="CASCADE"), index=True
+    )
+    venue_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("venues.id", ondelete="CASCADE"), nullable=True
+    )
+    room_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("rooms.id", ondelete="CASCADE"), nullable=True
+    )
+    room_table_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("room_tables.id", ondelete="CASCADE"), nullable=True
+    )
+
+    yielding_series: Mapped["NightSeries"] = relationship(
+        foreign_keys=[yielding_series_id]
+    )
+    kept_series: Mapped["NightSeries"] = relationship(foreign_keys=[kept_series_id])
+
+
 class NightResourceBlock(Base, UUIDMixin, TimestampMixin):
     """Blocks a venue, room, or table for one night occurrence."""
 
@@ -404,5 +493,11 @@ class NightResourceBlock(Base, UUIDMixin, TimestampMixin):
     room_table_id: Mapped[Optional[uuid.UUID]] = mapped_column(
         ForeignKey("room_tables.id", ondelete="CASCADE"), nullable=True
     )
+    spot_closure_id: Mapped[Optional[uuid.UUID]] = mapped_column(
+        ForeignKey("night_series_spot_closures.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
 
     occurrence: Mapped["NightOccurrence"] = relationship()
+    spot_closure: Mapped[Optional["NightSeriesSpotClosure"]] = relationship()

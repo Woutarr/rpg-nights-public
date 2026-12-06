@@ -29,13 +29,19 @@ from app.api.deps.permissions import require_super_admin, require_org_platform_a
 from app.services.organization_membership import OrganizationMembershipService
 from app.domain.organization.entity import OrganizationMembership
 from app.api.deps.permissions import assert_same_organization
-from app.services.admin_exports import admin_users_csv_bytes, audit_logs_csv_bytes
+from app.services.admin_exports import (
+    admin_users_csv_bytes,
+    audit_logs_csv_bytes,
+    email_logs_csv_bytes,
+)
 from app.services.admin_org_stats import get_organization_admin_stats
 from app.services.admin_user_service import AdminUserService
 from app.services.password_reset_service import PasswordResetService
 from app.services.audit_service import AuditService
 from app.services.superadmin_mfa_service import MfaError, SuperadminMfaService
 from app.domain.media.audit_schemas import AuditLogRead, PaginatedAuditLogsResponse
+from app.domain.media.email_log_schemas import EmailLogRead, PaginatedEmailLogsResponse
+from app.services.email_log_service import EmailLogService
 
 router = APIRouter()
 
@@ -275,6 +281,49 @@ async def list_platform_audit_logs(
             },
         )
     return PaginatedAuditLogsResponse(items=items, total=total)
+
+
+@router.get(
+    "/email-logs",
+    response_model=PaginatedEmailLogsResponse,
+    responses={200: {"content": {"text/csv": {}}}},
+)
+async def list_email_logs(
+    q: Optional[str] = None,
+    status: Optional[str] = None,
+    date_from: Optional[datetime] = Query(None),
+    date_to: Optional[datetime] = Query(None),
+    sort: str = Query("-created_at"),
+    skip: int = 0,
+    limit: int = 50,
+    format: Optional[str] = Query(None),
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    csv_export = format and format.lower() == "csv"
+    effective_skip = 0 if csv_export else skip
+    effective_limit = 50_000 if csv_export else limit
+    svc = EmailLogService(db)
+    rows, total = await svc.list(
+        q=q,
+        status=status,
+        date_from=date_from,
+        date_to=date_to,
+        sort=sort,
+        skip=effective_skip,
+        limit=effective_limit,
+    )
+    items = [EmailLogRead.model_validate(r) for r in rows]
+    if csv_export:
+        body = email_logs_csv_bytes(items)
+        return Response(
+            content=body,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": 'attachment; filename="email-log.csv"',
+            },
+        )
+    return PaginatedEmailLogsResponse(items=items, total=total)
 
 
 @router.get(

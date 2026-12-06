@@ -335,6 +335,30 @@ class SendGridBackend(EmailBackend):
             return False
 
 
+class LoggingEmailBackend(EmailBackend):
+    """Wraps a backend and records each send attempt (metadata only)."""
+
+    def __init__(self, inner: EmailBackend, backend_name: str) -> None:
+        self._inner = inner
+        self._backend_name = backend_name
+
+    async def send(self, message: EmailMessage) -> bool:
+        from app.services.email_log_service import record_email_send_attempt
+
+        ok = await self._inner.send(message)
+        try:
+            await record_email_send_attempt(
+                to_email=message.to_email,
+                to_name=message.to_name,
+                subject=message.subject,
+                status="accepted" if ok else "failed",
+                backend=self._backend_name,
+            )
+        except Exception as exc:
+            logger.error("Email log recording failed for %s: %s", message.to_email, exc)
+        return ok
+
+
 def get_email_backend() -> EmailBackend:
     """
     Get the configured email backend.
@@ -345,13 +369,16 @@ def get_email_backend() -> EmailBackend:
     backend = settings.EMAIL_BACKEND.lower()
 
     if backend == "console":
-        return ConsoleEmailBackend()
+        inner: EmailBackend = ConsoleEmailBackend()
     elif backend == "smtp":
-        return SMTPEmailBackend()
+        inner = SMTPEmailBackend()
     elif backend == "gmail":
-        return GmailAPIBackend()
+        inner = GmailAPIBackend()
     elif backend == "sendgrid":
-        return SendGridBackend()
+        inner = SendGridBackend()
     else:
         logger.warning(f"Unknown email backend '{backend}', falling back to console")
-        return ConsoleEmailBackend()
+        backend = "console"
+        inner = ConsoleEmailBackend()
+
+    return LoggingEmailBackend(inner, backend)

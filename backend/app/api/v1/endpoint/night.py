@@ -6,7 +6,17 @@ from zoneinfo import ZoneInfo
 from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import (
+    APIRouter,
+    BackgroundTasks,
+    Depends,
+    File,
+    Form,
+    HTTPException,
+    Query,
+    UploadFile,
+    status,
+)
 from fastapi.responses import Response
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -30,10 +40,12 @@ from app.api.v1.endpoint.admin import require_admin
 from app.core.database import get_db
 from app.domain.night.entity import GameSystem
 from app.domain.night.schemas import (
+    GameSystemAdminRead,
     GameSystemCreate,
     GameSystemExternalImageUpdate,
     GameSystemMergeRequest,
     GameSystemRead,
+    NightTableExternalImageUpdate,
     MyNightBookingRead,
     NightHistoryDetailRead,
     NightHistoryCopyRequest,
@@ -49,6 +61,7 @@ from app.domain.night.schemas import (
     NightResourceBlockRead,
     NightSeriesCreate,
     NightSeriesRead,
+    SeriesScheduleConflictsResponse,
     NightSeriesUpdate,
     NightTableAdminBookingRead,
     PaginatedNightHistoryAdminResponse,
@@ -80,6 +93,10 @@ from app.domain.night.schemas import (
 from app.domain.organization.schemas import OrganizationPublicRead
 from app.domain.user.entity import User
 from app.services.game_system_image_service import GameSystemImageService
+from app.services.game_system_image_proposal_service import (
+    GameSystemImageProposalService,
+)
+from app.services.game_system_image_proposal_serialization import proposal_to_read
 from app.services.game_system_serialization import (
     game_system_to_read,
     resolve_game_system_image_url,
@@ -319,6 +336,22 @@ async def update_room_table(
 
 # --- Series (admin) ----------------------------------------------------------------
 
+@router.get("/series/schedule-conflicts", response_model=SeriesScheduleConflictsResponse)
+async def list_series_schedule_conflicts(
+    organization_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    from app.services.night.series_schedule_conflict import (
+        json_ready_conflicts,
+        list_org_conflicts,
+    )
+
+    await assert_same_organization(current_user, organization_id, db)
+    conflicts = await list_org_conflicts(db, organization_id)
+    return SeriesScheduleConflictsResponse(conflicts=json_ready_conflicts(conflicts))
+
+
 @router.get("/series", response_model=List[NightSeriesRead])
 async def list_series(
     current_user: User = Depends(require_admin),
@@ -335,12 +368,16 @@ async def list_series(
 @router.post("/series", response_model=NightSeriesRead, status_code=201)
 async def create_series(
     data: NightSeriesCreate,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     service: NightService = Depends(get_night_service),
 ):
     await assert_same_organization(current_user, data.organization_id, db)
     series = await service.create_series(data)
+    for bid in service.consume_overlap_email_booking_ids():
+        service._queue_email("table_cancelled", booking_id=bid)
+    _dispatch_night_emails(background_tasks, service)
     from app.services.audit_service import AuditService
 
     await AuditService(db).record_org_action(
@@ -359,6 +396,7 @@ async def create_series(
 async def update_series(
     series_id: UUID,
     data: NightSeriesUpdate,
+    background_tasks: BackgroundTasks,
     current_user: User = Depends(require_admin),
     db: AsyncSession = Depends(get_db),
     service: NightService = Depends(get_night_service),
@@ -367,6 +405,9 @@ async def update_series(
     await assert_same_organization(current_user, series.organization_id, db)
     old_name = series.name
     updated = await service.update_series(series_id, data)
+    for bid in service.consume_overlap_email_booking_ids():
+        service._queue_email("table_cancelled", booking_id=bid)
+    _dispatch_night_emails(background_tasks, service)
     from app.services.audit_service import AuditService
 
     await AuditService(db).record_org_action(
@@ -1033,13 +1074,59 @@ async def create_game_system(
     return game_system_to_read(system)
 
 
-@router.get("/game-systems/all", response_model=List[GameSystemRead])
+@router.get("/game-systems/all", response_model=List[GameSystemAdminRead])
 async def list_all_game_systems(
     _: User = Depends(require_super_admin),
     service: NightService = Depends(get_night_service),
+    db: AsyncSession = Depends(get_db),
 ):
     rows = await service.list_game_systems_admin()
-    return [game_system_to_read(row) for row in rows]
+    proposal_svc = GameSystemImageProposalService(db)
+    pending_by_system = await proposal_svc.list_pending_grouped()
+    out: list[GameSystemAdminRead] = []
+    for row in rows:
+        base = game_system_to_read(row)
+        proposals = pending_by_system.get(row.id, [])
+        out.append(
+            GameSystemAdminRead(
+                **base.model_dump(),
+                pending_image_proposals=[
+                    proposal_to_read(p) for p in proposals
+                ],
+            )
+        )
+    return out
+
+
+@router.post(
+    "/game-systems/image-proposals/{proposal_id}/accept",
+    response_model=GameSystemRead,
+)
+async def accept_game_system_image_proposal(
+    proposal_id: UUID,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = GameSystemImageProposalService(db)
+    system = await svc.accept(proposal_id)
+    await db.commit()
+    await db.refresh(system)
+    return game_system_to_read(system)
+
+
+@router.post(
+    "/game-systems/image-proposals/{proposal_id}/dismiss",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def dismiss_game_system_image_proposal(
+    proposal_id: UUID,
+    _: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    svc = GameSystemImageProposalService(db)
+    await svc.dismiss(proposal_id)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/game-systems/merge", response_model=GameSystemRead)
@@ -1179,6 +1266,7 @@ async def update_night_table(
 async def upload_night_table_image(
     night_table_id: UUID,
     file: UploadFile = File(...),
+    suggest_as_default: bool = Form(False),
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
     service: NightService = Depends(get_night_service),
@@ -1198,6 +1286,12 @@ async def upload_night_table_image(
         body,
         file.filename or "cover",
         file.content_type,
+    )
+    proposal_svc = GameSystemImageProposalService(db)
+    await proposal_svc.maybe_create_from_table(
+        table,
+        submitted_by_user_id=current_user.id,
+        suggest_as_default=suggest_as_default,
     )
     await db.commit()
     await db.refresh(table)
@@ -1246,7 +1340,7 @@ async def delete_night_table_image(
 )
 async def set_night_table_image_url(
     night_table_id: UUID,
-    data: GameSystemExternalImageUpdate,
+    data: NightTableExternalImageUpdate,
     current_user: User = Depends(get_current_active_user),
     db: AsyncSession = Depends(get_db),
     service: NightService = Depends(get_night_service),
@@ -1260,6 +1354,12 @@ async def set_night_table_image_url(
         )
     img_svc = NightTableImageService(db)
     table = await img_svc.set_external_url(table, data.image_url)
+    proposal_svc = GameSystemImageProposalService(db)
+    await proposal_svc.maybe_create_from_table(
+        table,
+        submitted_by_user_id=current_user.id,
+        suggest_as_default=data.suggest_as_default,
+    )
     await db.commit()
     await db.refresh(table)
     system = None

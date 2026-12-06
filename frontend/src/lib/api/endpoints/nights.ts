@@ -114,6 +114,11 @@ export interface NightResourceBlock {
 
 export type NightSeriesFrequency = 'WEEKLY' | 'BIWEEKLY' | 'MONTHLY' | 'ONCE';
 
+export interface SeriesOverlapResolution {
+  action: 'close_own' | 'close_other';
+  other_series_id: string;
+}
+
 export interface NightSeries {
   id: string;
   organization_id: string;
@@ -140,6 +145,19 @@ export interface GameSystem {
   name: string;
   image_url?: string | null;
   image_external_url?: string | null;
+}
+
+export interface GameSystemImageProposal {
+  id: string;
+  image_url?: string | null;
+  submitted_by_user_id: string;
+  submitted_by_display_name: string;
+  night_table_id: string;
+  created_at: string;
+}
+
+export interface GameSystemAdmin extends GameSystem {
+  pending_image_proposals?: GameSystemImageProposal[];
 }
 
 export interface NightTableParticipant {
@@ -375,6 +393,10 @@ export const nightsApi = {
     api.patch<RoomTable>(`/api/v1/nights/room-tables/${roomTableId}`, data),
 
   listSeries: () => api.get<NightSeries[]>('/api/v1/nights/series'),
+  listSeriesScheduleConflicts: (organizationId: string) =>
+    api.get<{ conflicts: import('@/lib/nights/seriesScheduleConflict').SeriesScheduleConflict[] }>(
+      `/api/v1/nights/series/schedule-conflicts?organization_id=${encodeURIComponent(organizationId)}`
+    ),
   createSeries: (data: {
     organization_id: string;
     name: string;
@@ -392,10 +414,14 @@ export const nightsApi = {
     min_age?: number;
     max_age?: number;
     room_table_ids?: string[] | null;
+    overlap_resolution?: SeriesOverlapResolution;
   }) => api.post<NightSeries>('/api/v1/nights/series', data),
   updateSeries: (
     id: string,
-    data: Partial<NightSeries> & { room_table_ids?: string[] | null }
+    data: Partial<NightSeries> & {
+      room_table_ids?: string[] | null;
+      overlap_resolution?: SeriesOverlapResolution;
+    }
   ) =>
     api.patch<NightSeries>(`/api/v1/nights/series/${id}`, data),
   listSeriesOccurrences: (seriesId: string) =>
@@ -461,7 +487,16 @@ export const nightsApi = {
     api.get<GameSystem[]>(`/api/v1/nights/game-systems?q=${encodeURIComponent(q)}`),
   createGameSystem: (name: string) =>
     api.post<GameSystem>('/api/v1/nights/game-systems', { name }),
-  listAllGameSystems: () => api.get<GameSystem[]>('/api/v1/nights/game-systems/all'),
+  listAllGameSystems: () =>
+    api.get<GameSystemAdmin[]>('/api/v1/nights/game-systems/all'),
+  acceptGameSystemImageProposal: (proposalId: string) =>
+    api.post<GameSystem>(
+      `/api/v1/nights/game-systems/image-proposals/${proposalId}/accept`
+    ),
+  dismissGameSystemImageProposal: (proposalId: string) =>
+    api.post<void>(
+      `/api/v1/nights/game-systems/image-proposals/${proposalId}/dismiss`
+    ),
   uploadGameSystemImage: (gameSystemId: string, file: File) => {
     const form = new FormData();
     form.append('file', file);
@@ -479,9 +514,16 @@ export const nightsApi = {
       target_id: targetId,
     }),
 
-  uploadNightTableImage: (nightTableId: string, file: File) => {
+  uploadNightTableImage: (
+    nightTableId: string,
+    file: File,
+    options?: { suggestAsDefault?: boolean }
+  ) => {
     const form = new FormData();
     form.append('file', file);
+    if (options?.suggestAsDefault) {
+      form.append('suggest_as_default', 'true');
+    }
     return api.upload<NightTable>(
       `/api/v1/nights/tables/${nightTableId}/image`,
       form
@@ -489,9 +531,14 @@ export const nightsApi = {
   },
   deleteNightTableImage: (nightTableId: string) =>
     api.delete<NightTable>(`/api/v1/nights/tables/${nightTableId}/image`),
-  setNightTableImageUrl: (nightTableId: string, imageUrl: string | null) =>
+  setNightTableImageUrl: (
+    nightTableId: string,
+    imageUrl: string | null,
+    options?: { suggestAsDefault?: boolean }
+  ) =>
     api.patch<NightTable>(`/api/v1/nights/tables/${nightTableId}/image-url`, {
       image_url: imageUrl,
+      suggest_as_default: Boolean(options?.suggestAsDefault),
     }),
 
   createTable: (data: {

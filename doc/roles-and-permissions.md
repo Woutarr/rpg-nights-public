@@ -54,10 +54,11 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 
 `frontend/src/app/[locale]/admin/layout.tsx` uses a grouped sidebar:
 
-- **Organisation:** sessions, **session history** (read-only datagrid of past tables), series, venues, members, **GM credits**, organisation settings (display name and derived invite slug, header icon, event timezone; scoped via org switcher in the sidebar).
+- **Organisation:** sessions, series, venues, members, **GM credits**, organisation settings (display name and derived invite slug, header icon, event timezone; scoped via org switcher in the sidebar).
+- **Logs:** payment log and session log (org admins and super admins); **email log**, organisation activity, and platform activity (**SUPER_ADMIN** only).
 - **Messaging → Channels:** Discord, WhatsApp, and Telegram integrations (`/admin/messaging/channels`).
 - **Messaging → Messages:** per-message schedules and previews (`/admin/messaging/messages`).
-- **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email; `POST /api/v1/admin/users/{id}/password-reset` emails a reset link for activated users), organisations, **game systems catalog** (merge, image URL or upload), messaging overview.
+- **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email; `POST /api/v1/admin/users/{id}/password-reset` emails a reset link for activated users), organisations, **game systems catalog** (merge, image URL or upload, accept or dismiss host-suggested default images when a system has no catalog image yet), messaging overview.
 
 **Messaging:** Org **ADMIN** links channels and configures each message type (languages, send time, target channels). **SUPER_ADMIN** can request WhatsApp setup, revoke sessions, override opt-out, and edit group/send time via `GET/POST /api/v1/admin/messaging/*`; org admins complete QR linking on the phone.
 

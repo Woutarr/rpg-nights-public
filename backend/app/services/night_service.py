@@ -76,6 +76,12 @@ class NightService:
     def __init__(self, db: AsyncSession):
         self.db = db
         self._email_tasks: list[dict] = []
+        self._overlap_email_booking_ids: list[str] = []
+
+    def consume_overlap_email_booking_ids(self) -> list[str]:
+        ids = self._overlap_email_booking_ids[:]
+        self._overlap_email_booking_ids.clear()
+        return ids
 
     def consume_email_tasks(self) -> list[dict]:
         tasks = self._email_tasks[:]
@@ -161,7 +167,92 @@ class NightService:
         return org_id
 
     # ------------------------------------------------------------------ series
+    def _ephemeral_series_from_create(self, data: NightSeriesCreate) -> NightSeries:
+        from app.services.night.series_schedule_conflict import series_snapshot
+
+        base = NightSeries(
+            organization_id=data.organization_id,
+            name=data.name,
+            local_start_time=data.local_start_time,
+            local_end_time=data.local_end_time,
+            frequency=data.frequency.value,
+            weekday=data.weekday,
+            day_of_month=data.day_of_month,
+            occurs_on=data.occurs_on,
+            anchor_date=data.anchor_date,
+            week_of_month=data.week_of_month,
+            waitlist_enabled=data.waitlist_enabled,
+            visible_occurrence_count=data.visible_occurrence_count,
+            player_payments_enabled=data.player_payments_enabled,
+            min_age=data.min_age,
+            max_age=data.max_age,
+        )
+        return series_snapshot(base, room_table_ids=data.room_table_ids)
+
+    def _candidate_from_update(
+        self,
+        series: NightSeries,
+        payload: dict,
+        room_table_ids: object,
+    ) -> NightSeries:
+        from app.services.night.series_schedule_conflict import series_snapshot
+
+        overrides = {
+            k: v
+            for k, v in payload.items()
+            if k not in ("overlap_resolution", "room_table_ids")
+        }
+        rt = room_table_ids if room_table_ids != "__unset__" else "__unset__"
+        return series_snapshot(series, room_table_ids=rt, overrides=overrides)  # type: ignore[arg-type]
+
+    async def _apply_overlap_resolution(
+        self,
+        candidate: NightSeries,
+        resolution: object,
+        conflicts: list[dict],
+    ) -> None:
+        from app.services.night.series_schedule_conflict import (
+            apply_resolution_closures,
+            find_conflicts_for_candidate,
+            raise_conflict_http,
+        )
+
+        tz_name = await self._get_org_timezone(candidate.organization_id)
+        email_ids = await apply_resolution_closures(
+            self.db,
+            candidate,
+            resolution.other_series_id,
+            resolution.action,
+            conflicts,
+            tz_name,
+        )
+        self._overlap_email_booking_ids.extend(email_ids)
+        remaining = await find_conflicts_for_candidate(self.db, candidate)
+        if remaining:
+            raise_conflict_http(remaining)
+
+    async def _post_series_materialize(self, series_id: UUID) -> None:
+        from app.services.night.series_schedule_conflict import sync_auto_blocks_for_series
+
+        series = await self._get_series(series_id)
+        tz_name = await self._get_org_timezone(series.organization_id)
+        email_ids = await sync_auto_blocks_for_series(self.db, series_id, tz_name)
+        self._overlap_email_booking_ids.extend(email_ids)
+
     async def create_series(self, data: NightSeriesCreate) -> NightSeries:
+        from app.services.night.age_policy import validate_series_age_bounds
+        from app.services.night.series_locations import apply_series_room_tables
+        from app.services.night.series_schedule_conflict import (
+            find_conflicts_for_candidate,
+            raise_conflict_http,
+        )
+
+        validate_series_age_bounds(data.min_age, data.max_age)
+        candidate = self._ephemeral_series_from_create(data)
+        conflicts = await find_conflicts_for_candidate(self.db, candidate)
+        if conflicts and data.overlap_resolution is None:
+            raise_conflict_http(conflicts)
+
         series = NightSeries(
             organization_id=data.organization_id,
             name=data.name,
@@ -179,30 +270,54 @@ class NightService:
             min_age=data.min_age,
             max_age=data.max_age,
         )
-        from app.services.night.age_policy import validate_series_age_bounds
-
-        validate_series_age_bounds(series.min_age, series.max_age)
         room_table_ids = data.room_table_ids
         self.db.add(series)
         await self.db.flush()
-        from app.services.night.series_locations import apply_series_room_tables
-
         if room_table_ids is not None:
             await apply_series_room_tables(self.db, series, room_table_ids)
+        candidate = self._ephemeral_series_from_create(data)
+        candidate.id = series.id
+        candidate.locations_restricted = series.locations_restricted
+        if conflicts and data.overlap_resolution is not None:
+            await self._apply_overlap_resolution(
+                candidate, data.overlap_resolution, conflicts
+            )
         await self.db.commit()
         await self.db.refresh(series)
         await self.materialize_open_occurrences(series.id)
+        await self._post_series_materialize(series.id)
         return series
 
     async def update_series(
         self, series_id: UUID, data: NightSeriesUpdate
     ) -> NightSeries:
+        from app.services.night.age_policy import assert_series_age_update_allowed
+        from app.services.night.series_locations import apply_series_room_tables
+        from app.services.night.series_schedule_conflict import (
+            SCHEDULE_LOCATION_FIELDS,
+            find_conflicts_for_candidate,
+            prune_obsolete_closures_for_series,
+            raise_conflict_http,
+        )
+
         series = await self._get_series(series_id)
         payload = data.model_dump(exclude_unset=True)
+        overlap_resolution = payload.pop("overlap_resolution", None)
         room_table_ids = payload.pop("room_table_ids", "__unset__")
+        schedule_touch = bool(
+            SCHEDULE_LOCATION_FIELDS.intersection(payload.keys())
+            or room_table_ids != "__unset__"
+        )
         if "frequency" in payload and payload["frequency"] is not None:
             payload["frequency"] = payload["frequency"].value
-        from app.services.night.age_policy import assert_series_age_update_allowed
+
+        conflicts: list[dict] = []
+        candidate = None
+        if schedule_touch:
+            candidate = self._candidate_from_update(series, payload, room_table_ids)
+            conflicts = await find_conflicts_for_candidate(self.db, candidate)
+            if conflicts and overlap_resolution is None:
+                raise_conflict_http(conflicts)
 
         new_min = payload.get("min_age", series.min_age)
         new_max = payload.get("max_age", series.max_age)
@@ -213,14 +328,19 @@ class NightService:
         for key, value in payload.items():
             setattr(series, key, value)
         if room_table_ids != "__unset__":
-            from app.services.night.series_locations import apply_series_room_tables
-
-            await apply_series_room_tables(
-                self.db, series, room_table_ids
-            )
+            await apply_series_room_tables(self.db, series, room_table_ids)
+        await self.db.flush()
+        if schedule_touch:
+            if conflicts and overlap_resolution is not None:
+                await self._apply_overlap_resolution(
+                    series, overlap_resolution, conflicts
+                )
+            tz_name = await self._get_org_timezone(series.organization_id)
+            await prune_obsolete_closures_for_series(self.db, series, tz_name)
         await self.db.commit()
         await self.db.refresh(series)
         await self.materialize_open_occurrences(series.id)
+        await self._post_series_materialize(series.id)
         return series
 
     async def list_series(
@@ -956,6 +1076,12 @@ class NightService:
                     game_system_id=target.id, normalized_alias=source_norm
                 )
             )
+        from app.services.game_system_image_proposal_service import (
+            GameSystemImageProposalService,
+        )
+
+        proposal_svc = GameSystemImageProposalService(self.db)
+        await proposal_svc.merge_on_game_system_merge(source, target)
         await self.db.delete(source)
         await self.db.commit()
         await self.db.refresh(target)

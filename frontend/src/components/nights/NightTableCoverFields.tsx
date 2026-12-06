@@ -20,6 +20,8 @@ export interface NightTableCoverFieldsProps {
   onPendingFileChange?: (file: File | null) => void;
   onCoverChange?: () => void;
   onLinkDraftChange?: (url: string) => void;
+  suggestAsDefault?: boolean;
+  onSuggestAsDefaultChange?: (value: boolean) => void;
 }
 
 export function NightTableCoverFields({
@@ -32,16 +34,40 @@ export function NightTableCoverFields({
   onPendingFileChange,
   onCoverChange,
   onLinkDraftChange,
+  suggestAsDefault: suggestAsDefaultProp,
+  onSuggestAsDefaultChange,
 }: NightTableCoverFieldsProps) {
   const t = useTranslations('Nights');
   const fileRef = useRef<HTMLInputElement | null>(null);
   const [urlDraft, setUrlDraft] = useState(tableImageExternalUrl ?? '');
   const [busy, setBusy] = useState(false);
   const [objectUrl, setObjectUrl] = useState<string | null>(null);
+  const [suggestInternal, setSuggestInternal] = useState(false);
+  const [suggestionSubmitted, setSuggestionSubmitted] = useState(false);
+
+  const suggestAsDefault =
+    suggestAsDefaultProp !== undefined ? suggestAsDefaultProp : suggestInternal;
+
+  const setSuggestAsDefault = (value: boolean) => {
+    if (suggestAsDefaultProp === undefined) {
+      setSuggestInternal(value);
+    }
+    onSuggestAsDefaultChange?.(value);
+  };
+
+  const canSuggestDefault = !gameSystemImageUrl;
 
   useEffect(() => {
     setUrlDraft(tableImageExternalUrl ?? '');
   }, [tableImageExternalUrl, tableId]);
+
+  useEffect(() => {
+    if (gameSystemImageUrl) {
+      setSuggestionSubmitted(false);
+      setSuggestAsDefault(false);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- reset when catalog image appears
+  }, [gameSystemImageUrl]);
 
   useEffect(() => {
     if (!pendingFile) {
@@ -64,6 +90,15 @@ export function NightTableCoverFields({
     tableImageUrl || pendingFile || (tableImageExternalUrl && tableImageExternalUrl.trim())
   );
 
+  const coverSuggestOptions = () =>
+    suggestAsDefault && canSuggestDefault ? { suggestAsDefault: true as const } : undefined;
+
+  const markSuggestionSubmitted = () => {
+    if (!suggestAsDefault || !canSuggestDefault) return;
+    setSuggestionSubmitted(true);
+    setSuggestAsDefault(false);
+  };
+
   const onFileChosen = async (file: File | undefined) => {
     if (!file || disabled) return;
     if (!tableId) {
@@ -72,7 +107,8 @@ export function NightTableCoverFields({
     }
     setBusy(true);
     try {
-      await nightsApi.uploadNightTableImage(tableId, file);
+      await nightsApi.uploadNightTableImage(tableId, file, coverSuggestOptions());
+      markSuggestionSubmitted();
       onCoverChange?.();
     } finally {
       setBusy(false);
@@ -106,12 +142,20 @@ export function NightTableCoverFields({
     setBusy(true);
     try {
       const trimmed = urlDraft.trim();
-      await nightsApi.setNightTableImageUrl(tableId, trimmed || null);
+      await nightsApi.setNightTableImageUrl(
+        tableId,
+        trimmed || null,
+        coverSuggestOptions()
+      );
+      markSuggestionSubmitted();
       onCoverChange?.();
     } finally {
       setBusy(false);
     }
   };
+
+  const showSuggestCheckbox =
+    canSuggestDefault && (hasCustomTableCover || Boolean(urlDraft.trim()) || Boolean(pendingFile));
 
   return (
     <div className="space-y-3">
@@ -187,6 +231,24 @@ export function NightTableCoverFields({
           {t('sessionCoverSaveLink')}
         </Button>
       )}
+      {showSuggestCheckbox ? (
+        <label className="flex items-start gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input
+            id="night-table-cover-suggest-default"
+            type="checkbox"
+            className="mt-1"
+            checked={suggestAsDefault}
+            disabled={disabled || busy}
+            onChange={(e) => setSuggestAsDefault(e.target.checked)}
+          />
+          <span>{t('sessionCoverSuggestDefault')}</span>
+        </label>
+      ) : null}
+      {suggestionSubmitted ? (
+        <p className="text-xs text-slate-600 dark:text-slate-400" role="status">
+          {t('sessionCoverSuggestionPending')}
+        </p>
+      ) : null}
     </div>
   );
 }

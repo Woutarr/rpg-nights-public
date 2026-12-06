@@ -81,6 +81,7 @@ export default function SuggestNightTablePage() {
   const [gameSystemImageUrl, setGameSystemImageUrl] = useState<string | null>(null);
   const [coverPendingFile, setCoverPendingFile] = useState<File | null>(null);
   const [coverLinkDraft, setCoverLinkDraft] = useState('');
+  const [coverSuggestAsDefault, setCoverSuggestAsDefault] = useState(false);
   const occurrenceSectionRef = useRef<HTMLDivElement>(null);
   const { blocked: superAdminBlocked } = useRedirectSuperAdminFromClubPlayer();
 
@@ -214,10 +215,18 @@ export default function SuggestNightTablePage() {
   }, [occurrenceId]);
 
   const applyPendingCover = async (tableId: string) => {
+    const suggestOpts =
+      coverSuggestAsDefault && !gameSystemImageUrl
+        ? { suggestAsDefault: true as const }
+        : undefined;
     if (coverPendingFile) {
-      await nightsApi.uploadNightTableImage(tableId, coverPendingFile);
+      await nightsApi.uploadNightTableImage(tableId, coverPendingFile, suggestOpts);
     } else if (coverLinkDraft.trim()) {
-      await nightsApi.setNightTableImageUrl(tableId, coverLinkDraft.trim());
+      await nightsApi.setNightTableImageUrl(
+        tableId,
+        coverLinkDraft.trim(),
+        suggestOpts
+      );
     }
   };
 
@@ -401,6 +410,8 @@ export default function SuggestNightTablePage() {
           pendingFile={coverPendingFile}
           onPendingFileChange={setCoverPendingFile}
           onLinkDraftChange={setCoverLinkDraft}
+          suggestAsDefault={coverSuggestAsDefault}
+          onSuggestAsDefaultChange={setCoverSuggestAsDefault}
         />
 
         {organizationId && user && (

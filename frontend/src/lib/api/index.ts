@@ -19,6 +19,8 @@ export type {
   NightSeries,
   NightSeriesFrequency,
   GameSystem,
+  GameSystemAdmin,
+  GameSystemImageProposal,
   NightTable,
   NightBooking,
   NightTableParticipant,

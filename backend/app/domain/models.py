@@ -10,7 +10,7 @@ from app.domain.organization.entity import Organization, OrganizationMembership
 from app.domain.user.entity import User
 from app.domain.user.totp_backup_code import UserTotpBackupCode
 from app.domain.game.entity import GameCategory, Game
-from app.domain.media.entity import Media, AuditLog
+from app.domain.media.entity import Media, AuditLog, EmailLog
 from app.domain.messaging.entity import (
     OrgChannelIntegration,
     OrgMessageRun,
@@ -45,6 +45,7 @@ __all__ = [
     "Game",
     "Media",
     "AuditLog",
+    "EmailLog",
     "Venue",
     "Room",
     "RoomTable",

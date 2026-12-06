@@ -78,6 +78,21 @@ describe('AdminSidebar', () => {
     expect(screen.queryByRole('link', { name: 'paymentsNav' })).not.toBeInTheDocument();
   });
 
+  it('groups log pages under Logs heading', () => {
+    mockedUseAuth.mockReturnValue({ user: { global_role: 'SUPER_ADMIN' } });
+    render(<AdminSidebar />);
+    expect(screen.getByText('navGroupLogs')).toBeInTheDocument();
+    expect(screen.getByText('emailLogNav').closest('a')).toHaveAttribute('href', '/admin/email-log');
+  });
+
+  it('hides super-admin-only log links for org admin', () => {
+    mockedUseAuth.mockReturnValue({ user: { global_role: 'USER' } });
+    render(<AdminSidebar />);
+    expect(screen.getByText('navGroupLogs')).toBeInTheDocument();
+    expect(screen.queryByText('emailLogNav')).not.toBeInTheDocument();
+    expect(screen.queryByText('platformActivityNav')).not.toBeInTheDocument();
+  });
+
   it('marks the current nav link with aria-current', () => {
     mockedUseAuth.mockReturnValue({ user: { global_role: 'SUPER_ADMIN' } });
     render(<AdminSidebar />);

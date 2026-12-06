@@ -61,6 +61,11 @@ class RoomTableRead(BaseModel):
     max_players: int = 6
 
 
+class SeriesOverlapResolution(BaseModel):
+    action: Literal["close_own", "close_other"]
+    other_series_id: UUID
+
+
 class NightSeriesCreate(BaseModel):
     organization_id: UUID
     name: str = Field(..., min_length=1, max_length=255)
@@ -78,6 +83,7 @@ class NightSeriesCreate(BaseModel):
     min_age: Optional[int] = Field(None, ge=0, le=99)
     max_age: Optional[int] = Field(None, ge=0, le=99)
     room_table_ids: Optional[list[UUID]] = None
+    overlap_resolution: Optional[SeriesOverlapResolution] = None
 
     @model_validator(mode="after")
     def validate_age_band(self) -> NightSeriesCreate:
@@ -127,6 +133,11 @@ class NightSeriesUpdate(BaseModel):
     min_age: Optional[int] = Field(None, ge=0, le=99)
     max_age: Optional[int] = Field(None, ge=0, le=99)
     room_table_ids: Optional[list[UUID]] = None
+    overlap_resolution: Optional[SeriesOverlapResolution] = None
+
+
+class SeriesScheduleConflictsResponse(BaseModel):
+    conflicts: list[dict] = Field(default_factory=list)
 
 
 class NightSeriesRead(BaseModel):
@@ -220,22 +231,51 @@ class GameSystemRead(BaseModel):
     image_external_url: Optional[str] = None
 
 
+def _validate_catalog_image_url(value: Optional[str]) -> Optional[str]:
+    if value is None:
+        return None
+    trimmed = value.strip()
+    if not trimmed:
+        return None
+    if trimmed.startswith("/") and not trimmed.startswith("//"):
+        return trimmed
+    if trimmed.startswith("https://") or trimmed.startswith("http://"):
+        return trimmed
+    raise ValueError("Image URL must be http(s) or an app-relative path starting with /")
+
+
 class GameSystemExternalImageUpdate(BaseModel):
     image_url: Optional[str] = Field(None, max_length=2048)
 
     @field_validator("image_url")
     @classmethod
     def validate_image_url(cls, value: Optional[str]) -> Optional[str]:
-        if value is None:
-            return None
-        trimmed = value.strip()
-        if not trimmed:
-            return None
-        if trimmed.startswith("/") and not trimmed.startswith("//"):
-            return trimmed
-        if trimmed.startswith("https://") or trimmed.startswith("http://"):
-            return trimmed
-        raise ValueError("Image URL must be http(s) or an app-relative path starting with /")
+        return _validate_catalog_image_url(value)
+
+
+class NightTableExternalImageUpdate(BaseModel):
+    image_url: Optional[str] = Field(None, max_length=2048)
+    suggest_as_default: bool = False
+
+    @field_validator("image_url")
+    @classmethod
+    def validate_image_url(cls, value: Optional[str]) -> Optional[str]:
+        return _validate_catalog_image_url(value)
+
+
+class GameSystemImageProposalRead(BaseModel):
+    id: UUID
+    image_url: Optional[str] = None
+    submitted_by_user_id: UUID
+    submitted_by_display_name: str
+    night_table_id: UUID
+    created_at: datetime
+
+
+class GameSystemAdminRead(GameSystemRead):
+    pending_image_proposals: list[GameSystemImageProposalRead] = Field(
+        default_factory=list
+    )
 
 
 class GameSystemCreate(BaseModel):

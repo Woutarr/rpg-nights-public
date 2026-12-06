@@ -242,6 +242,18 @@ erDiagram
         datetime updated_at
     }
 
+    GameSystemImageProposal {
+        uuid id PK
+        uuid game_system_id FK
+        uuid night_table_id FK
+        uuid submitted_by_user_id FK
+        uuid image_media_id
+        string image_external_url
+        string status
+        datetime created_at
+        datetime updated_at
+    }
+
     NightSeries {
         uuid id PK
         uuid organization_id FK
@@ -313,12 +325,24 @@ erDiagram
         datetime updated_at
     }
 
+    NightSeriesSpotClosure {
+        uuid id PK
+        uuid yielding_series_id FK
+        uuid kept_series_id FK
+        uuid venue_id FK "nullable"
+        uuid room_id FK "nullable"
+        uuid room_table_id FK "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
     NightResourceBlock {
         uuid id PK
         uuid occurrence_id FK
         uuid venue_id FK "nullable"
         uuid room_id FK "nullable"
         uuid room_table_id FK "nullable"
+        uuid spot_closure_id FK "nullable series overlap auto-close"
         datetime created_at
         datetime updated_at
     }
@@ -403,6 +427,18 @@ erDiagram
         datetime created_at
     }
 
+    EmailLog {
+        uuid id PK
+        string to_email
+        string to_name "nullable"
+        string subject
+        string status "accepted|failed"
+        string backend
+        string error_message "nullable"
+        datetime created_at
+        datetime updated_at
+    }
+
     Organization ||--o{ OrganizationMembership : has
     Organization ||--o{ Venue : has
     Organization ||--o{ NightSeries : runs
@@ -422,10 +458,16 @@ erDiagram
     Venue ||--o{ Room : has
     Room ||--o{ RoomTable : has
     GameSystem ||--o{ GameSystemAlias : has
+    GameSystem ||--o{ GameSystemImageProposal : has
     GameSystem ||--o{ NightTable : used by
+    GameSystemImageProposal }o--|| NightTable : from
+    User ||--o{ GameSystemImageProposal : submits
     NightSeries ||--o{ NightOccurrence : generates
     NightSeries ||--o{ NightSeriesRoomTable : grants
     RoomTable ||--o{ NightSeriesRoomTable : grant_target
+    NightSeries ||--o{ NightSeriesSpotClosure : yields_as
+    NightSeries ||--o{ NightSeriesSpotClosure : keeps_as
+    NightSeriesSpotClosure ||--o{ NightResourceBlock : auto_blocks
     NightOccurrence ||--o{ NightResourceBlock : blocks
     NightOccurrence ||--o{ NightTable : hosts
     RoomTable ||--o{ NightTable : assigned

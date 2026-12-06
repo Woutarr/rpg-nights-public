@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { useRouter } from '@/i18n/routing';
 import { Button, Card, Input, Select } from '@/components/ui';
-import { nightsApi, GameSystem } from '@/lib/api';
+import { nightsApi, GameSystemAdmin } from '@/lib/api';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 import { downloadCsvRows } from '@/lib/csv';
@@ -22,13 +22,14 @@ export default function AdminGameSystemsPage() {
   const router = useRouter();
   const isSuperAdmin = user?.global_role === 'SUPER_ADMIN';
 
-  const [systems, setSystems] = useState<GameSystem[]>([]);
+  const [systems, setSystems] = useState<GameSystemAdmin[]>([]);
   const [urlDrafts, setUrlDrafts] = useState<Record<string, string>>({});
   const [sourceId, setSourceId] = useState('');
   const [targetId, setTargetId] = useState('');
   const [uploadingId, setUploadingId] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('name');
+  const [proposalFilter, setProposalFilter] = useState<'all' | 'suggestions'>('all');
   const fileRefs = useRef<Record<string, HTMLInputElement | null>>({});
 
   const load = useCallback(
@@ -58,9 +59,14 @@ export default function AdminGameSystemsPage() {
   }, [isSuperAdmin, load]);
 
   const visibleSystems = useMemo(() => {
-    const filtered = filterRowsBySearch(systems, search, (s) => s.name);
+    let filtered = filterRowsBySearch(systems, search, (s) => s.name);
+    if (proposalFilter === 'suggestions') {
+      filtered = filtered.filter(
+        (s) => (s.pending_image_proposals?.length ?? 0) > 0
+      );
+    }
     return sortRows(filtered, sort, (s, key) => (key === 'name' ? s.name : s.name));
-  }, [systems, search, sort]);
+  }, [systems, search, sort, proposalFilter]);
 
   if (authLoading || !isSuperAdmin) {
     return null;
@@ -119,6 +125,26 @@ export default function AdminGameSystemsPage() {
     }
   };
 
+  const acceptProposal = async (proposalId: string, systemId: string) => {
+    setUploadingId(systemId);
+    try {
+      await nightsApi.acceptGameSystemImageProposal(proposalId);
+      await load();
+    } finally {
+      setUploadingId(null);
+    }
+  };
+
+  const dismissProposal = async (proposalId: string, systemId: string) => {
+    setUploadingId(systemId);
+    try {
+      await nightsApi.dismissGameSystemImageProposal(proposalId);
+      await load();
+    } finally {
+      setUploadingId(null);
+    }
+  };
+
   return (
     <div className="space-y-4">
       <AdminPageHeader title={t('gameSystems')} />
@@ -160,6 +186,19 @@ export default function AdminGameSystemsPage() {
                 options={[
                   { value: 'name', label: tGs('sortNameAsc') },
                   { value: '-name', label: tGs('sortNameDesc') },
+                ]}
+              />
+            </FilterField>
+            <FilterField size="select">
+              <Select
+                label={tGs('filterLabel')}
+                value={proposalFilter}
+                onChange={(e) =>
+                  setProposalFilter(e.target.value as 'all' | 'suggestions')
+                }
+                options={[
+                  { value: 'all', label: tGs('filterAll') },
+                  { value: 'suggestions', label: tGs('filterWithSuggestions') },
                 ]}
               />
             </FilterField>
@@ -271,6 +310,60 @@ export default function AdminGameSystemsPage() {
                   ) : null}
                 </div>
               </div>
+
+              {(s.pending_image_proposals?.length ?? 0) > 0 ? (
+                <div className="space-y-2 border-t border-slate-200 dark:border-slate-700 pt-3">
+                  <p className="text-xs font-medium text-slate-600 dark:text-slate-400">
+                    {tGs('pendingSuggestions')}
+                  </p>
+                  <ul className="space-y-2">
+                    {s.pending_image_proposals!.map((proposal) => (
+                      <li
+                        key={proposal.id}
+                        className="flex flex-wrap items-center gap-3 rounded-md bg-slate-50 dark:bg-slate-800/50 p-2"
+                      >
+                        {proposal.image_url ? (
+                          // eslint-disable-next-line @next/next/no-img-element
+                          <img
+                            src={proposal.image_url}
+                            alt=""
+                            className="h-10 w-10 shrink-0 object-contain rounded border border-slate-200 dark:border-slate-600"
+                          />
+                        ) : (
+                          <span
+                            className="flex h-10 w-10 shrink-0 items-center justify-center text-xs text-slate-500"
+                            aria-hidden
+                          >
+                            —
+                          </span>
+                        )}
+                        <span className="text-xs text-slate-600 dark:text-slate-300 min-w-0 flex-1">
+                          {tGs('suggestionFrom', {
+                            name: proposal.submitted_by_display_name,
+                          })}
+                        </span>
+                        <Button
+                          type="button"
+                          size="sm"
+                          disabled={busy}
+                          onClick={() => void acceptProposal(proposal.id, s.id)}
+                        >
+                          {tGs('acceptSuggestion')}
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          disabled={busy}
+                          onClick={() => void dismissProposal(proposal.id, s.id)}
+                        >
+                          {tGs('dismissSuggestion')}
+                        </Button>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </li>
           );
         })}

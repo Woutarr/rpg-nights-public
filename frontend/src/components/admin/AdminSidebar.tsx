@@ -83,13 +83,27 @@ export function AdminSidebar() {
   }, [lockedOrgId, pathname]);
 
   const groups = useMemo((): NavGroup[] => {
+    const logsGroup: NavGroup = {
+      id: 'logs',
+      label: t('navGroupLogs'),
+      items: [
+        { href: '/admin/payment-log', label: t('paymentLogNav') },
+        { href: '/admin/session-log', label: t('sessionLogNav') },
+        ...(isSuperAdmin
+          ? [
+              { href: '/admin/email-log', label: t('emailLogNav') },
+              { href: '/admin/activity', label: t('activityNav') },
+              { href: '/admin/platform-activity', label: t('platformActivityNav') },
+            ]
+          : []),
+      ],
+    };
+
     const orgGroup: NavGroup = {
       id: 'org',
       label: t('navGroupOrg'),
       items: [
         { href: '/admin/sessions', label: t('sessionsNav') },
-        { href: '/admin/payment-log', label: t('paymentLogNav') },
-        { href: '/admin/session-log', label: t('sessionLogNav') },
         { href: '/admin/night-series', label: t('nightSeries') },
         { href: '/admin/venues', label: t('venues') },
         { href: '/admin/members', label: t('membersNav') },
@@ -99,9 +113,6 @@ export function AdminSidebar() {
           badge: pendingCredits,
         },
         { href: '/admin/organization', label: t('orgSettingsNav') },
-        ...(isSuperAdmin
-          ? [{ href: '/admin/activity', label: t('activityNav') }]
-          : []),
       ],
     };
 
@@ -123,7 +134,6 @@ export function AdminSidebar() {
             { href: '/admin/organizations', label: t('organizationsNav') },
             { href: '/admin/game-systems', label: t('gameSystems') },
             { href: '/admin/messaging-overview', label: t('messagingOverviewNav') },
-            { href: '/admin/platform-activity', label: t('platformActivityNav') },
           ],
         }
       : null;
@@ -134,6 +144,7 @@ export function AdminSidebar() {
         items: [{ href: '/admin', label: t('dashboard'), exact: true }],
       },
       orgGroup,
+      logsGroup,
       messagingGroup,
       ...(platformGroup ? [platformGroup] : []),
     ];

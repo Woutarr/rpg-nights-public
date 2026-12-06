@@ -185,7 +185,10 @@ class NightResourceBlockService:
         await NightTableImageService(self.db).purge_uploaded_cover(table)
 
     async def create_block(
-        self, data: NightResourceBlockCreate
+        self,
+        data: NightResourceBlockCreate,
+        *,
+        spot_closure_id: Optional[UUID] = None,
     ) -> tuple[NightResourceBlockRead, int]:
         flags = [data.venue_id, data.room_id, data.room_table_id]
         if sum(1 for f in flags if f is not None) != 1:
@@ -202,6 +205,7 @@ class NightResourceBlockService:
             venue_id=data.venue_id,
             room_id=data.room_id,
             room_table_id=data.room_table_id,
+            spot_closure_id=spot_closure_id,
         )
         self.db.add(row)
         try:

@@ -5,7 +5,7 @@
 export interface ApiError {
   status: number;
   message: string;
-  detail?: string;
+  detail?: string | Record<string, unknown> | unknown[];
   errors?: Record<string, string[]>;
 }
 
