@@ -31,6 +31,7 @@ export function NightsBrowseView({
   const [occurrences, setOccurrences] = useState<NightOccurrence[]>([]);
   const [selectedId, setSelectedId] = useState('');
   const [tables, setTables] = useState<NightTable[]>([]);
+  const [tablesLoading, setTablesLoading] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const scoped = (path: string) => scopedPath(orgSlug, path);
@@ -89,11 +90,19 @@ export function NightsBrowseView({
   useEffect(() => {
     if (!selectedId) {
       setTables([]);
+      setTablesLoading(false);
       return;
     }
+    let cancelled = false;
+    setTablesLoading(true);
     nightsApi.listOccurrenceTables(selectedId).then((res) => {
-      if (res.data) setTables(res.data);
+      if (cancelled) return;
+      setTables(res.data ?? []);
+      setTablesLoading(false);
     });
+    return () => {
+      cancelled = true;
+    };
   }, [selectedId, isAuthenticated]);
 
   const organizerOptions = useMemo(
@@ -170,8 +179,21 @@ export function NightsBrowseView({
                   />
                 ))}
               </div>
-              {tables.length === 0 && (
-                <p className="text-slate-600 dark:text-slate-300">{t('noOccurrences')}</p>
+              {!tablesLoading && tables.length === 0 && (
+                <div
+                  data-testid="night-no-tables"
+                  className="rounded-lg border border-dashed border-slate-300 dark:border-slate-700 p-6 text-center space-y-3"
+                >
+                  <p className="font-medium text-slate-900 dark:text-white">{t('noTablesTitle')}</p>
+                  <p className="text-sm text-slate-600 dark:text-slate-300">
+                    {isAuthenticated && canHost ? t('noTablesHostHint') : t('noTablesPlayerHint')}
+                  </p>
+                  {isAuthenticated && canHost && (
+                    <Link href={suggestHref} className="inline-block">
+                      <Button>{t('suggestTable')}</Button>
+                    </Link>
+                  )}
+                </div>
               )}
             </>
           )}

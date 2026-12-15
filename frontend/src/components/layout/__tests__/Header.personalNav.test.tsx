@@ -137,6 +137,19 @@ describe('Header personal nav', () => {
     expect(admin).toHaveStyle({ color: 'var(--color-primary)' });
   });
 
+  it('keeps settings and logout inside the account menu until it is opened', () => {
+    mockedUseAuth.mockReturnValue({
+      user: { global_role: 'USER', email: 'user@example.com', full_name: 'Player One' },
+      isAuthenticated: true,
+      logout: jest.fn(),
+    });
+    render(<Header />);
+    expect(screen.queryByRole('button', { name: 'logout' })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'accountMenu' }));
+    expect(screen.getByRole('link', { name: 'settings' })).toHaveAttribute('href', '/my/settings');
+    expect(screen.getByRole('button', { name: 'logout' })).toBeInTheDocument();
+  });
+
   it('redirects to login on logout', () => {
     const logout = jest.fn();
     mockedUseAuth.mockReturnValue({
@@ -145,6 +158,7 @@ describe('Header personal nav', () => {
       logout,
     });
     render(<Header />);
+    fireEvent.click(screen.getByRole('button', { name: 'accountMenu' }));
     fireEvent.click(screen.getByRole('button', { name: 'logout' }));
     expect(logout).toHaveBeenCalled();
     expect(mockPush).toHaveBeenCalledWith('/auth/login');

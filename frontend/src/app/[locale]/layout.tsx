@@ -14,6 +14,7 @@ import { ThemeProvider } from '@/contexts/ThemeContext';
 import { ToastProvider } from '@/contexts/ToastContext';
 import { Header } from '@/components/layout';
 import { OrgTabFavicon } from '@/components/layout/OrgTabFavicon';
+import { DocumentTitle } from '@/components/layout/DocumentTitle';
 import { EmailVerificationBanner } from '@/components/auth';
 import '../globals.css';
 
@@ -77,6 +78,7 @@ export default async function LocaleLayout({
             <AuthProvider>
               <ActiveOrgProvider>
                 <OrgTabFavicon />
+                <DocumentTitle />
               <ToastProvider>
                 <div className="flex flex-col min-h-screen">
                   <Header />
