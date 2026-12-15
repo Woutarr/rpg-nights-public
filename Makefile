@@ -32,6 +32,7 @@ help:
 	@echo "    make db-fixtures     - Reset DB and load fresh fixtures"
 	@echo "    make db-reset        - Reset database (WARNING: deletes all data)"
 	@echo "    make db-shell        - Open psql shell"
+	@echo "    make init-superadmin - Create first super admin (SUPER_ADMIN_EMAIL/PASSWORD env)"
 	@echo ""
 	@echo "  Tests (Docker; need sl-db up — make up):"
 	@echo "    make test                 - All tests"
@@ -152,6 +153,9 @@ db-reset:
 	$(MAKE) db-migrate
 	@echo "Starting backend..."
 	docker compose up -d sl-api
+
+init-superadmin:
+	docker compose exec -T -e SUPER_ADMIN_EMAIL -e SUPER_ADMIN_PASSWORD -e SUPER_ADMIN_NAME sl-api python -m scripts.init_super_admin
 
 db-shell:
 	docker compose exec sl-db psql -U sl_admin -d structura_ludis
