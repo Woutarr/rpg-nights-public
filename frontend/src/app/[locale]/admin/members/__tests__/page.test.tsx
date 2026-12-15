@@ -104,6 +104,27 @@ describe('AdminMembersPage', () => {
     expect(within(dialog).getByLabelText('role')).toBeInTheDocument();
   });
 
+  it('offers org admin as a role when adding a member', async () => {
+    mockUseAdminOrgScope.mockReturnValue({
+      lockedOrgId: 'org-uuid-1',
+      showOrgPicker: false,
+    });
+    mockUseActiveOrg.mockReturnValue({
+      activeOrg: { id: 'org-uuid-1', slug: 'leiden-rpg-nights', name: 'Leiden' },
+    });
+
+    render(<AdminMembersPage />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'addMember' }));
+
+    const dialog = screen.getByRole('dialog');
+    const roleSelect = within(dialog).getByLabelText('role');
+    expect(within(roleSelect).getByRole('option', { name: 'roleAdmin' })).toHaveAttribute(
+      'value',
+      'ADMIN'
+    );
+  });
+
   it('shows payment collector checkbox checked and disabled for org admins', async () => {
     mockUseAdminOrgScope.mockReturnValue({
       lockedOrgId: 'org-uuid-1',

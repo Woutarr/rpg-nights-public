@@ -29,7 +29,7 @@ Users can belong to **many organisations** with an org role: **ADMIN**, **GM**, 
 
 **Platform admin panel:** **SUPER_ADMIN** or any org **ADMIN** membership (`require_org_platform_admin`).
 
-Org **ADMIN** (or **SUPER_ADMIN**) manages members via `GET/POST/PATCH/DELETE /api/v1/organizations/{id}/members`. Only **SUPER_ADMIN** can assign org **ADMIN** via **Admin → Users → Manage** or `PUT /api/v1/admin/users/{id}/organization-memberships`.
+Org **ADMIN** (or **SUPER_ADMIN**) manages members via `GET/POST/PATCH/DELETE /api/v1/organizations/{id}/members`. Org **ADMIN**s may assign any org role (**ADMIN**, **GM**, **MEMBER**) within their own organisation. **SUPER_ADMIN** can also set memberships across all organisations via **Admin → Users → Manage** or `PUT /api/v1/admin/users/{id}/organization-memberships`.
 
 Global role changes (`PATCH /api/v1/admin/users/{id}/role`) accept only **USER** or **SUPER_ADMIN**.
 
@@ -103,7 +103,7 @@ With org **GM** or **ADMIN** membership: suggest and host club night tables for 
 - Org GM hosting capabilities.
 - Cancel night tables in org; close tables (payments, per-org GM credits) where implemented.
 - CRUD venues, rooms, physical tables, series.
-- Manage org members (**GM** / **MEMBER**; not org **ADMIN** assignment—that is **SUPER_ADMIN**); toggle **Can collect payments** for **GM** / **MEMBER** (org **ADMIN** always collects; flag is locked on in the UI).
+- Manage org members (including assigning **ADMIN**, **GM**, or **MEMBER**); toggle **Can collect payments** for **GM** / **MEMBER** (org **ADMIN** always collects; flag is locked on in the UI).
 - Copy the organisation signup invite link from **Admin → Members** (players register as **MEMBER** via `/{locale}/{org-slug}/auth/register`).
 - Send a password-reset email to a member via `POST /api/v1/organizations/{id}/members/{user_id}/password-reset` (**Admin → Members**). The user chooses a new password from the link; org admins cannot reset passwords for **SUPER_ADMIN** accounts.
 

@@ -366,3 +366,59 @@ class TestOrganizationWaitlist:
             json={"max_waitlist": 5},
         )
         assert response.status_code == 403
+
+
+class TestOrganizationMemberRoleAssignment:
+    """Org ADMINs may assign any org role (including ADMIN) within their own org."""
+
+    async def test_org_admin_adds_member_as_admin(
+        self,
+        org_admin_client: AsyncClient,
+        test_organization: dict,
+        second_test_user: dict,
+    ):
+        org_id = test_organization["id"]
+        response = await org_admin_client.post(
+            f"/api/v1/organizations/{org_id}/members",
+            json={"user_id": second_test_user["id"], "role": "ADMIN"},
+        )
+        assert response.status_code == 201
+        assert response.json()["role"] == "ADMIN"
+
+    async def test_org_admin_promotes_existing_member_to_admin(
+        self,
+        org_admin_client: AsyncClient,
+        test_organization: dict,
+        second_test_user: dict,
+    ):
+        org_id = test_organization["id"]
+        added = await org_admin_client.post(
+            f"/api/v1/organizations/{org_id}/members",
+            json={"user_id": second_test_user["id"], "role": "MEMBER"},
+        )
+        assert added.status_code == 201
+
+        response = await org_admin_client.patch(
+            f"/api/v1/organizations/{org_id}/members/{second_test_user['id']}",
+            json={"role": "ADMIN"},
+        )
+        assert response.status_code == 200
+        assert response.json()["role"] == "ADMIN"
+
+    async def test_forbidden_to_assign_admin_on_other_org(
+        self,
+        org_admin_client: AsyncClient,
+        admin_client: AsyncClient,
+        second_test_user: dict,
+    ):
+        other = await admin_client.post(
+            "/api/v1/organizations/",
+            json={"name": "Other Roles", "slug": "other-org-roles"},
+        )
+        assert other.status_code == 201
+        other_id = other.json()["id"]
+        response = await org_admin_client.post(
+            f"/api/v1/organizations/{other_id}/members",
+            json={"user_id": second_test_user["id"], "role": "ADMIN"},
+        )
+        assert response.status_code == 403

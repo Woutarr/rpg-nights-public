@@ -61,15 +61,12 @@ export default function AdminMembersPage() {
   }, [refreshMembers]);
 
   const roleOptions: { value: OrganizationMemberRole; label: string }[] = [
+    { value: 'ADMIN', label: t('roleAdmin') },
     { value: 'GM', label: t('roleGm') },
     { value: 'MEMBER', label: t('roleMember') },
   ];
 
-  const roleFilterOptions = [
-    { value: '', label: t('allRoles') },
-    { value: 'ADMIN', label: t('roleAdmin') },
-    ...roleOptions,
-  ];
+  const roleFilterOptions = [{ value: '', label: t('allRoles') }, ...roleOptions];
 
   useScrollToFieldErrors(emailError);
 

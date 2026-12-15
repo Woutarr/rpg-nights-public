@@ -522,20 +522,6 @@ async def add_organization_member(
     service: OrganizationMembershipService = Depends(_membership_service),
 ):
     await service.assert_can_manage_org(current_user, organization_id)
-    is_super = current_user.global_role == GlobalRole.SUPER_ADMIN
-    if body.role == OrganizationMembershipRole.ADMIN and not is_super:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SUPER_ADMIN can assign organisation ADMIN",
-        )
-    if not is_super and body.role not in (
-        OrganizationMembershipRole.GM,
-        OrganizationMembershipRole.MEMBER,
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Org admins may assign GM or MEMBER only",
-        )
 
     if body.user_id:
         user = await db.get(User, body.user_id)
@@ -574,20 +560,6 @@ async def update_organization_member(
     service: OrganizationMembershipService = Depends(_membership_service),
 ):
     await service.assert_can_manage_org(current_user, organization_id)
-    is_super = current_user.global_role == GlobalRole.SUPER_ADMIN
-    if body.role == OrganizationMembershipRole.ADMIN and not is_super:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only SUPER_ADMIN can assign organisation ADMIN",
-        )
-    if body.role is not None and not is_super and body.role not in (
-        OrganizationMembershipRole.GM,
-        OrganizationMembershipRole.MEMBER,
-    ):
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Org admins may assign GM or MEMBER only",
-        )
 
     existing = await service.get_membership(user_id, organization_id)
     old_role = existing.role if existing else None
