@@ -92,6 +92,7 @@ async def test_no_show_payment_writes_booking_no_show_audit(
     test_user: dict,
     second_test_user: dict,
     org_admin_client: AsyncClient,
+    test_org_admin: dict,
 ):
     service = NightService(db_session)
     gm = await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
@@ -113,7 +114,7 @@ async def test_no_show_payment_writes_booking_no_show_audit(
     player = await db_session.get(User, UUID(second_test_user["id"]))
     booking = await service.book_table(table.id, player)
 
-    admin = await db_session.get(User, UUID(test_user["id"]))
+    admin = await db_session.get(User, UUID(test_org_admin["id"]))
     await service.update_table_payments(
         table.id,
         admin,

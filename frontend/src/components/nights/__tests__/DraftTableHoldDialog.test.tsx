@@ -16,6 +16,7 @@ jest.mock('next-intl', () => ({
 }));
 
 jest.mock('@/lib/utils', () => ({
+  ...jest.requireActual('@/lib/utils'),
   formatDate: () => 'March 3, 2026',
   formatTime: () => '14:00',
 }));

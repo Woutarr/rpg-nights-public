@@ -17,6 +17,7 @@ from app.services.messaging.digest_text import (
     LANG_SEPARATOR,
     STRINGS_BY_TYPE,
     day_before_seats_full,
+    open_seat_header,
 )
 from app.services.messaging.digest_types import OrgMessageDigest
 
@@ -89,11 +90,9 @@ def _render_language_section(
         lines.append(
             strings["header"].format(date=_format_date(lang, digest.target_date))
         )
-    elif message_type in (
-        MessageType.AVAILABLE_SESSIONS,
-        MessageType.NEW_TABLES,
-    ):
-        lines.append(strings["header"])
+    elif message_type == MessageType.OPEN_SEAT_DIGEST:
+        # Open-seat header is pluralised by table count (no static "header" string).
+        lines.append(open_seat_header(lang, digest.table_count))
     else:
         lines.append(strings["header"])
 

@@ -40,6 +40,7 @@ jest.mock('@/lib/api', () => ({
     listOrganizations: jest.fn().mockResolvedValue({
       data: [{ id: 'org-1', name: 'Club', slug: 'club' }],
     }),
+    listSeriesScheduleConflicts: jest.fn().mockResolvedValue({ data: { conflicts: [] } }),
     listSeriesOccurrences: jest.fn().mockResolvedValue({
       data: [
         {

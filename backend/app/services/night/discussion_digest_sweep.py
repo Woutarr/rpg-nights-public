@@ -77,9 +77,12 @@ async def _load_cursor(
 
 
 async def mark_discussion_seen(
-    db: AsyncSession, night_table_id: UUID, user_id: UUID
+    db: AsyncSession,
+    night_table_id: UUID,
+    user_id: UUID,
+    now: datetime | None = None,
 ) -> None:
-    now = datetime.now(tz=timezone.utc)
+    now = now or datetime.now(tz=timezone.utc)
     stmt = (
         insert(SessionDiscussionCursor)
         .values(

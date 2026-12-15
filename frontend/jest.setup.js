@@ -8,6 +8,11 @@ if (typeof global.ResizeObserver === 'undefined') {
   };
 }
 
+// jsdom does not implement scrollIntoView (used to focus the first invalid form field).
+if (typeof Element !== 'undefined' && !Element.prototype.scrollIntoView) {
+  Element.prototype.scrollIntoView = function scrollIntoView() {};
+}
+
 // Mock next-intl
 jest.mock('next-intl', () => ({
   useTranslations: () => {

@@ -1,3 +1,6 @@
+// Uses the real next-intl (jest.setup.js mocks it globally).
+jest.unmock('next-intl');
+
 import { createTranslator } from 'next-intl';
 import en from '../../../messages/en.json';
 import nl from '../../../messages/nl.json';

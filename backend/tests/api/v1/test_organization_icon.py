@@ -1,8 +1,10 @@
 """Organisation header icon upload and delivery."""
 import base64
+import io
 
 import pytest
 from httpx import AsyncClient
+from PIL import Image
 
 from app.core.config import settings
 
@@ -39,7 +41,10 @@ class TestOrganizationIcon:
         assert content.status_code == 200
         assert content.headers["content-type"] == "image/png"
         assert "inline" in content.headers.get("content-disposition", "").lower()
-        assert content.content == MINI_PNG
+        # Uploads are re-encoded (metadata stripped), so compare the image, not the bytes.
+        served = Image.open(io.BytesIO(content.content))
+        assert served.format == "PNG"
+        assert served.size == (1, 1)
 
     async def test_upload_replaces_previous(
         self,

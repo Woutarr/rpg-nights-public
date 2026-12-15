@@ -20,7 +20,7 @@ from app.domain.shared.entity import (
 )
 from app.services.night.resource_block_service import NightResourceBlockService
 from app.services.night_service import NightService
-from tests.api.v1.test_night import _as_gm
+from tests.api.v1.test_night import _as_gm, _member_viewer
 
 
 @pytest.mark.asyncio
@@ -70,8 +70,9 @@ async def test_admin_planning_sees_four_with_one_bookable_when_horizon_one(
     admin_rows = await service.list_series_occurrences_admin(series.id, now_utc=now_utc)
     assert len(admin_rows) == 4
     assert sum(1 for _, bookable in admin_rows if bookable) == 1
+    viewer = await _member_viewer(db_session, night_venue["organization_id"])
     open_list = await service.list_open_occurrences(
-        UUID(night_venue["organization_id"]), now_utc=now_utc
+        UUID(night_venue["organization_id"]), viewer=viewer, now_utc=now_utc
     )
     assert len(open_list) == 1
 
@@ -100,8 +101,9 @@ async def test_force_open_includes_later_date(
     await service.set_occurrence_player_visibility(
         second_occ.id, NightOccurrencePlayerVisibility.OPEN.value
     )
+    viewer = await _member_viewer(db_session, night_venue["organization_id"])
     open_list = await service.list_open_occurrences(
-        UUID(night_venue["organization_id"]), now_utc=now_utc
+        UUID(night_venue["organization_id"]), viewer=viewer, now_utc=now_utc
     )
     assert len(open_list) == 2
 
@@ -133,8 +135,9 @@ async def test_force_hide_removes_date_without_cancelling_tables(
     await service.set_occurrence_player_visibility(
         occ_id, NightOccurrencePlayerVisibility.HIDDEN.value
     )
+    viewer = await _member_viewer(db_session, night_stack["organization_id"])
     open_list = await service.list_open_occurrences(
-        UUID(night_stack["organization_id"]), now_utc=now_utc
+        UUID(night_stack["organization_id"]), viewer=viewer, now_utc=now_utc
     )
     assert not any(o.id == occ_id for o in open_list)
     refreshed = await db_session.get(NightTable, table.id)

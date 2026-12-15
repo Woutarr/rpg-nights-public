@@ -163,7 +163,7 @@ describe('MyHistoryPage', () => {
   });
 
   it('omits paid label on upcoming booking when series payments are off', async () => {
-    mockedListBookings.mockResolvedValue({
+    mockedListBookings.mockResolvedValueOnce({
       data: [
         {
           id: 'b2',

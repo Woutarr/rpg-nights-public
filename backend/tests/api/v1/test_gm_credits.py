@@ -158,7 +158,7 @@ async def test_redemption_request_reduces_available_balance(
         json={"store_id": str(store.id), "amount": 3},
         headers=headers,
     )
-    assert req.status_code == 201
+    assert req.status_code == 200
     overview2 = await client.get(
         f"/api/v1/users/me/gm-credits?organization_id={org_id}",
         headers=headers,

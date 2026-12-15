@@ -48,7 +48,6 @@ export function SeriesScheduleOverlapModal({
   }
 
   const primary = conflicts[0];
-  const otherId = primary.other_series_id ?? '';
   const otherName = primary.other_series_name ?? otherSeriesName;
 
   if (step === 'confirm') {

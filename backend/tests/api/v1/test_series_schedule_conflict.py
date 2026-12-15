@@ -27,6 +27,7 @@ def _weekly_series_create(
     room_table_ids=None,
     local_start_time=time(19, 0),
     local_end_time=time(23, 0),
+    overlap_resolution=None,
 ) -> NightSeriesCreate:
     return NightSeriesCreate(
         organization_id=UUID(org_id),
@@ -36,6 +37,7 @@ def _weekly_series_create(
         frequency=NightSeriesFrequency.WEEKLY,
         weekday=weekday,
         room_table_ids=room_table_ids,
+        overlap_resolution=overlap_resolution,
     )
 
 
