@@ -18,8 +18,16 @@ type TabId = 'profile' | 'security' | 'privacy';
 export default function SettingsPage() {
   const t = useTranslations('Settings');
   const router = useRouter();
-  const { user, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { user, isLoading: authLoading, isAuthenticated, refreshUser } = useAuth();
   const [activeTab, setActiveTab] = useState<TabId>('profile');
+  const mustChangePassword = Boolean(user?.must_change_password);
+
+  // Accounts created by a super admin must change their password first.
+  useEffect(() => {
+    if (mustChangePassword) {
+      setActiveTab('security');
+    }
+  }, [mustChangePassword]);
 
   // Redirect to login if not authenticated
   useEffect(() => {
@@ -107,7 +115,15 @@ export default function SettingsPage() {
                 <h3 className="text-lg font-medium mb-4" style={{ color: 'var(--color-text-primary)' }}>
                   {t('changePassword')}
                 </h3>
-                <PasswordForm />
+                {mustChangePassword ? (
+                  <p
+                    role="alert"
+                    className="mb-4 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+                  >
+                    {t('passwordChangeRequired')}
+                  </p>
+                ) : null}
+                <PasswordForm onSuccess={() => void refreshUser()} />
               </div>
 
               <hr style={{ borderColor: 'var(--color-border)' }} />

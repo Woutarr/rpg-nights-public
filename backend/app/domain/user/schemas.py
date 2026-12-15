@@ -31,6 +31,7 @@ class UserRead(UserBase):
     organization_id: Optional[UUID] = None
     is_active: bool
     email_verified: bool = False
+    must_change_password: bool = False
     birth_date: Optional[date] = None
     avatar_url: Optional[str] = None
     store_credits: int = 0
@@ -110,6 +111,14 @@ class AdminUserInviteCreate(BaseModel):
     full_name: Optional[str] = Field(None, max_length=255)
     locale: str = Field(default="en", max_length=10)
     memberships: List[UserOrganizationMembershipItem] = Field(default_factory=list)
+
+
+class SuperAdminCreate(BaseModel):
+    """SUPER_ADMIN creates another SUPER_ADMIN with an initial password."""
+    email: EmailStr
+    full_name: Optional[str] = Field(None, max_length=255)
+    locale: str = Field(default="en", max_length=10)
+    password: str = Field(..., min_length=8, max_length=128)
 
 
 class PaginatedAdminUsersResponse(BaseModel):

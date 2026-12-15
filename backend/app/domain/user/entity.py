@@ -8,6 +8,7 @@ from typing import List, Optional, TYPE_CHECKING
 import uuid
 
 from sqlalchemy import Boolean, Date, DateTime, ForeignKey, Integer, String
+from sqlalchemy import false as sa_false
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -49,6 +50,9 @@ class User(Base, TimestampMixin):
     )
 
     email_verified: Mapped[bool] = mapped_column(Boolean, default=False)
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa_false()
+    )
     email_verification_token: Mapped[Optional[str]] = mapped_column(
         String(64), nullable=True
     )

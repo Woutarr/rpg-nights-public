@@ -33,12 +33,13 @@ interface AuthContextType {
     mfaRequired?: boolean;
     mfaToken?: string;
     totpEnrolled?: boolean;
+    mustChangePassword?: boolean;
   }>;
   register: (
     data: RegisterRequest
   ) => Promise<{ success: boolean; error?: string }>;
   logout: () => void;
-  refreshUser: () => Promise<void>;
+  refreshUser: () => Promise<User | null>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -48,13 +49,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [orgMemberships, setOrgMemberships] = useState<UserOrgMembership[]>([]);
   const [isLoading, setIsLoading] = useState(true);
 
-  const refreshUser = useCallback(async () => {
+  const refreshUser = useCallback(async (): Promise<User | null> => {
     const token = getAccessToken();
     if (!token) {
       setUser(null);
       setOrgMemberships([]);
       setIsLoading(false);
-      return;
+      return null;
     }
 
     const response = await authApi.getCurrentUser();
@@ -62,12 +63,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(response.data);
       const mem = await userApi.getMyOrganizationMemberships();
       setOrgMemberships(mem.data ?? []);
-    } else {
-      setAccessToken(null);
-      setUser(null);
-      setOrgMemberships([]);
+      setIsLoading(false);
+      return response.data;
     }
+    setAccessToken(null);
+    setUser(null);
+    setOrgMemberships([]);
     setIsLoading(false);
+    return null;
   }, []);
 
   useEffect(() => {
@@ -98,8 +101,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           totpEnrolled: response.data.totp_enrolled ?? false,
         };
       }
-      await refreshUser();
-      return { success: true };
+      const me = await refreshUser();
+      return { success: true, mustChangePassword: Boolean(me?.must_change_password) };
     },
     [refreshUser]
   );

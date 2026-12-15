@@ -301,7 +301,7 @@ class OrganizationMembershipService:
         if not items:
             org_ids: set[UUID] = set()
         else:
-            org_ids = {oid for oid, _ in items}
+            org_ids = {item[0] for item in items}
             result = await self.db.execute(
                 select(Organization.id).where(Organization.id.in_(org_ids))
             )

@@ -172,7 +172,7 @@ test-backend: test-db-ensure
 		-e PYTHONPATH=. \
 		-e EMAIL_BACKEND=console \
 		-e EMAIL_ENABLED=false \
-		sl-api sh -c 'pip install -q -r requirements-dev.txt 2>/dev/null; python -m pytest -v --tb=short'
+		sl-api sh -c 'python -m pytest -v --tb=short'
 
 test-backend-night: test-db-ensure
 	docker compose run --rm --no-deps \
@@ -180,7 +180,7 @@ test-backend-night: test-db-ensure
 		-e PYTHONPATH=. \
 		-e EMAIL_BACKEND=console \
 		-e EMAIL_ENABLED=false \
-		sl-api sh -c 'pip install -q -r requirements-dev.txt 2>/dev/null; python -m pytest -v --tb=short tests/api/v1/test_night.py tests/services/test_night_recurrence.py tests/services/test_night_html_sanitize.py'
+		sl-api sh -c 'python -m pytest -v --tb=short tests/api/v1/test_night.py tests/services/test_night_recurrence.py tests/services/test_night_html_sanitize.py'
 
 test-db-ensure:
 	@docker compose exec -T sl-db psql -U sl_admin -d postgres -tc \

@@ -17,6 +17,7 @@ from app.domain.user.entity import User
 from app.domain.user.schemas import (
     AdminUserInviteCreate,
     AdminUserRead,
+    SuperAdminCreate,
     PaginatedAdminUsersResponse,
     UserOrganizationMembershipRead,
     UserOrganizationMembershipsUpdate,
@@ -96,6 +97,21 @@ async def create_user_invite(
 ):
     svc = AdminUserService(db)
     return await svc.create_invited_user(body)
+
+
+@router.post(
+    "/super-admins",
+    response_model=AdminUserRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def create_super_admin(
+    body: SuperAdminCreate,
+    current_user: User = Depends(require_super_admin),
+    db: AsyncSession = Depends(get_db),
+):
+    """Create another SUPER_ADMIN with an initial password (SUPER_ADMIN only)."""
+    svc = AdminUserService(db)
+    return await svc.create_super_admin(body, actor=current_user)
 
 
 @router.post("/users/{user_id}/resend-invite", status_code=status.HTTP_204_NO_CONTENT)

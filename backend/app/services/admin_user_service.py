@@ -13,12 +13,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.i18n import resolve_email_locale, resolve_ui_locale
 from app.core.security import get_password_hash
-from app.core.templates import render_user_invite
+from app.core.templates import render_superadmin_created, render_user_invite
 from app.domain.organization.entity import Organization, OrganizationMembership
 from app.domain.shared.entity import GlobalRole
 from app.domain.user.entity import User
-from app.domain.user.schemas import AdminUserInviteCreate, AdminUserRead
+from app.domain.user.schemas import AdminUserInviteCreate, AdminUserRead, SuperAdminCreate
 from app.core.email import EmailMessage, get_email_backend
+from app.services.audit_service import AuditService
 from app.services.organization_membership import OrganizationMembershipService
 
 
@@ -141,6 +142,68 @@ class AdminUserService:
                 body_html=html_body,
             )
             await email_backend.send(message)
+
+    async def create_super_admin(
+        self, data: SuperAdminCreate, actor: User
+    ) -> AdminUserRead:
+        """Create an activated SUPER_ADMIN with an initial password.
+
+        The new account must change the password on first login. Only
+        SUPER_ADMIN callers may reach this (enforced by the route guard).
+        """
+        email = data.email.lower()
+        existing = await self.db.execute(select(User).where(User.email == email))
+        if existing.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email already registered",
+            )
+
+        user = User(
+            email=email,
+            full_name=data.full_name,
+            locale=data.locale or "en",
+            hashed_password=get_password_hash(data.password),
+            global_role=GlobalRole.SUPER_ADMIN,
+            is_active=True,
+            email_verified=True,
+            must_change_password=True,
+        )
+        self.db.add(user)
+        await self.db.flush()
+        await self.db.refresh(user)
+
+        await AuditService(self.db).record_platform_action(
+            actor_id=actor.id,
+            action="CREATE",
+            entity_type="user",
+            entity_id=user.id,
+            old_data=None,
+            new_data={"global_role": GlobalRole.SUPER_ADMIN.value, "email": email},
+        )
+
+        preferred = user.locale or "en"
+        email_locale = resolve_email_locale(preferred)
+        ui_locale = resolve_ui_locale(preferred)
+        login_url = f"{settings.FRONTEND_URL}/{ui_locale}/auth/login"
+        subject, html_body = render_superadmin_created(
+            locale=email_locale,
+            login_url=login_url,
+            user_name=user.full_name,
+        )
+        if settings.EMAIL_ENABLED:
+            email_backend = get_email_backend()
+            message = EmailMessage(
+                to_email=user.email,
+                to_name=user.full_name,
+                subject=subject,
+                body_html=html_body,
+            )
+            await email_backend.send(message)
+
+        await self.db.commit()
+        await self.db.refresh(user)
+        return AdminUserRead.model_validate(user).model_copy(update={"organizations": []})
 
     async def create_invited_user(self, data: AdminUserInviteCreate) -> AdminUserRead:
         email = data.email.lower()

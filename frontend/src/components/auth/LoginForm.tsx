@@ -9,6 +9,9 @@ import { useRouter, Link } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
 import { userApi } from '@/lib/api/endpoints/user';
 import { resolvePostLoginPath } from '@/lib/loginRedirect';
+
+/** Accounts created by a super admin must choose a new password first. */
+const PASSWORD_CHANGE_PATH = '/my/settings?passwordChangeRequired=1';
 import { Button, Input, Checkbox } from '@/components/ui';
 import { SuperAdminMfaStep } from './SuperAdminMfaStep';
 import { onRhfInvalid } from '@/lib/forms/scrollToFirstFieldError';
@@ -63,6 +66,10 @@ export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
     }
 
     if (result.success) {
+      if (result.mustChangePassword) {
+        router.push(PASSWORD_CHANGE_PATH);
+        return;
+      }
       const memRes = await userApi.getMyOrganizationMemberships();
       const destination =
         memRes.data && memRes.data.length > 0
@@ -80,7 +87,11 @@ export function LoginForm({ redirectTo = '/nights' }: LoginFormProps) {
   };
 
   const finishMfaLogin = async () => {
-    await refreshUser();
+    const me = await refreshUser();
+    if (me?.must_change_password) {
+      router.push(PASSWORD_CHANGE_PATH);
+      return;
+    }
     const memRes = await userApi.getMyOrganizationMemberships();
     const destination =
       memRes.data && memRes.data.length > 0

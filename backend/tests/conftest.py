@@ -37,8 +37,51 @@ def test_database_ready() -> str:
     return TEST_DATABASE_URL
 
 
+LEGACY_TABLES = [
+    "notifications",
+    "moderation_comments",
+    "bookings",
+    "game_sessions",
+    "exhibition_registrations",
+    "user_exhibition_roles",
+    "safety_tools",
+    "time_slots",
+    "physical_tables",
+    "zones",
+    "event_requests",
+    "exhibitions",
+    "group_permissions",
+    "user_group_memberships",
+    "user_groups",
+]
+
+
+@pytest.fixture(scope="session")
+def test_schema(test_database_ready: str) -> None:
+    """Create the test schema once per session instead of once per test.
+
+    Runs in its own event loop so it does not tie the engine to a loop
+    that the per-test fixtures would later use.
+    """
+    import asyncio
+
+    async def _reset() -> None:
+        assert_safe_to_reset(test_database_ready)
+        engine = create_async_engine(test_database_ready)
+        try:
+            async with engine.begin() as conn:
+                for table in LEGACY_TABLES:
+                    await conn.execute(text(f"DROP TABLE IF EXISTS {table} CASCADE"))
+                await conn.run_sync(Base.metadata.drop_all)
+                await conn.run_sync(Base.metadata.create_all)
+        finally:
+            await engine.dispose()
+
+    asyncio.run(_reset())
+
+
 @pytest.fixture
-async def test_engine(test_database_ready: str):
+async def test_engine(test_schema, test_database_ready: str):
     assert_safe_to_reset(test_database_ready)
     engine = create_async_engine(test_database_ready)
     yield engine
@@ -47,29 +90,14 @@ async def test_engine(test_database_ready: str):
 
 @pytest.fixture
 async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
-    legacy_tables = [
-        "notifications",
-        "moderation_comments",
-        "bookings",
-        "game_sessions",
-        "exhibition_registrations",
-        "user_exhibition_roles",
-        "safety_tools",
-        "time_slots",
-        "physical_tables",
-        "zones",
-        "event_requests",
-        "exhibitions",
-        "group_permissions",
-        "user_group_memberships",
-        "user_groups",
-    ]
+    """Session with every table emptied first, so each test starts clean.
 
+    One TRUNCATE for all tables is much cheaper than dropping and
+    recreating the schema for every test.
+    """
+    table_names = ", ".join(f'"{t.name}"' for t in Base.metadata.sorted_tables)
     async with test_engine.begin() as conn:
-        for table in legacy_tables:
-            await conn.execute(text(f"DROP TABLE IF EXISTS {table} CASCADE"))
-        await conn.run_sync(Base.metadata.drop_all)
-        await conn.run_sync(Base.metadata.create_all)
+        await conn.execute(text(f"TRUNCATE {table_names} RESTART IDENTITY CASCADE"))
 
     async_session = async_sessionmaker(
         bind=test_engine,
@@ -80,39 +108,6 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
     async with async_session() as session:
         yield session
         await session.rollback()
-
-    async with test_engine.begin() as conn:
-        for table in [
-            "night_bookings",
-            "night_tables",
-            "night_occurrences",
-            "night_series",
-            "game_system_image_proposals",
-            "game_system_aliases",
-            "game_systems",
-            "room_tables",
-            "rooms",
-            "venues",
-            "organization_memberships",
-            "games",
-            "game_categories",
-            "media",
-            "audit_logs",
-            "email_logs",
-            "user_totp_backup_codes",
-            "users",
-            "org_message_runs",
-            "org_message_schedules",
-            "org_discord_webhooks",
-            "org_telegram_chats",
-            "org_channel_integrations",
-            "whatsapp_auth_keys",
-            "organizations",
-        ]:
-            try:
-                await conn.execute(text(f"TRUNCATE TABLE {table} CASCADE"))
-            except Exception:
-                pass
 
 
 @pytest.fixture

@@ -38,6 +38,7 @@ export interface User {
   locale: string;
   is_active: boolean;
   email_verified: boolean;
+  must_change_password?: boolean;
   birth_date: string | null;
   avatar_url?: string | null;
   last_login: string | null;

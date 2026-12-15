@@ -16,6 +16,7 @@ import { useToast } from '@/contexts/ToastContext';
 import { useAuth } from '@/contexts/AuthContext';
 import { AdminPageHeader } from '@/components/admin/AdminPageHeader';
 import { AddUserModal } from '@/components/admin/AddUserModal';
+import { AddSuperAdminModal } from '@/components/admin/AddSuperAdminModal';
 import { FilterBar, FilterField } from '@/components/admin/FilterBar';
 
 const ROLES: GlobalRole[] = ['SUPER_ADMIN', 'USER'];
@@ -56,6 +57,7 @@ export default function AdminUsersPage() {
   const [statusFilter, setStatusFilter] = useState('');
   const [orgFilter, setOrgFilter] = useState('');
   const [showAddUser, setShowAddUser] = useState(false);
+  const [showAddSuperAdmin, setShowAddSuperAdmin] = useState(false);
   const [userSort, setUserSort] = useState('name');
   const [downloadingCsv, setDownloadingCsv] = useState(false);
 
@@ -429,6 +431,11 @@ export default function AdminUsersPage() {
             >
               {t('downloadCsv')}
             </Button>
+            {currentUser?.global_role === 'SUPER_ADMIN' ? (
+              <Button variant="secondary" onClick={() => setShowAddSuperAdmin(true)}>
+                {t('addSuperAdmin')}
+              </Button>
+            ) : null}
             <Button variant="primary" onClick={() => setShowAddUser(true)}>
               {t('addUser')}
             </Button>
@@ -565,6 +572,14 @@ export default function AdminUsersPage() {
         organizations={organizations}
         onCreated={() => void loadUsers()}
       />
+
+      {currentUser?.global_role === 'SUPER_ADMIN' ? (
+        <AddSuperAdminModal
+          isOpen={showAddSuperAdmin}
+          onClose={() => setShowAddSuperAdmin(false)}
+          onCreated={() => void loadUsers()}
+        />
+      ) : null}
 
       <ConfirmDialog
         isOpen={!!passwordResetUser}

@@ -60,6 +60,13 @@ EMAIL_STRINGS = {
         "user_invite_expiration": "This link will expire in 7 days. If you were not expecting this, you can ignore this email.",
         "user_invite_link_instruction": "If the button doesn't work, copy and paste this link into your browser:",
         "user_invite_closing": "The RPG Nights Team",
+        "superadmin_created_subject": "You have been given super admin access",
+        "superadmin_created_greeting": "Super admin account created",
+        "superadmin_created_hello": "Hello",
+        "superadmin_created_intro": "A super admin account has been created for you on RPG Nights. Sign in with the password your administrator gave you; you will be asked to choose a new password.",
+        "superadmin_created_action": "Sign in",
+        "superadmin_created_link_instruction": "If the button doesn't work, copy and paste this link into your browser:",
+        "superadmin_created_closing": "The RPG Nights Team",
         "night_hello": "Hello",
         "night_table_label": "Table",
         "night_when_label": "When",
@@ -101,6 +108,13 @@ EMAIL_STRINGS = {
     },
     "nl": {
         "app_name": "RPG Nights",
+        "superadmin_created_subject": "Superbeheerdersrechten toegekend",
+        "superadmin_created_greeting": "Superbeheerdersaccount aangemaakt",
+        "superadmin_created_hello": "Hallo",
+        "superadmin_created_intro": "Er is een superbeheerdersaccount voor je aangemaakt op RPG Nights. Log in met het wachtwoord dat je beheerder je heeft gegeven; je wordt gevraagd een nieuw wachtwoord te kiezen.",
+        "superadmin_created_action": "Inloggen",
+        "superadmin_created_link_instruction": "Als de knop niet werkt, kopieer dan deze link in je browser:",
+        "superadmin_created_closing": "Het RPG Nights-team",
         "footer_text": "Deze e-mail is verzonden door RPG Nights. Reageer niet op dit bericht.",
         "night_hello": "Hallo",
         "night_table_label": "Tafel",
@@ -187,6 +201,13 @@ EMAIL_STRINGS = {
         "user_invite_expiration": "Ce lien expire dans 7 jours. Si vous n'attendiez pas ce message, ignorez-le.",
         "user_invite_link_instruction": "Si le bouton ne fonctionne pas, copiez-collez ce lien dans votre navigateur :",
         "user_invite_closing": "L'équipe RPG Nights",
+        "superadmin_created_subject": "Accès super administrateur accordé",
+        "superadmin_created_greeting": "Compte super administrateur créé",
+        "superadmin_created_hello": "Bonjour",
+        "superadmin_created_intro": "Un compte super administrateur a été créé pour vous sur RPG Nights. Connectez-vous avec le mot de passe fourni par votre administrateur ; un nouveau mot de passe vous sera demandé.",
+        "superadmin_created_action": "Se connecter",
+        "superadmin_created_link_instruction": "Si le bouton ne fonctionne pas, copiez-collez ce lien dans votre navigateur :",
+        "superadmin_created_closing": "L'équipe RPG Nights",
         "night_hello": "Bonjour",
         "night_table_label": "Table",
         "night_when_label": "Quand",
@@ -351,6 +372,26 @@ def render_password_reset(
         expiration_text=get_string("password_reset_expiration", locale),
         link_instruction=get_string("password_reset_link_instruction", locale),
         closing_text=get_string("password_reset_closing", locale),
+    )
+
+
+def render_superadmin_created(
+    locale: str,
+    login_url: str,
+    user_name: Optional[str] = None,
+) -> tuple[str, str]:
+    return render_email_template(
+        "superadmin_created",
+        locale=locale,
+        login_url=login_url,
+        user_name=user_name,
+        greeting=get_string("superadmin_created_greeting", locale),
+        hello_text=get_string("superadmin_created_hello", locale),
+        intro_text=get_string("superadmin_created_intro", locale),
+        action_button_text=get_string("superadmin_created_action", locale),
+        link_instruction=get_string("superadmin_created_link_instruction", locale),
+        closing_text=get_string("superadmin_created_closing", locale),
+        subject=get_string("superadmin_created_subject", locale),
     )
 
 

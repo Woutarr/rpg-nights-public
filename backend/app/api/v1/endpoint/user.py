@@ -248,6 +248,7 @@ async def change_password(
 
     # Update to new password
     current_user.hashed_password = get_password_hash(data.new_password)
+    current_user.must_change_password = False
     await db.flush()
 
     # Send notification email

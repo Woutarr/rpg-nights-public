@@ -23,6 +23,13 @@ interface ListUsersParams {
   limit?: number;
 }
 
+export interface SuperAdminCreate {
+  email: string;
+  full_name?: string | null;
+  locale?: string;
+  password: string;
+}
+
 export interface AdminUserInviteCreate {
   email: string;
   full_name?: string | null;
@@ -152,6 +159,10 @@ export const adminApi = {
 
   createUser: async (body: AdminUserInviteCreate): Promise<ApiResponse<AdminUser>> => {
     return api.post<AdminUser>('/api/v1/admin/users', body);
+  },
+
+  createSuperAdmin: async (body: SuperAdminCreate): Promise<ApiResponse<AdminUser>> => {
+    return api.post<AdminUser>('/api/v1/admin/super-admins', body);
   },
 
   resendInvite: async (userId: string): Promise<ApiResponse<void>> => {
