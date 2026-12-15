@@ -165,6 +165,7 @@
     "forbidden": "Geen toegang"
   },
   "Common": {
+    "accountMenu": "Accountmenu",
     "login": "Inloggen",
     "register": "Registreren",
     "logout": "Uitloggen",
@@ -342,6 +343,9 @@
     "editorRemoveLink": "Link verwijderen",
     "upcoming": "Komende avonden",
     "noOccurrences": "Geen komende avonden voor deze organisator.",
+    "noTablesTitle": "Nog geen tafels voor deze avond",
+    "noTablesHostHint": "Wees de eerste die een tafel host op deze avond.",
+    "noTablesPlayerHint": "Tafels verschijnen hier zodra een spelleider er een publiceert. Kijk later nog eens.",
     "suggestTable": "Host een sessie",
     "bookSeat": "Plaats reserveren",
     "leaveWaitlist": "Reservering annuleren",

@@ -15,6 +15,7 @@ import { useOptionalOrg } from '@/contexts/OrgContext';
 import { scopedPath } from '@/lib/orgPaths';
 import { SessionDiscussionPanel } from '@/components/nights/SessionDiscussionPanel';
 import { UserAvatar } from '@/components/ui/UserAvatar';
+import { usePageTitle } from '@/components/layout/DocumentTitle';
 
 export default function NightTableDetailPage() {
   const params = useParams();
@@ -63,6 +64,8 @@ export default function NightTableDetailPage() {
     if (isAuthenticated) fetchTable();
   }, [fetchTable, isAuthenticated]);
 
+  usePageTitle(table?.title);
+
   if (authLoading || !isAuthenticated) return null;
 
   const handleBook = async () => {
@@ -89,6 +92,7 @@ export default function NightTableDetailPage() {
     }
     setBookingLoading(false);
   };
+
 
   if (loading) {
     return <p className="text-slate-600 dark:text-slate-300">…</p>;

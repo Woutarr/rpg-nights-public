@@ -165,6 +165,7 @@
     "forbidden": "Access denied"
   },
   "Common": {
+    "accountMenu": "Account menu",
     "login": "Login",
     "register": "Sign up",
     "logout": "Logout",
@@ -342,6 +343,9 @@
     "editorRemoveLink": "Remove link",
     "upcoming": "Upcoming nights",
     "noOccurrences": "No upcoming nights for this organiser.",
+    "noTablesTitle": "No tables for this night yet",
+    "noTablesHostHint": "Be the first to host a table on this night.",
+    "noTablesPlayerHint": "Tables appear here as soon as a GM publishes one. Check back closer to the night.",
     "suggestTable": "Host a session",
     "bookSeat": "Book a seat",
     "leaveWaitlist": "Cancel booking",
