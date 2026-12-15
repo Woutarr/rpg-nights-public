@@ -1015,6 +1015,7 @@
       "addSuperAdminTitle": "Superbeheerder aanmaken",
       "superAdminHint": "Maakt een actieve superbeheerder met volledige platformtoegang. Deel het initiële wachtwoord veilig; het nieuwe account moet het bij de eerste login wijzigen.",
       "initialPassword": "Initieel wachtwoord",
+      "confirmPassword": "Wachtwoord bevestigen",
       "superAdminPasswordTooShort": "Wachtwoord moet minimaal 8 tekens bevatten",
       "superAdminPasswordMismatch": "Wachtwoorden komen niet overeen",
       "creatingSuperAdmin": "Aanmaken…",

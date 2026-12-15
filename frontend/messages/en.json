@@ -1011,6 +1011,7 @@
       "addSuperAdminTitle": "Create super admin",
       "superAdminHint": "Creates an active super admin with full platform access. Share the initial password securely; the new account must change it on first login.",
       "initialPassword": "Initial password",
+      "confirmPassword": "Confirm password",
       "superAdminPasswordTooShort": "Password must be at least 8 characters",
       "superAdminPasswordMismatch": "Passwords do not match",
       "creatingSuperAdmin": "Creating…",
