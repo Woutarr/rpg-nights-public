@@ -188,6 +188,7 @@ rpg-nights/
 
 - [User guides](doc/guides/README.md)
 - [Roles and permissions](doc/roles-and-permissions.md)
+- [Production database setup](doc/production-setup.md)
 - [Email setup (production SMTP)](doc/email-setup.md)
 - [Product Requirements Document (PRD)](doc/PRD.md)
 - [Project Context](doc/PROJECT-CONTEXT.md)
