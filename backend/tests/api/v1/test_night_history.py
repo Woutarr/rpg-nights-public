@@ -298,9 +298,13 @@ async def test_copy_table_from_history_creates_draft(
 ):
     from app.services.night.draft_roster import roster_ids_from_json
     from app.services.night_service import NightService
-    from tests.api.v1.test_night import _as_gm
+    from tests.api.v1.test_night import _as_gm, _member_viewer
 
     await _as_gm(db_session, test_user["id"], night_stack["organization_id"])
+    # Draft rosters only accept organisation members.
+    await _member_viewer(
+        db_session, night_stack["organization_id"], second_test_user["id"]
+    )
     host = await db_session.get(User, UUID(test_user["id"]))
     player = await db_session.get(User, UUID(second_test_user["id"]))
     past = await _make_past_table(db_session, night_stack, host_id=test_user["id"])

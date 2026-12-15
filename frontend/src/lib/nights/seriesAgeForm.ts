@@ -23,7 +23,7 @@ export function mergeSeriesAgeBoundsIntoForm(
   const { seriesMinAge, seriesMaxAge } = bounds;
   const needsAge =
     seriesMinAge != null || seriesMaxAge != null;
-  let next: NightTableFormValues = { ...form };
+  const next: NightTableFormValues = { ...form };
   if (needsAge) {
     next.useAgeLimit = true;
   }

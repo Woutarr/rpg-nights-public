@@ -364,7 +364,7 @@ async def test_second_mail_only_after_user_opens_thread(
                 )
                 == 0
             )
-            await mark_discussion_seen(db_session, table.id, player.id)
+            await mark_discussion_seen(db_session, table.id, player.id, now=hour_two)
             await db_session.commit()
             await _add_post(
                 db_session,

@@ -1,6 +1,8 @@
-"""Renderer tests for non-open-seat message types."""
+"""Renderer tests for org message types."""
 from datetime import date
 from uuid import uuid4
+
+import pytest
 
 from app.domain.messaging.enums import MessageType
 from app.services.messaging.digest_types import (
@@ -29,3 +31,13 @@ def test_cancellation_render_en():
     assert parts
     assert "Cancelled" in parts[0]
     assert "D&D One Shot" in parts[0]
+
+@pytest.mark.parametrize("style", ["whatsapp", "discord", "telegram"])
+def test_open_seat_digest_renders_pluralised_header(style):
+    from tests.services.test_digest_renderer import _sample_digest
+
+    one = render_org_message(_sample_digest(1), languages=["en"], style=style)
+    assert one and "The following table opened up today:" in one[0]
+
+    two = render_org_message(_sample_digest(2), languages=["nl"], style=style)
+    assert two and "De volgende tafels zijn vandaag vrijgekomen:" in two[0]

@@ -18,6 +18,7 @@ from app.domain.night.entity import (
 from app.domain.organization.entity import Organization, OrganizationMembership
 from app.domain.shared.entity import (
     NightBookingStatus,
+    NightOccurrencePlayerVisibility,
     NightOccurrenceStatus,
     NightTableStatus,
     OrganizationMembershipRole,
@@ -58,6 +59,9 @@ async def _seed_night_stack(db: AsyncSession, org: Organization, gm: User) -> Ni
         starts_at=starts,
         ends_at=starts + timedelta(hours=4),
         status=NightOccurrenceStatus.SCHEDULED.value,
+        # "now + 2 days" rarely lands on the series weekday; force it bookable so
+        # these tests do not depend on which day they run.
+        player_visibility=NightOccurrencePlayerVisibility.OPEN.value,
     )
     db.add(occ)
     await db.flush()

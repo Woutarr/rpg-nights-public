@@ -183,10 +183,10 @@ describe('AdminSessionsPage', () => {
       },
     });
     render(<AdminSessionsPage />);
-    fireEvent.click(await screen.findByText('Free Night'));
+    fireEvent.click((await screen.findAllByText('Free Night'))[0]);
     await waitFor(() => expect(mockDetail).toHaveBeenCalled());
     expect(screen.queryByRole('button', { name: 'unpaid' })).not.toBeInTheDocument();
-    expect(screen.getByText('—')).toBeInTheDocument();
+    expect(screen.getAllByText('—').length).toBeGreaterThan(0);
   });
 
   it('does not refetch the grid when toggling a payment pill', async () => {

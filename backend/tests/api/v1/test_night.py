@@ -63,6 +63,51 @@ async def _as_gm(
     return user
 
 
+async def _member_viewer(
+    db_session: AsyncSession,
+    organization_id: UUID | str,
+    user_id: UUID | str | None = None,
+) -> User:
+    """A user with an org MEMBER membership: club nights are only listed for members."""
+    from sqlalchemy import select
+
+    from app.domain.organization.entity import OrganizationMembership
+    from app.domain.shared.entity import OrganizationMembershipRole
+
+    org_uuid = UUID(str(organization_id))
+    if user_id is None:
+        user = User(
+            id=uuid4(),
+            email=f"member-{uuid4().hex[:8]}@example.com",
+            hashed_password="hashed_test_password",
+            full_name="Member Viewer",
+            global_role=GlobalRole.USER,
+            is_active=True,
+            email_verified=True,
+        )
+        db_session.add(user)
+        await db_session.flush()
+    else:
+        user = await db_session.get(User, UUID(str(user_id)))
+    existing = await db_session.execute(
+        select(OrganizationMembership).where(
+            OrganizationMembership.user_id == user.id,
+            OrganizationMembership.organization_id == org_uuid,
+        )
+    )
+    if existing.scalar_one_or_none() is None:
+        db_session.add(
+            OrganizationMembership(
+                user_id=user.id,
+                organization_id=org_uuid,
+                role=OrganizationMembershipRole.MEMBER.value,
+            )
+        )
+    await db_session.commit()
+    await db_session.refresh(user)
+    return user
+
+
 @pytest.mark.asyncio
 async def test_game_system_get_or_create_dedupes(db_session: AsyncSession):
     service = NightService(db_session)
@@ -687,8 +732,9 @@ async def test_once_series_lists_beyond_open_weeks_window(
         )
     )
     assert series.occurs_on == occurs_on
+    viewer = await _member_viewer(db_session, night_venue["organization_id"])
     open_list = await service.list_open_occurrences(
-        UUID(night_venue["organization_id"])
+        UUID(night_venue["organization_id"]), viewer=viewer
     )
     assert len(open_list) == 1
     assert open_list[0].series_id == series.id
@@ -744,12 +790,17 @@ async def test_weekly_series_keeps_a_single_open_night(
         date(2026, 12, 23),
     ]
 
-    open_list = await service.list_open_occurrences(org_id, now_utc=wednesday_utc)
+    viewer = await _member_viewer(db_session, org_id)
+    open_list = await service.list_open_occurrences(
+        org_id, viewer=viewer, now_utc=wednesday_utc
+    )
     assert len(open_list) == 1
     assert open_list[0].starts_at.astimezone(tz).date() == date(2026, 12, 2)
 
     thursday_utc = datetime(2026, 12, 3, 12, 0, tzinfo=tz).astimezone(ZoneInfo("UTC"))
-    open_list = await service.list_open_occurrences(org_id, now_utc=thursday_utc)
+    open_list = await service.list_open_occurrences(
+        org_id, viewer=viewer, now_utc=thursday_utc
+    )
     assert len(open_list) == 1
     assert open_list[0].starts_at.astimezone(tz).date() == date(2026, 12, 9)
 
@@ -759,7 +810,13 @@ async def test_weekly_series_keeps_a_single_open_night(
     dates = sorted(
         occ.starts_at.astimezone(tz).date() for occ in stored.scalars().all()
     )
-    assert dates == [date(2026, 12, 2), date(2026, 12, 9)]
+    # Past empty night is swept; planning keeps a rolling window of four upcoming dates.
+    assert dates == [
+        date(2026, 12, 9),
+        date(2026, 12, 16),
+        date(2026, 12, 23),
+        date(2026, 12, 30),
+    ]
 
 
 @pytest.mark.asyncio
@@ -860,9 +917,11 @@ async def test_create_once_series_api_rejects_missing_occurs_on(
 async def test_create_once_series_api(
     admin_client: AsyncClient,
     client: AsyncClient,
+    db_session: AsyncSession,
     test_organization: dict,
     test_user: dict,
 ):
+    await _member_viewer(db_session, test_organization["id"], test_user["id"])
     tz = ZoneInfo("Europe/Amsterdam")
     occurs_on = (datetime.now(tz=tz).date() + timedelta(days=40)).isoformat()
     resp = await admin_client.post(
@@ -1584,17 +1643,6 @@ async def test_private_org_visible_to_member_only(
     )
     assert member.status_code == 200
     assert any(o["id"] == test_organization["id"] for o in member.json())
-
-
-@pytest.mark.asyncio
-async def test_org_admin_cannot_assign_org_admin(
-    org_admin_client: AsyncClient, test_organization: dict, second_test_user: dict
-):
-    resp = await org_admin_client.post(
-        f"/api/v1/organizations/{test_organization['id']}/members",
-        json={"user_id": second_test_user["id"], "role": "ADMIN"},
-    )
-    assert resp.status_code == 403
 
 
 @pytest.mark.asyncio

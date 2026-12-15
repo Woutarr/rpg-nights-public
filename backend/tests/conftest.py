@@ -110,6 +110,29 @@ async def db_session(test_engine) -> AsyncGenerator[AsyncSession, None]:
         await session.rollback()
 
 
+@pytest.fixture(autouse=True)
+def _background_sessions_use_test_engine(request, monkeypatch):
+    """Point code that opens its own session (background email tasks, email log)
+    at the per-test engine.
+
+    The app-wide engine pools asyncpg connections across tests, and each test runs
+    on its own event loop, which intermittently fails with
+    "another operation is in progress".
+    """
+    if "db_session" not in request.fixturenames:
+        return
+    engine = request.getfixturevalue("test_engine")
+    session_factory = async_sessionmaker(
+        bind=engine, class_=AsyncSession, expire_on_commit=False
+    )
+    monkeypatch.setattr(
+        "app.services.night.notifications.AsyncSessionLocal", session_factory
+    )
+    monkeypatch.setattr(
+        "app.services.email_log_service.AsyncSessionLocal", session_factory
+    )
+
+
 @pytest.fixture
 async def client(db_session: AsyncSession) -> AsyncGenerator[AsyncClient, None]:
     async def override_get_db():

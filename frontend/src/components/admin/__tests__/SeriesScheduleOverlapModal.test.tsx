@@ -1,3 +1,6 @@
+// Uses the real next-intl (jest.setup.js mocks it globally).
+jest.unmock('next-intl');
+
 import { fireEvent, render, screen } from '@testing-library/react';
 import { NextIntlClientProvider } from 'next-intl';
 import { SeriesScheduleOverlapModal } from '@/components/admin/SeriesScheduleOverlapModal';
@@ -66,7 +69,7 @@ function renderModal(step: 'warn' | 'confirm' = 'warn') {
 describe('SeriesScheduleOverlapModal', () => {
   it('lists the other series and shared spots', () => {
     renderModal('warn');
-    expect(screen.getByText(/Monthly RPG/)).toBeInTheDocument();
+    expect(screen.getByText('Overlaps with Monthly RPG')).toBeInTheDocument();
     expect(screen.getByText('Hall / Basement / T1')).toBeInTheDocument();
   });
 
