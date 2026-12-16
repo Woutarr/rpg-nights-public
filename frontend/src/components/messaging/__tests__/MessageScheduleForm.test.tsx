@@ -62,4 +62,21 @@ describe('MessageScheduleForm', () => {
     expect(await screen.findByText('dayBeforeHint')).toBeInTheDocument();
     expect(screen.queryByLabelText('cadence')).not.toBeInTheDocument();
   });
+
+  it('tells same-named WhatsApp groups apart', async () => {
+    (messagingApi.getMessage as jest.Mock).mockResolvedValue({
+      data: { ...baseSchedule, channels: ['WHATSAPP'] },
+    });
+    const group = { name: 'Club', isCommunityAnnounce: true, selfIsAdmin: true };
+    (messagingApi.listWhatsAppGroups as jest.Mock).mockResolvedValueOnce({
+      data: {
+        candidates: [
+          { ...group, jid: '1@g.us', participantCount: 4 },
+          { ...group, jid: '2@g.us', participantCount: 9 },
+        ],
+      },
+    });
+    render(<MessageScheduleForm organizationId="org-1" messageType="AVAILABLE_SESSIONS" />);
+    expect(await screen.findAllByRole('option', { name: 'duplicateGroup' })).toHaveLength(2);
+  });
 });

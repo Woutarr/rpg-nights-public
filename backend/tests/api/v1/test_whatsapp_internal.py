@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import settings
 from app.core.crypto import decrypt_secret
 from app.domain.messaging.enums import IntegrationStatus, MessageChannel
-from app.domain.messaging.schemas import WhatsAppLinkStart
+from app.domain.messaging.schemas import WhatsAppGroupCandidate, WhatsAppLinkStart
 from app.domain.user.entity import User
 from app.infrastructure.messaging_repository import MessagingRepository
 from app.services.messaging.whatsapp_integration_service import (
@@ -249,3 +249,10 @@ async def test_start_link_keeps_connected_session(
 
     await db_session.refresh(integration)
     assert integration.secret_encrypted
+
+
+def test_group_candidate_keeps_participant_count():
+    candidate = WhatsAppGroupCandidate.model_validate(
+        {"jid": "1@g.us", "name": "Club", "participantCount": 40}
+    )
+    assert candidate.model_dump()["participantCount"] == 40

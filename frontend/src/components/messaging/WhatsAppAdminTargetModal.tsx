@@ -2,6 +2,7 @@
 
 import { FormEvent, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { whatsAppGroupOptions } from '@/lib/whatsappGroups';
 import { Button, Input, Modal, Select } from '@/components/ui';
 import {
   messagingAdminApi,
@@ -29,6 +30,7 @@ export function WhatsAppAdminTargetModal({
   onSaved,
 }: WhatsAppAdminTargetModalProps) {
   const t = useTranslations('Messaging.adminOverview');
+  const tMessaging = useTranslations('Messaging');
   const [sendTime, setSendTime] = useState('15:00');
   const [groups, setGroups] = useState<WhatsAppGroupCandidate[]>([]);
   const [selectedJid, setSelectedJid] = useState('');
@@ -87,7 +89,7 @@ export function WhatsAppAdminTargetModal({
           value={selectedJid}
           onChange={(e) => setSelectedJid(e.target.value)}
           placeholder={t('chooseGroup')}
-          options={groups.map((g) => ({ value: g.jid, label: g.name }))}
+          options={whatsAppGroupOptions(groups, (parts) => tMessaging('duplicateGroup', parts))}
         />
         {error ? <p className="text-sm text-red-600">{error}</p> : null}
         <Button type="submit" disabled={busy}>

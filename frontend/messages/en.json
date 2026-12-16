@@ -1131,6 +1131,7 @@
     "discordWebhookTarget": "Discord webhook",
     "chooseDiscordWebhook": "Choose webhook…",
     "whatsappGroupTarget": "WhatsApp group",
+    "duplicateGroup": "{name} ({count} members, ID …{id})",
     "chooseWhatsappGroup": "Choose group…",
     "telegramChatTarget": "Telegram chat",
     "chooseTelegramChat": "Choose chat…",

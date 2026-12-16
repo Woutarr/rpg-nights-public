@@ -24,3 +24,12 @@ test("admin check normalizes device suffix", () => {
   );
   assert.equal(g.selfIsAdmin, true);
 });
+test("classifyGroup counts participants", () => {
+  const g = classifyGroup(
+    "1@g.us",
+    "Announce",
+    [{ id: "31612345678@s.whatsapp.net" }, { id: "31600000000@s.whatsapp.net" }],
+    "31612345678@s.whatsapp.net",
+  );
+  assert.equal(g.participantCount, 2);
+});

@@ -336,6 +336,7 @@ export interface WhatsAppGroupCandidate {
   isCommunityAnnounce: boolean;
   linkedParent?: string | null;
   selfIsAdmin: boolean;
+  participantCount?: number;
 }
 
 export interface WhatsAppGroupList {

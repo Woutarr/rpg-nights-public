@@ -1161,6 +1161,7 @@
     "discordWebhookTarget": "Discord-webhook",
     "chooseDiscordWebhook": "Kies webhook…",
     "whatsappGroupTarget": "WhatsApp-groep",
+    "duplicateGroup": "{name} ({count} leden, ID …{id})",
     "chooseWhatsappGroup": "Kies groep…",
     "telegramChatTarget": "Telegram-chat",
     "chooseTelegramChat": "Kies chat…",
