@@ -42,6 +42,9 @@ async def award_due_session_credits(db: AsyncSession) -> int:
                 continue
             org_cache[org_id] = org
         org = org_cache[org_id]
+        if org.archived_at is not None:
+            # Left unmarked so the credit is awarded if the organisation is restored.
+            continue
         if not org.gm_credits_enabled or org.gm_credit_per_session <= 0:
             table.close_credit_awarded = True
             continue

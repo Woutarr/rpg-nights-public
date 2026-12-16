@@ -44,18 +44,30 @@ class OrganizationMembershipService:
         user_id: UUID,
         roles: Optional[set[str]] = None,
     ) -> set[UUID]:
-        query = select(OrganizationMembership.organization_id).where(
-            OrganizationMembership.user_id == user_id
+        query = (
+            select(OrganizationMembership.organization_id)
+            .join(
+                Organization,
+                Organization.id == OrganizationMembership.organization_id,
+            )
+            .where(
+                OrganizationMembership.user_id == user_id,
+                Organization.archived_at.is_(None),
+            )
         )
         if roles is not None:
             query = query.where(OrganizationMembership.role.in_(roles))
         result = await self.db.execute(query)
         return set(result.scalars().all())
 
+    async def is_archived(self, organization_id: UUID) -> bool:
+        organization = await self.db.get(Organization, organization_id)
+        return organization is not None and organization.archived_at is not None
+
     async def can_view_org_nights(
         self, user: Optional[User], organization: Organization
     ) -> bool:
-        if user is None:
+        if user is None or organization.archived_at is not None:
             return False
         if user.global_role == GlobalRole.SUPER_ADMIN:
             return True
@@ -65,12 +77,16 @@ class OrganizationMembershipService:
     async def can_host_night_for_org(self, user: User, organization_id: UUID) -> bool:
         if user.global_role == GlobalRole.SUPER_ADMIN:
             return False
+        if await self.is_archived(organization_id):
+            return False
         membership = await self.get_membership(user.id, organization_id)
         return membership is not None and membership.role in HOST_ROLES
 
     async def can_manage_org(self, user: User, organization_id: UUID) -> bool:
         if user.global_role == GlobalRole.SUPER_ADMIN:
             return True
+        if await self.is_archived(organization_id):
+            return False
         membership = await self.get_membership(user.id, organization_id)
         return (
             membership is not None
@@ -79,7 +95,9 @@ class OrganizationMembershipService:
 
     async def admin_organization_ids(self, user: User) -> set[UUID]:
         if user.global_role == GlobalRole.SUPER_ADMIN:
-            result = await self.db.execute(select(Organization.id))
+            result = await self.db.execute(
+                select(Organization.id).where(Organization.archived_at.is_(None))
+            )
             return set(result.scalars().all())
         return await self.user_org_ids(
             user.id, {OrganizationMembershipRole.ADMIN.value}
@@ -103,6 +121,8 @@ class OrganizationMembershipService:
     async def can_collect_payments_for_org(
         self, user: User, organization_id: UUID
     ) -> bool:
+        if await self.is_archived(organization_id):
+            return False
         if user.global_role == GlobalRole.SUPER_ADMIN:
             return True
         membership = await self.get_membership(user.id, organization_id)
@@ -259,7 +279,10 @@ class OrganizationMembershipService:
                 Organization,
                 Organization.id == OrganizationMembership.organization_id,
             )
-            .where(OrganizationMembership.user_id == user_id)
+            .where(
+                OrganizationMembership.user_id == user_id,
+                Organization.archived_at.is_(None),
+            )
             .order_by(Organization.name)
         )
         return list(result.all())

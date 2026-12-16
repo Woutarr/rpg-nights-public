@@ -11,6 +11,7 @@ erDiagram
         int max_waitlist "default 99"
         string timezone
         uuid icon_media_id "nullable, no FK (avoids media/user/org cycle)"
+        datetime archived_at "nullable; hidden while set, purgeable after 90 days"
         datetime created_at
         datetime updated_at
     }

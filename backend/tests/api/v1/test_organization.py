@@ -177,8 +177,10 @@ class TestUpdateOrganization:
 class TestDeleteOrganization:
     """Tests for DELETE /api/v1/organizations/{id}"""
 
-    async def test_delete_success(self, admin_client: AsyncClient):
-        """Delete returns 204 No Content."""
+    async def test_delete_active_organisation_is_rejected(
+        self, admin_client: AsyncClient
+    ):
+        """Only long-archived organisations can be deleted."""
         payload = {
             "name": "To Delete",
             "slug": "delete-test",
@@ -186,18 +188,21 @@ class TestDeleteOrganization:
         create_response = await admin_client.post("/api/v1/organizations/", json=payload)
         org_id = create_response.json()["id"]
 
-        response = await admin_client.delete(f"/api/v1/organizations/{org_id}")
+        response = await admin_client.delete(
+            f"/api/v1/organizations/{org_id}", params={"confirm_slug": "delete-test"}
+        )
 
-        assert response.status_code == 204
-
+        assert response.status_code == 409
         get_response = await admin_client.get(f"/api/v1/organizations/{org_id}")
-        assert get_response.status_code == 404
+        assert get_response.status_code == 200
 
     async def test_delete_not_found(self, admin_client: AsyncClient):
         """Delete non-existent organization returns 404."""
         fake_id = "00000000-0000-0000-0000-000000000000"
 
-        response = await admin_client.delete(f"/api/v1/organizations/{fake_id}")
+        response = await admin_client.delete(
+            f"/api/v1/organizations/{fake_id}", params={"confirm_slug": "nope"}
+        )
 
         assert response.status_code == 404
 

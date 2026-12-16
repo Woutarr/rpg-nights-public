@@ -83,7 +83,10 @@ class WhatsAppAdminService:
         )
 
     async def overview(self) -> List[MessagingOverviewRow]:
-        orgs = await self.db.execute(select(Organization).order_by(Organization.name))
+        orgs = await self.db.execute(
+            select(Organization)
+            .where(Organization.archived_at.is_(None))
+            .order_by(Organization.name))
         organizations = list(orgs.scalars().all())
         rows: list[MessagingOverviewRow] = []
         for org in organizations:

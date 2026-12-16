@@ -54,7 +54,7 @@ async def list_public_organizations(
     """List public organisations for global sign-up (id, name, slug only)."""
     query = (
         select(Organization)
-        .where(Organization.is_public.is_(True))
+        .where(Organization.is_public.is_(True), Organization.archived_at.is_(None))
         .order_by(Organization.name)
         .offset(skip)
         .limit(limit)
@@ -123,9 +123,12 @@ async def list_organizations(
     current_user: User = Depends(require_admin),
     skip: int = 0,
     limit: int = 100,
+    include_archived: bool = False,
 ):
     """List organisations (admin). Org admins see only their organisation."""
     query = select(Organization).order_by(Organization.name)
+    if not (include_archived and current_user.global_role == GlobalRole.SUPER_ADMIN):
+        query = query.where(Organization.archived_at.is_(None))
     if current_user.global_role != GlobalRole.SUPER_ADMIN:
         svc = OrganizationMembershipService(db)
         org_ids = await svc.admin_organization_ids(current_user)
@@ -182,6 +185,14 @@ async def get_organization(
     organization = result.scalar_one_or_none()
 
     if not organization:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Organization not found",
+        )
+
+    if organization.archived_at is not None and (
+        current_user is None or current_user.global_role != GlobalRole.SUPER_ADMIN
+    ):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Organization not found",
@@ -245,6 +256,63 @@ async def update_organization(
     await db.refresh(organization)
 
     return organization_to_read(organization)
+
+
+async def _record_lifecycle_action(
+    db: AsyncSession, actor: User, action: str, organization: Organization
+) -> None:
+    await AuditService(db).record_platform_action(
+        actor_id=actor.id,
+        action=action,
+        entity_type="organization",
+        entity_id=organization.id,
+        new_data={"name": organization.name, "slug": organization.slug},
+    )
+
+
+@router.post("/{organization_id}/archive", response_model=OrganizationRead)
+async def archive_organization(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_super_admin),
+):
+    """Hide an organisation while keeping its data (super admin only)."""
+    service = OrganizationService(db)
+    organization = await service.archive(await service.get_or_404(organization_id))
+    await _record_lifecycle_action(db, current_user, "ARCHIVE", organization)
+    await db.commit()
+    await db.refresh(organization)
+    return organization_to_read(organization)
+
+
+@router.post("/{organization_id}/restore", response_model=OrganizationRead)
+async def restore_organization(
+    organization_id: UUID,
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_super_admin),
+):
+    """Bring an archived organisation back (super admin only)."""
+    service = OrganizationService(db)
+    organization = await service.restore(await service.get_or_404(organization_id))
+    await _record_lifecycle_action(db, current_user, "RESTORE", organization)
+    await db.commit()
+    await db.refresh(organization)
+    return organization_to_read(organization)
+
+
+@router.delete("/{organization_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def purge_organization(
+    organization_id: UUID,
+    confirm_slug: str = Query(...),
+    db: AsyncSession = Depends(get_db),
+    current_user: User = Depends(require_super_admin),
+):
+    """Permanently delete a long-archived organisation (super admin only)."""
+    service = OrganizationService(db)
+    organization = await service.get_or_404(organization_id)
+    await service.purge(organization, confirm_slug, current_user)
+    await _record_lifecycle_action(db, current_user, "PURGE", organization)
+    await db.commit()
 
 
 @router.patch("/{organization_id}/public", response_model=OrganizationRead)
@@ -445,36 +513,6 @@ async def delete_organization_icon(
     await db.commit()
     await db.refresh(organization)
     return organization_to_read(organization)
-
-
-@router.delete("/{organization_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_organization(
-    organization_id: UUID,
-    db: AsyncSession = Depends(get_db),
-    current_user: User = Depends(require_super_admin),
-):
-    """Delete an organization (super admin only)."""
-    result = await db.execute(
-        select(Organization).where(Organization.id == organization_id)
-    )
-    organization = result.scalar_one_or_none()
-
-    if not organization:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Organization not found",
-        )
-
-    await AuditService(db).record_platform_action(
-        actor_id=current_user.id,
-        action="DELETE",
-        entity_type="organization",
-        entity_id=organization_id,
-        old_data={"name": organization.name, "slug": organization.slug},
-        new_data=None,
-    )
-    await db.delete(organization)
-    await db.commit()
 
 
 def _membership_service(db: AsyncSession = Depends(get_db)) -> OrganizationMembershipService:

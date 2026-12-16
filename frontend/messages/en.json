@@ -952,7 +952,21 @@
       "makePublic": "Make public",
       "makePrivate": "Make private",
       "created": "Organisation created",
-      "timezone": "Event timezone"
+      "timezone": "Event timezone",
+      "showArchived": "Show archived",
+      "archive": "Archive",
+      "archiveTitle": "Archive {name}?",
+      "archiveWarning": "The organisation disappears for everyone except super admins, and its messages stop. Players with upcoming bookings are not emailed. You can restore it later.",
+      "archived": "Organisation archived",
+      "archivedBadge": "Archived",
+      "deletableFrom": "Can be deleted from {date}",
+      "restore": "Restore",
+      "restored": "Organisation restored",
+      "deletePermanently": "Delete permanently",
+      "deleteTitle": "Permanently delete {name}?",
+      "deleteWarning": "This removes its venues, series, sessions, bookings, GM credits and messaging setup. It cannot be undone. Export any payment records you need first.",
+      "typeSlug": "Type {slug} to confirm",
+      "deleted": "Organisation permanently deleted"
     },
     "stats": {
       "totalUsers": "Total Users",

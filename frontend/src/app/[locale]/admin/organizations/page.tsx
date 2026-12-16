@@ -1,15 +1,17 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useLocale, useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/routing';
 import { useAuth } from '@/contexts/AuthContext';
 import { useActiveOrg } from '@/contexts/ActiveOrgContext';
 import { organizationsApi, Organization, OrganizationCreate } from '@/lib/api/endpoints/organizations';
-import { Button, Card, Input, Modal, Select } from '@/components/ui';
+import { Badge, Button, Card, Checkbox, Input, Modal, Select } from '@/components/ui';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { DataGrid, type DataGridColumn } from '@/components/ui/DataGrid';
 import { downloadCsvRows } from '@/lib/csv';
 import { filterRowsBySearch, paginateRows, sortRows } from '@/lib/clientList';
+import { formatDate } from '@/lib/utils';
 import { TIMEZONE_OPTIONS } from '@/lib/timezones';
 import { InviteLinkButton } from '@/components/organizations/InviteLinkButton';
 import { useToast } from '@/contexts/ToastContext';
@@ -20,8 +22,9 @@ export default function AdminOrganizationsPage() {
   const t = useTranslations('SuperAdmin.organizations');
   const tMsg = useTranslations('Messaging');
   const tc = useTranslations('Common');
-  const { user } = useAuth();
-  const { setActiveOrgBySlug } = useActiveOrg();
+  const locale = useLocale();
+  const { user, refreshUser } = useAuth();
+  const { setActiveOrgBySlug, refreshOrganizations } = useActiveOrg();
   const router = useRouter();
   const { showSuccess, showError } = useToast();
 
@@ -33,6 +36,10 @@ export default function AdminOrganizationsPage() {
   const [sort, setSort] = useState('name');
   const [skip, setSkip] = useState(0);
   const [pageSize, setPageSize] = useState(25);
+  const [showArchived, setShowArchived] = useState(false);
+  const [toArchive, setToArchive] = useState<Organization | null>(null);
+  const [toPurge, setToPurge] = useState<Organization | null>(null);
+  const [confirmSlug, setConfirmSlug] = useState('');
 
   const [form, setForm] = useState<OrganizationCreate>({
     name: '',
@@ -49,10 +56,10 @@ export default function AdminOrganizationsPage() {
 
   const load = useCallback(async () => {
     setLoading(true);
-    const res = await organizationsApi.listAdmin();
+    const res = await organizationsApi.listAdmin(showArchived);
     if (res.data) setOrganizations(res.data);
     setLoading(false);
-  }, []);
+  }, [showArchived]);
 
   useEffect(() => {
     load();
@@ -76,6 +83,35 @@ export default function AdminOrganizationsPage() {
     closeModal();
     load();
   };
+
+  const runLifecycleAction = useCallback(
+    async (
+      request: () => Promise<{ error?: { message: string } | null }>,
+      done: string
+    ) => {
+      setIsSubmitting(true);
+      const res = await request();
+      setIsSubmitting(false);
+      if (res.error) {
+        showError(res.error.message);
+        return;
+      }
+      showSuccess(done);
+      setToArchive(null);
+      setToPurge(null);
+      setConfirmSlug('');
+      // The header switcher and memberships must drop or regain the organisation.
+      refreshOrganizations();
+      await Promise.all([refreshUser(), load()]);
+    },
+    [load, refreshOrganizations, refreshUser, showError, showSuccess]
+  );
+
+  const restoreOrg = useCallback(
+    (org: Organization) =>
+      runLifecycleAction(() => organizationsApi.restore(org.id), t('restored')),
+    [runLifecycleAction, t]
+  );
 
   const filteredOrgs = useMemo(() => {
     const needle = filterRowsBySearch(
@@ -108,25 +144,62 @@ export default function AdminOrganizationsPage() {
             <p className="text-sm text-slate-500">
               {org.slug} · {org.timezone}
             </p>
+            {org.archived_at && org.purge_available_at ? (
+              <div className="mt-1 flex items-center gap-2 flex-wrap">
+                <Badge variant="warning" size="sm">
+                  {t('archivedBadge')}
+                </Badge>
+                <span className="text-xs text-slate-500">
+                  {t('deletableFrom', { date: formatDate(org.purge_available_at, locale) })}
+                </span>
+              </div>
+            ) : null}
           </div>
         ),
       },
       {
         id: 'actions',
         header: t('colActions'),
-        cell: (org) => (
-          <div className="flex items-center gap-2 flex-wrap">
-            <InviteLinkButton slug={org.slug} />
-            <Link href="/admin/messaging/channels" onClick={() => setActiveOrgBySlug(org.slug)}>
-              <Button type="button" variant="secondary" size="sm">
-                {tMsg('orgSettingsWhatsappLink')}
+        cell: (org) =>
+          org.archived_at ? (
+            <div className="flex items-center gap-2 flex-wrap">
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                disabled={isSubmitting}
+                onClick={() => restoreOrg(org)}
+              >
+                {t('restore')}
               </Button>
-            </Link>
-          </div>
-        ),
+              <Button
+                type="button"
+                variant="danger"
+                size="sm"
+                disabled={
+                  !org.purge_available_at || new Date(org.purge_available_at) > new Date()
+                }
+                onClick={() => setToPurge(org)}
+              >
+                {t('deletePermanently')}
+              </Button>
+            </div>
+          ) : (
+            <div className="flex items-center gap-2 flex-wrap">
+              <InviteLinkButton slug={org.slug} />
+              <Link href="/admin/messaging/channels" onClick={() => setActiveOrgBySlug(org.slug)}>
+                <Button type="button" variant="secondary" size="sm">
+                  {tMsg('orgSettingsWhatsappLink')}
+                </Button>
+              </Link>
+              <Button type="button" variant="ghost" size="sm" onClick={() => setToArchive(org)}>
+                {t('archive')}
+              </Button>
+            </div>
+          ),
       },
     ];
-  }, [t, tMsg, setActiveOrgBySlug]);
+  }, [t, tMsg, setActiveOrgBySlug, locale, isSubmitting, restoreOrg]);
 
   if (user?.global_role !== 'SUPER_ADMIN') {
     return null;
@@ -167,6 +240,14 @@ export default function AdminOrganizationsPage() {
             {t('downloadCsv')}
           </Button>
         </div>
+        <Checkbox
+          label={t('showArchived')}
+          checked={showArchived}
+          onChange={(e) => {
+            setShowArchived(e.target.checked);
+            setSkip(0);
+          }}
+        />
         {loading ? (
           <p className="text-slate-600 dark:text-slate-300">{tc('loading')}</p>
         ) : (
@@ -193,6 +274,48 @@ export default function AdminOrganizationsPage() {
           />
         )}
       </Card>
+
+      <ConfirmDialog
+        isOpen={toArchive !== null}
+        onClose={() => setToArchive(null)}
+        onConfirm={() => {
+          if (!toArchive) return;
+          runLifecycleAction(() => organizationsApi.archive(toArchive.id), t('archived'));
+        }}
+        title={t('archiveTitle', { name: toArchive?.name ?? '' })}
+        message={t('archiveWarning')}
+        confirmLabel={t('archive')}
+        cancelLabel={tc('cancel')}
+        isLoading={isSubmitting}
+      />
+
+      <ConfirmDialog
+        isOpen={toPurge !== null}
+        onClose={() => {
+          setToPurge(null);
+          setConfirmSlug('');
+        }}
+        onConfirm={() => {
+          if (!toPurge) return;
+          runLifecycleAction(
+            () => organizationsApi.purge(toPurge.id, confirmSlug),
+            t('deleted')
+          );
+        }}
+        title={t('deleteTitle', { name: toPurge?.name ?? '' })}
+        message={t('deleteWarning')}
+        confirmLabel={t('deletePermanently')}
+        cancelLabel={tc('cancel')}
+        variant="danger"
+        isLoading={isSubmitting}
+        confirmDisabled={confirmSlug !== toPurge?.slug}
+      >
+        <Input
+          label={t('typeSlug', { slug: toPurge?.slug ?? '' })}
+          value={confirmSlug}
+          onChange={(e) => setConfirmSlug(e.target.value)}
+        />
+      </ConfirmDialog>
 
       <Modal
         isOpen={showCreateModal}

@@ -37,6 +37,8 @@ export interface ActiveOrgContextType {
   selectableOrgs: SelectableOrg[];
   switcherValue: string;
   setActiveOrgBySlug: (slug: string) => void;
+  /** Reload the super admin organisation list, e.g. after archiving one. */
+  refreshOrganizations: () => void;
   isOrgPlatformAdminForActive: boolean;
   canAccessAdmin: boolean;
   canCollectPayments: boolean;
@@ -77,6 +79,12 @@ export function ActiveOrgProvider({ children }: { children: ReactNode }) {
     setStoredSlug(readStoredOrgSlug());
   }, []);
 
+  const [orgListVersion, setOrgListVersion] = useState(0);
+  const refreshOrganizations = useCallback(
+    () => setOrgListVersion((version) => version + 1),
+    []
+  );
+
   useEffect(() => {
     if (!isAuthenticated || !isSuperAdmin) {
       setAllOrgs([]);
@@ -91,7 +99,7 @@ export function ActiveOrgProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, [isAuthenticated, isSuperAdmin]);
+  }, [isAuthenticated, isSuperAdmin, orgListVersion]);
 
   useEffect(() => {
     if (!isAuthenticated) {
@@ -281,6 +289,7 @@ export function ActiveOrgProvider({ children }: { children: ReactNode }) {
     selectableOrgs,
     switcherValue,
     setActiveOrgBySlug,
+    refreshOrganizations,
     isOrgPlatformAdminForActive,
     canAccessAdmin,
     canCollectPayments,

@@ -202,7 +202,12 @@ class MessagingRepository:
 
     async def list_all_enabled_schedules(self) -> List[OrgMessageSchedule]:
         result = await self.db.execute(
-            select(OrgMessageSchedule).where(OrgMessageSchedule.enabled.is_(True))
+            select(OrgMessageSchedule)
+            .join(Organization, Organization.id == OrgMessageSchedule.organization_id)
+            .where(
+                OrgMessageSchedule.enabled.is_(True),
+                Organization.archived_at.is_(None),
+            )
         )
         return list(result.scalars().all())
 
@@ -275,10 +280,13 @@ class MessagingRepository:
 
     async def list_due_retries(self, now_utc: datetime) -> List[OrgMessageRun]:
         result = await self.db.execute(
-            select(OrgMessageRun).where(
+            select(OrgMessageRun)
+            .join(Organization, Organization.id == OrgMessageRun.organization_id)
+            .where(
                 OrgMessageRun.outcome == RunOutcome.RETRYING.value,
                 OrgMessageRun.next_attempt_at.isnot(None),
                 OrgMessageRun.next_attempt_at <= now_utc,
+                Organization.archived_at.is_(None),
             )
         )
         return list(result.scalars().all())
