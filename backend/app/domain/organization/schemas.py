@@ -149,6 +149,10 @@ class OrganizationMemberRead(BaseModel):
     role: OrganizationMembershipRole
     membership_id: UUID
     can_collect_payments: bool = False
+    # Account created by invitation and not yet activated by the user.
+    invite_pending: bool = False
+    # True only on the add-member response when this request sent an invitation.
+    invited: bool = False
 
     model_config = ConfigDict(from_attributes=True)
 

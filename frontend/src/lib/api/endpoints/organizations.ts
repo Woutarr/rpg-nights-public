@@ -183,4 +183,8 @@ export interface OrganizationMember {
   full_name?: string | null;
   role: OrganizationMemberRole;
   can_collect_payments?: boolean;
+  /** Account was created by invitation and not activated yet. */
+  invite_pending?: boolean;
+  /** Set on the add-member response when an invitation email was sent. */
+  invited?: boolean;
 }

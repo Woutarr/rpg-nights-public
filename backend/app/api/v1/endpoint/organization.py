@@ -5,7 +5,7 @@ from typing import List, Optional
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_current_active_user, get_current_user_optional
@@ -34,9 +34,10 @@ from app.domain.user.entity import User
 from app.services.night_service import NightService
 from app.services.organization import OrganizationService
 from app.services.organization_icon_service import OrganizationIconService
+from app.services.admin_user_service import AdminUserService
 from app.services.audit_service import AuditService
 from app.services.organization_membership import OrganizationMembershipService
-from app.services.password_reset_service import PasswordResetService
+from app.services.password_reset_service import PasswordResetService, is_pending_invite
 from app.services.organization_serialization import (
     organization_to_by_slug_read,
     organization_to_read,
@@ -520,7 +521,7 @@ def _membership_service(db: AsyncSession = Depends(get_db)) -> OrganizationMembe
 
 
 def _member_read(
-    membership, user: User, organization_id: UUID
+    membership, user: User, organization_id: UUID, *, invited: bool = False
 ) -> OrganizationMemberRead:
     return OrganizationMemberRead(
         membership_id=membership.id,
@@ -530,6 +531,8 @@ def _member_read(
         full_name=user.full_name,
         role=OrganizationMembershipRole(membership.role),
         can_collect_payments=bool(membership.can_collect_payments),
+        invite_pending=is_pending_invite(user),
+        invited=invited,
     )
 
 
@@ -561,15 +564,27 @@ async def add_organization_member(
 ):
     await service.assert_can_manage_org(current_user, organization_id)
 
+    invited = False
     if body.user_id:
         user = await db.get(User, body.user_id)
+        if user is None:
+            raise HTTPException(status_code=404, detail="No account found for this user")
+        membership = await service.add_member(organization_id, user, body.role)
     else:
-        result = await db.execute(select(User).where(User.email == body.email))
+        email = str(body.email).strip().lower()
+        result = await db.execute(select(User).where(func.lower(User.email) == email))
         user = result.scalar_one_or_none()
-    if user is None:
-        raise HTTPException(status_code=404, detail="User not found")
-
-    membership = await service.add_member(organization_id, user, body.role)
+        if user is None:
+            # No account yet: invite them; they join with this role once they set a password.
+            user, membership = await AdminUserService(db).invite_to_organization(
+                email,
+                organization_id,
+                body.role,
+                locale=current_user.locale or "en",
+            )
+            invited = True
+        else:
+            membership = await service.add_member(organization_id, user, body.role)
     await AuditService(db).record_org_action(
         actor_id=current_user.id,
         organization_id=organization_id,
@@ -579,10 +594,11 @@ async def add_organization_member(
         new_data={
             "user_id": str(user.id),
             "role": body.role.value,
+            "invited": invited,
         },
     )
     await db.commit()
-    return _member_read(membership, user, organization_id)
+    return _member_read(membership, user, organization_id, invited=invited)
 
 
 @router.patch(

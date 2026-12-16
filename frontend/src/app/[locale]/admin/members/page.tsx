@@ -103,6 +103,11 @@ export default function AdminMembersPage() {
       setFormError(mapped.form ?? (mapped.email ? '' : res.error.message));
       return;
     }
+    showSuccess(
+      res.data?.invited
+        ? t('inviteSent', { email: res.data.email })
+        : t('memberAdded', { email: res.data?.email ?? email.trim() })
+    );
     closeAddModal();
     refreshMembers();
   };
@@ -170,6 +175,11 @@ export default function AdminMembersPage() {
           <div>
             <p className="font-medium text-slate-900 dark:text-white">{m.full_name || m.email}</p>
             <p className="text-sm text-slate-600 dark:text-slate-400">{m.email}</p>
+            {m.invite_pending && (
+              <span className="mt-1 inline-block rounded bg-amber-100 px-2 py-0.5 text-xs font-medium text-amber-800 dark:bg-amber-900/40 dark:text-amber-200">
+                {t('invitePending')}
+              </span>
+            )}
           </div>
         ),
       },
@@ -341,6 +351,7 @@ export default function AdminMembersPage() {
                 }}
                 type="email"
                 autoComplete="email"
+                helperText={emailError ? undefined : t('addMemberHint')}
               />
               <Select
                 name="member-role"

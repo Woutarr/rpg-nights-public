@@ -671,7 +671,11 @@
       "sendPasswordReset": "Send password reset",
       "confirmPasswordResetTitle": "Send password reset email?",
       "confirmPasswordResetMessage": "We will email {name} a link to choose a new password. The link expires in 1 hour.",
-      "passwordResetSent": "Password reset email sent"
+      "passwordResetSent": "Password reset email sent",
+      "addMemberHint": "If they don't have an account yet, we'll email them an invitation.",
+      "inviteSent": "Invitation sent to {email}. They join once they set a password.",
+      "memberAdded": "{email} added",
+      "invitePending": "Invitation pending"
     },
     "nightSeries": "Series",
     "historyNav": "Session history",

@@ -15,7 +15,7 @@ from app.core.i18n import resolve_email_locale, resolve_ui_locale
 from app.core.security import get_password_hash
 from app.core.templates import render_superadmin_created, render_user_invite
 from app.domain.organization.entity import Organization, OrganizationMembership
-from app.domain.shared.entity import GlobalRole
+from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.domain.user.entity import User
 from app.domain.user.schemas import AdminUserInviteCreate, AdminUserRead, SuperAdminCreate
 from app.core.email import EmailMessage, get_email_backend
@@ -251,6 +251,43 @@ class AdminUserService:
             for m, org in rows
         ]
         return AdminUserRead.model_validate(user).model_copy(update={"organizations": orgs})
+
+    async def invite_to_organization(
+        self,
+        email: str,
+        organization_id: UUID,
+        role: OrganizationMembershipRole,
+        locale: str = "en",
+    ) -> tuple[User, OrganizationMembership]:
+        """Create a pending account, email an invite link, and add the org membership.
+
+        Used when an org admin adds someone by email who has no account yet.
+        """
+        email = email.strip().lower()
+        existing = await self.db.execute(select(User).where(func.lower(User.email) == email))
+        if existing.scalar_one_or_none():
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="Email already registered",
+            )
+
+        user = User(
+            email=email,
+            locale=locale or "en",
+            hashed_password=get_password_hash(secrets.token_urlsafe(32)),
+            global_role=GlobalRole.USER,
+            is_active=True,
+            email_verified=False,
+        )
+        self.db.add(user)
+        await self.db.flush()
+        # Send before the membership commit so a failed send leaves nothing behind.
+        await self._send_invite_email(user, locale or "en")
+        membership = await OrganizationMembershipService(self.db).add_member(
+            organization_id, user, role
+        )
+        await self.db.refresh(user)
+        return user, membership
 
     async def resend_invite(self, user_id: UUID) -> None:
         result = await self.db.execute(select(User).where(User.id == user_id))

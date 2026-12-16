@@ -103,6 +103,7 @@ With org **GM** or **ADMIN** membership: suggest and host club night tables for 
 - Org GM hosting capabilities.
 - Cancel night tables in org; close tables (payments, per-org GM credits) where implemented.
 - CRUD venues, rooms, physical tables, series.
+- Add members by email under **Admin → Members**. An email with no account yet gets an invitation (pending account plus accept-invite link); the membership and role apply as soon as they set a password, and the list shows **Invitation pending** until then.
 - Manage org members (including assigning **ADMIN**, **GM**, or **MEMBER**); toggle **Can collect payments** for **GM** / **MEMBER** (org **ADMIN** always collects; flag is locked on in the UI).
 - Copy the organisation signup invite link from **Admin → Members** (players register as **MEMBER** via `/{locale}/{org-slug}/auth/register`).
 - Send a password-reset email to a member via `POST /api/v1/organizations/{id}/members/{user_id}/password-reset` (**Admin → Members**). The user chooses a new password from the link; org admins cannot reset passwords for **SUPER_ADMIN** accounts.

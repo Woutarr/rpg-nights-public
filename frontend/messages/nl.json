@@ -671,7 +671,11 @@
       "sendPasswordReset": "Wachtwoordreset versturen",
       "confirmPasswordResetTitle": "Wachtwoordreset-mail versturen?",
       "confirmPasswordResetMessage": "We sturen {name} een link om een nieuw wachtwoord te kiezen. De link verloopt binnen 1 uur.",
-      "passwordResetSent": "Wachtwoordreset-mail verstuurd"
+      "passwordResetSent": "Wachtwoordreset-mail verstuurd",
+      "addMemberHint": "Heeft deze persoon nog geen account? Dan sturen we een uitnodiging per e-mail.",
+      "inviteSent": "Uitnodiging verstuurd naar {email}. Ze worden lid zodra ze een wachtwoord instellen.",
+      "memberAdded": "{email} toegevoegd",
+      "invitePending": "Uitnodiging openstaand"
     },
     "nightSeries": "Reeksen",
     "historyNav": "Sessiegeschiedenis",

@@ -427,3 +427,130 @@ class TestOrganizationMemberRoleAssignment:
             json={"user_id": second_test_user["id"], "role": "ADMIN"},
         )
         assert response.status_code == 403
+
+
+class TestOrganizationMemberInviteByEmail:
+    """Adding an email with no account invites the person and adds the membership."""
+
+    async def test_unknown_email_creates_invite_and_membership(
+        self,
+        org_admin_client: AsyncClient,
+        test_organization: dict,
+        db_session,
+        monkeypatch,
+    ):
+        from unittest.mock import AsyncMock, MagicMock
+
+        from sqlalchemy import select
+
+        from app.core.config import settings
+        from app.domain.organization.entity import OrganizationMembership
+        from app.domain.user.entity import User
+
+        send = AsyncMock(return_value=True)
+        backend = MagicMock(send=send)
+        monkeypatch.setattr(settings, "EMAIL_ENABLED", True)
+        monkeypatch.setattr(
+            "app.services.admin_user_service.get_email_backend", lambda: backend
+        )
+
+        org_id = test_organization["id"]
+        response = await org_admin_client.post(
+            f"/api/v1/organizations/{org_id}/members",
+            json={"email": "  New.Admin@Example.org ", "role": "ADMIN"},
+        )
+
+        assert response.status_code == 201
+        body = response.json()
+        assert body["invited"] is True
+        assert body["invite_pending"] is True
+        assert body["role"] == "ADMIN"
+        assert body["email"] == "new.admin@example.org"
+
+        user = (
+            await db_session.execute(select(User).where(User.email == "new.admin@example.org"))
+        ).scalar_one()
+        assert user.email_verified is False
+        assert user.invited_at is not None
+        assert user.password_reset_token
+        membership = (
+            await db_session.execute(
+                select(OrganizationMembership).where(OrganizationMembership.user_id == user.id)
+            )
+        ).scalar_one()
+        assert str(membership.organization_id) == org_id
+        assert membership.role == "ADMIN"
+
+        send.assert_awaited_once()
+        message = send.await_args.args[0]
+        assert message.to_email == "new.admin@example.org"
+        assert "accept-invite?token=" in message.body_html
+
+        listed = await org_admin_client.get(f"/api/v1/organizations/{org_id}/members")
+        pending = [m for m in listed.json() if m["email"] == "new.admin@example.org"]
+        assert pending and pending[0]["invite_pending"] is True
+
+    async def test_existing_email_is_added_case_insensitively_without_invite(
+        self,
+        org_admin_client: AsyncClient,
+        test_organization: dict,
+        second_test_user: dict,
+        monkeypatch,
+    ):
+        from unittest.mock import MagicMock
+
+        backend = MagicMock()
+        monkeypatch.setattr(
+            "app.services.admin_user_service.get_email_backend", lambda: backend
+        )
+        org_id = test_organization["id"]
+        response = await org_admin_client.post(
+            f"/api/v1/organizations/{org_id}/members",
+            json={"email": second_test_user["email"].upper(), "role": "GM"},
+        )
+
+        assert response.status_code == 201
+        body = response.json()
+        assert body["invited"] is False
+        assert body["user_id"] == second_test_user["id"]
+        assert body["role"] == "GM"
+        backend.send.assert_not_called()
+
+    async def test_invite_not_allowed_on_other_org(
+        self,
+        org_admin_client: AsyncClient,
+        admin_client: AsyncClient,
+        db_session,
+    ):
+        from sqlalchemy import select
+
+        from app.domain.user.entity import User
+
+        other = await admin_client.post(
+            "/api/v1/organizations/",
+            json={"name": "Other Invite", "slug": "other-org-invite"},
+        )
+        assert other.status_code == 201
+        response = await org_admin_client.post(
+            f"/api/v1/organizations/{other.json()['id']}/members",
+            json={"email": "stranger@example.org", "role": "MEMBER"},
+        )
+        assert response.status_code == 403
+        found = await db_session.execute(
+            select(User).where(User.email == "stranger@example.org")
+        )
+        assert found.scalar_one_or_none() is None
+
+    async def test_unknown_user_id_returns_clear_404(
+        self,
+        org_admin_client: AsyncClient,
+        test_organization: dict,
+    ):
+        from uuid import uuid4
+
+        response = await org_admin_client.post(
+            f"/api/v1/organizations/{test_organization['id']}/members",
+            json={"user_id": str(uuid4()), "role": "MEMBER"},
+        )
+        assert response.status_code == 404
+        assert response.json()["detail"] == "No account found for this user"

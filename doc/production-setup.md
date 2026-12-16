@@ -57,8 +57,9 @@ Start the line with a space to keep it out of shell history (`HISTCONTROL=ignore
 1. Log in. Super Admin accounts must set up two-factor authentication: scan the QR code and store
    the backup codes.
 2. **Admin → Organisations**: create the organisation.
-3. **Admin → Users**: invite the future org admin by email. This needs working SMTP.
-4. **Manage** on that user: add a membership for the organisation with role **ADMIN**.
+3. **Admin → Members** (with the new organisation selected): add the future org admin's email with
+   role **Org admin**. If they have no account yet, they get an invitation email (needs working SMTP)
+   and join with that role once they set a password. The list shows **Invitation pending** until then.
 
 The org admin can then set up venues, series and members, and share the invite link from
 **Admin → Members**.
