@@ -191,19 +191,24 @@ async function openSocket(
         await postEvent(orgId, "logged_out").catch(() => undefined);
         return;
       }
-      const wasLinking = session.public.state === "linking" || Boolean(pairingPhone);
+      // WhatsApp asks for this right after pairing: reopen at once.
+      if (restartRequired) {
+        openSocket(orgId, session, { pairingPhone }).catch((err) => {
+          session.public = {
+            ...preserveLinkingPublic(session),
+            state: "linking",
+            error: err instanceof Error ? err.message : "reconnect failed",
+          };
+        });
+        return;
+      }
+      // `account` is set once a device has been paired; without it the user is still linking.
+      const wasLinking =
+        !state.creds.account &&
+        (session.public.state === "linking" || Boolean(pairingPhone));
       if (wasLinking) {
         session.public = preserveLinkingPublic(session);
         session.public.state = "linking";
-        if (restartRequired) {
-          openSocket(orgId, session, { pairingPhone }).catch((err) => {
-            session.public = {
-              ...preserveLinkingPublic(session),
-              state: "linking",
-              error: err instanceof Error ? err.message : "reconnect failed",
-            };
-          });
-        }
         return;
       }
       session.public = { state: "disconnected" };

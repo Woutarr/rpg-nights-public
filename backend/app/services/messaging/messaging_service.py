@@ -173,7 +173,7 @@ class MessagingService:
             if jid is None or jid == "":
                 schedule.whatsapp_group_jid = None
                 schedule.whatsapp_group_name = None
-            else:
+            elif jid != schedule.whatsapp_group_jid:
                 from app.services.messaging.whatsapp_integration_service import (
                     WhatsAppIntegrationService,
                 )

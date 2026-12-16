@@ -2,6 +2,7 @@ import { createApp } from "./server.js";
 import { config } from "./config.js";
 import { reconnectAllLinked } from "./session-manager.js";
 import { listLinkedOrgs } from "./backend-client.js";
+import { reconnectWhenApiReady } from "./startup.js";
 import pino from "pino";
 
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
@@ -18,13 +19,12 @@ async function bootstrap() {
     log.info({ port: config.port }, "WhatsApp sidecar listening");
   });
 
-  try {
-    const orgIds = await listLinkedOrgs();
-    await reconnectAllLinked(orgIds);
-    log.info({ count: orgIds.length }, "Reconnect pass finished");
-  } catch (err) {
-    log.warn({ err }, "Initial reconnect skipped");
-  }
+  const count = await reconnectWhenApiReady({
+    listOrgs: listLinkedOrgs,
+    reconnect: reconnectAllLinked,
+    onRetry: (err) => log.warn({ err }, "API not ready, retrying reconnect"),
+  });
+  log.info({ count }, "Reconnect pass finished");
 }
 
 bootstrap().catch((err) => {

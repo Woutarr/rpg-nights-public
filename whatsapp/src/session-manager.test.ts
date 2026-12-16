@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import { beforeEach, test } from "node:test";
-import { getSession, logoutSession, sendToGroup, socketDeps, startLink } from "./session-manager.js";
+import {
+  getSession,
+  logoutSession,
+  reconnectAllLinked,
+  sendToGroup,
+  socketDeps,
+  startLink,
+} from "./session-manager.js";
 
 type FakeSocket = { ev: EventEmitter; ended: boolean; end: () => void };
 
@@ -79,4 +86,21 @@ test("logging out from the app reports no event", async () => {
 
   assert.deepEqual(requests, []);
   assert.equal(getSession("org-logout").state, "disconnected");
+});
+
+test("a linked session that drops while reconnecting is retried, not left linking", async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ creds: { account: {} }, keys: [] }))) as typeof fetch;
+  try {
+    await reconnectAllLinked(["org-drop"]);
+    await settle();
+    sockets[0].ev.emit("connection.update", { connection: "close" });
+    await settle();
+
+    assert.equal(getSession("org-drop").state, "disconnected");
+    await logoutSession("org-drop"); // clears the pending retry timer
+  } finally {
+    globalThis.fetch = original;
+  }
 });

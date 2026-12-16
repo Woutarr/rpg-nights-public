@@ -1132,6 +1132,8 @@
     "chooseDiscordWebhook": "Choose webhook…",
     "whatsappGroupTarget": "WhatsApp group",
     "duplicateGroup": "{name} ({count} members, ID …{id})",
+    "savedGroup": "{name} (saved, ID …{id})",
+    "whatsappDisconnected": "WhatsApp is not connected, so other groups cannot be listed.",
     "chooseWhatsappGroup": "Choose group…",
     "telegramChatTarget": "Telegram chat",
     "chooseTelegramChat": "Choose chat…",

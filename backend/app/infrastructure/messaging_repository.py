@@ -345,7 +345,15 @@ class MessagingRepository:
             select(OrgChannelIntegration.organization_id).where(
                 OrgChannelIntegration.channel == MessageChannel.WHATSAPP.value,
                 OrgChannelIntegration.secret_encrypted.isnot(None),
-                OrgChannelIntegration.status == IntegrationStatus.CONNECTED.value,
+                # A failed send or exhausted retries leave a usable session behind;
+                # logging out removes the creds, so dead ones are not listed.
+                OrgChannelIntegration.status.in_(
+                    [
+                        IntegrationStatus.CONNECTED.value,
+                        IntegrationStatus.ERROR.value,
+                        IntegrationStatus.NEEDS_ATTENTION.value,
+                    ]
+                ),
             )
         )
         return list(result.scalars().all())

@@ -79,4 +79,24 @@ describe('MessageScheduleForm', () => {
     render(<MessageScheduleForm organizationId="org-1" messageType="AVAILABLE_SESSIONS" />);
     expect(await screen.findAllByRole('option', { name: 'duplicateGroup' })).toHaveLength(2);
   });
+
+  it('keeps the saved group visible while WhatsApp is disconnected', async () => {
+    (messagingApi.getMessage as jest.Mock).mockResolvedValue({
+      data: {
+        ...baseSchedule,
+        channels: ['WHATSAPP'],
+        whatsapp_group_jid: '1@g.us',
+        whatsapp_group_name: 'Club',
+      },
+    });
+    (messagingApi.listWhatsAppGroups as jest.Mock).mockResolvedValueOnce({
+      error: { message: 'Session not linked' },
+    });
+    render(<MessageScheduleForm organizationId="org-1" messageType="AVAILABLE_SESSIONS" />);
+
+    const option = await screen.findByRole('option', { name: 'savedGroup' });
+    expect(option).toHaveValue('1@g.us');
+    expect(screen.getByLabelText('whatsappGroupTarget')).toHaveValue('1@g.us');
+    expect(screen.getByText('whatsappDisconnected')).toBeInTheDocument();
+  });
 });

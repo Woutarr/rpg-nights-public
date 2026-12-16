@@ -7,10 +7,15 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import settings
 from app.core.crypto import decrypt_secret
-from app.domain.messaging.enums import IntegrationStatus, MessageChannel
-from app.domain.messaging.schemas import WhatsAppGroupCandidate, WhatsAppLinkStart
+from app.domain.messaging.enums import IntegrationStatus, MessageChannel, MessageType
+from app.domain.messaging.schemas import (
+    MessageScheduleUpdate,
+    WhatsAppGroupCandidate,
+    WhatsAppLinkStart,
+)
 from app.domain.user.entity import User
 from app.infrastructure.messaging_repository import MessagingRepository
+from app.services.messaging.messaging_service import MessagingService
 from app.services.messaging.whatsapp_integration_service import (
     WhatsAppIntegrationService,
 )
@@ -256,3 +261,56 @@ def test_group_candidate_keeps_participant_count():
         {"jid": "1@g.us", "name": "Club", "participantCount": 40}
     )
     assert candidate.model_dump()["participantCount"] == 40
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "status, listed",
+    [
+        (IntegrationStatus.CONNECTED, True),
+        (IntegrationStatus.ERROR, True),
+        (IntegrationStatus.NEEDS_ATTENTION, True),
+        (IntegrationStatus.NOT_CONNECTED, False),
+    ],
+)
+async def test_linked_orgs_includes_sessions_to_restore(
+    client: AsyncClient,
+    test_organization: dict,
+    db_session: AsyncSession,
+    status: IntegrationStatus,
+    listed: bool,
+):
+    org_id = test_organization["id"]
+    integration = await _linked_integration(client, db_session, org_id)
+    integration.status = status.value
+    await db_session.commit()
+
+    response = await client.get(
+        "/internal/whatsapp/linked-orgs", headers=_internal_headers()
+    )
+
+    assert (org_id in response.json()["organization_ids"]) is listed
+
+
+@pytest.mark.asyncio
+async def test_unchanged_group_can_be_saved_while_disconnected(
+    test_organization: dict, db_session: AsyncSession, test_user: dict
+):
+    """The form resends the saved group, so it must not require a live session."""
+    org_id = UUID(test_organization["id"])
+    service = MessagingService(db_session)
+    schedule = await service.repo.ensure_schedule(org_id, MessageType.NEW_TABLES)
+    schedule.whatsapp_group_jid = "1@g.us"
+    schedule.whatsapp_group_name = "Club"
+    await db_session.commit()
+
+    user = await db_session.get(User, UUID(test_user["id"]))
+    result = await service.update_message(
+        org_id,
+        MessageType.NEW_TABLES,
+        MessageScheduleUpdate(whatsapp_group_jid="1@g.us", languages=["nl"]),
+        user,
+    )
+
+    assert result.whatsapp_group_name == "Club"
+    assert result.languages == ["nl"]
