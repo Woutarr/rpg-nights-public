@@ -18,6 +18,7 @@ from app.domain.organization.entity import Organization, OrganizationMembership
 from app.domain.shared.entity import GlobalRole, OrganizationMembershipRole
 from app.domain.user.entity import User
 from app.infrastructure.messaging_repository import MessagingRepository
+from app.services.messaging.whatsapp_auth_store import WhatsappAuthStore
 
 logger = logging.getLogger(__name__)
 
@@ -75,6 +76,15 @@ async def handle_whatsapp_sidecar_event(
     if event not in ("disconnected", "logged_out"):
         await db.commit()
         return
+
+    if event == "logged_out":
+        # Unlinking from the app also logs out; that needs no attention.
+        if integration.status == IntegrationStatus.REVOKED.value:
+            return
+        # WhatsApp has invalidated these creds; reusing them never yields a QR code.
+        await WhatsappAuthStore(db).discard_session(organization_id)
+        cfg.pop("phone_number", None)
+        integration.config = dict(cfg)
 
     integration.status = IntegrationStatus.NEEDS_ATTENTION.value
     integration.last_error = f"WhatsApp session {event}"

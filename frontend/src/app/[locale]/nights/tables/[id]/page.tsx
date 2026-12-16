@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { useTranslations, useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/routing';
 import { Button, Card, Badge } from '@/components/ui';
 import { nightsApi, NightTable, NightBooking } from '@/lib/api';
@@ -22,7 +22,6 @@ export default function NightTableDetailPage() {
   const tableId = params.id as string;
   const t = useTranslations('NightTable');
   const tn = useTranslations('Nights');
-  const locale = useLocale();
   const { isAuthenticated, isLoading: authLoading, user } = useAuth();
   const { showSuccess, showError } = useToast();
   const router = useRouter();

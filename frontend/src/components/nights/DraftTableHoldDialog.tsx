@@ -1,6 +1,6 @@
 'use client';
 
-import { useTranslations, useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { ConfirmDialog } from '@/components/ui';
 import { formatDate, formatTime } from '@/lib/utils';
 
@@ -24,7 +24,6 @@ export function DraftTableHoldDialog({
   isLoading = false,
 }: DraftTableHoldDialogProps) {
   const t = useTranslations('Nights');
-  const locale = useLocale();
 
   const holdDate = formatDate(holdEndsAt, organizationTimezone);
   const holdTime = formatTime(holdEndsAt, organizationTimezone);

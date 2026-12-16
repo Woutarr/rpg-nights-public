@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { nightsApi, SessionDiscussion, SessionDiscussionPost } from '@/lib/api';
 import { Button, Checkbox } from '@/components/ui';
 import { UserAvatar } from '@/components/ui/UserAvatar';
@@ -15,11 +15,9 @@ interface SessionDiscussionPanelProps {
 function DiscussionBubble({
   post,
   isOwn,
-  locale,
 }: {
   post: SessionDiscussionPost;
   isOwn: boolean;
-  locale: string;
 }) {
   const time = formatTime(post.created_at);
 
@@ -65,7 +63,6 @@ function DiscussionBubble({
 
 export function SessionDiscussionPanel({ nightTableId }: SessionDiscussionPanelProps) {
   const t = useTranslations('Nights');
-  const locale = useLocale();
   const { user } = useAuth();
   const [thread, setThread] = useState<SessionDiscussion | null>(null);
   const [body, setBody] = useState('');
@@ -186,7 +183,6 @@ export function SessionDiscussionPanel({ nightTableId }: SessionDiscussionPanelP
                 key={post.id}
                 post={post}
                 isOwn={user?.id === post.author_user_id}
-                locale={locale}
               />
             ))
           )}

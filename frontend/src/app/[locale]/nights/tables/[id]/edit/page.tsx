@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Link, useRouter } from '@/i18n/routing';
 import { Button, Card, Select } from '@/components/ui';
 import { nightsApi, NightOccurrence, NightTable } from '@/lib/api';
@@ -38,7 +38,6 @@ export default function EditNightTablePage() {
   const t = useTranslations('NightTable');
   const tn = useTranslations('Nights');
   const tc = useTranslations('Common');
-  const locale = useLocale();
   const router = useRouter();
   const { isAuthenticated, user, isLoading: authLoading } = useAuth();
   const orgSlug = useOptionalOrg()?.slug;

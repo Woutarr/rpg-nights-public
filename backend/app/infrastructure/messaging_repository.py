@@ -389,6 +389,17 @@ class MessagingRepository:
         await self.db.flush()
         return row
 
+    async def delete_whatsapp_key(
+        self, organization_id: UUID, category: str, key_id: str
+    ) -> None:
+        await self.db.execute(
+            delete(WhatsappAuthKey).where(
+                WhatsappAuthKey.organization_id == organization_id,
+                WhatsappAuthKey.category == category,
+                WhatsappAuthKey.key_id == key_id,
+            )
+        )
+
     async def delete_whatsapp_keys(self, organization_id: UUID) -> None:
         await self.db.execute(
             delete(WhatsappAuthKey).where(

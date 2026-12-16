@@ -60,12 +60,20 @@ class WhatsappAuthStore:
         organization_id: UUID,
         category: str,
         key_id: str,
-        value: dict[str, Any],
+        value: Optional[Any],
     ) -> None:
+        if value is None:
+            await self.repo.delete_whatsapp_key(organization_id, category, key_id)
+            return
         encrypted = encrypt_secret(json.dumps(value))
         await self.repo.upsert_whatsapp_key(
             organization_id, category, key_id, encrypted
         )
+
+    async def discard_session(self, organization_id: UUID) -> None:
+        """Drop creds and keys so the next link starts with a fresh QR code."""
+        await self.set_creds(organization_id, None)
+        await self.clear_keys(organization_id)
 
     async def clear_keys(self, organization_id: UUID) -> None:
         await self.repo.delete_whatsapp_keys(organization_id)

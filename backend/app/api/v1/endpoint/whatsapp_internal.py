@@ -34,7 +34,8 @@ class WhatsappCredsBody(BaseModel):
 class WhatsappKeyBody(BaseModel):
     category: str
     key_id: str
-    value: dict[str, Any]
+    # Baileys stores objects and strings; null means "delete this key".
+    value: Optional[Any]
 
 
 class WhatsappEventBody(BaseModel):

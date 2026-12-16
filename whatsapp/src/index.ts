@@ -6,6 +6,12 @@ import pino from "pino";
 
 const log = pino({ level: process.env.LOG_LEVEL || "info" });
 
+// Baileys rejects some internal promises when a connection drops. One org's
+// closed socket must not take down the sidecar.
+process.on("unhandledRejection", (err) => {
+  log.error({ err }, "Unhandled rejection");
+});
+
 async function bootstrap() {
   const app = createApp();
   app.listen(config.port, () => {
