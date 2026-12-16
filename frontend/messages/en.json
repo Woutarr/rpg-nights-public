@@ -318,7 +318,9 @@
     "noPlayersYet": "No players yet",
     "cancelTable": "Cancel table",
     "confirmCancelTable": "Cancel this table? Players will be notified by losing their booking.",
-    "tableCancelled": "Table cancelled"
+    "tableCancelled": "Table cancelled",
+    "birthDateRequired": "This table has an age limit. Add your birth date in your account settings to book a seat.",
+    "goToAccountSettings": "Go to account settings"
   },
   "Nights": {
     "title": "Game nights",

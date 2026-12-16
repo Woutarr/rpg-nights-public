@@ -14,6 +14,7 @@ interface NightBookingButtonProps {
   onCancelBooking?: () => Promise<void>;
   isLoading?: boolean;
   currentUserId?: string | null;
+  hasBirthDate?: boolean;
 }
 
 export function NightBookingButton({
@@ -24,6 +25,7 @@ export function NightBookingButton({
   onCancelBooking,
   isLoading = false,
   currentUserId,
+  hasBirthDate,
 }: NightBookingButtonProps) {
   const t = useTranslations('NightTable');
   const [showCancel, setShowCancel] = useState(false);
@@ -116,6 +118,22 @@ export function NightBookingButton({
           isLoading={isLoading}
         />
       </>
+    );
+  }
+
+  const hasAgeLimit = table.min_age != null || table.max_age != null;
+
+  if (hasBirthDate === false && hasAgeLimit && (canBook || canJoinWaitlist)) {
+    return (
+      <div
+        role="status"
+        className="space-y-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900 dark:border-amber-700 dark:bg-amber-950 dark:text-amber-100"
+      >
+        <p>{t('birthDateRequired')}</p>
+        <Link href="/my/settings" className="inline-block font-medium underline">
+          {t('goToAccountSettings')}
+        </Link>
+      </div>
     );
   }
 

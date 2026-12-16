@@ -318,7 +318,9 @@
     "noPlayersYet": "Nog geen spelers",
     "cancelTable": "Tafel annuleren",
     "confirmCancelTable": "Deze tafel annuleren? Spelers verliezen hun reservering.",
-    "tableCancelled": "Tafel geannuleerd"
+    "tableCancelled": "Tafel geannuleerd",
+    "birthDateRequired": "Voor deze tafel geldt een leeftijdsgrens. Vul je geboortedatum in bij je accountinstellingen om een plek te boeken.",
+    "goToAccountSettings": "Naar accountinstellingen"
   },
   "Nights": {
     "title": "Spelavonden",
