@@ -1,10 +1,7 @@
-function localeTag(locale?: string): string | undefined {
-  if (!locale) return undefined;
-  return locale === 'nl' ? 'nl-NL' : locale === 'en' ? 'en-US' : locale;
-}
+import { formatDate, formatTime } from '@/lib/utils';
 
 /**
- * Compact history panel datetime: "Sat 1 Jan 2020 · 19:00–23:00" in org timezone.
+ * Compact history panel datetime: "Sat 04/01/2020 · 19:00–23:00" in org timezone.
  */
 export function formatSessionOccurrenceWindow(
   startsAt: string,
@@ -12,25 +9,10 @@ export function formatSessionOccurrenceWindow(
   timeZone?: string,
   locale?: string
 ): string {
-  const tag = localeTag(locale);
-  const start = new Date(startsAt);
-  const datePart = new Intl.DateTimeFormat(tag, {
+  const weekday = new Intl.DateTimeFormat(locale === 'nl' ? 'nl-NL' : 'en-GB', {
     weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
     timeZone: timeZone || undefined,
-  }).format(start);
-
-  const timeFmt = new Intl.DateTimeFormat(tag, {
-    hour: '2-digit',
-    minute: '2-digit',
-    timeZone: timeZone || undefined,
-  });
-  const startTime = timeFmt.format(start);
-  if (!endsAt) {
-    return `${datePart} · ${startTime}`;
-  }
-  const endTime = timeFmt.format(new Date(endsAt));
-  return `${datePart} · ${startTime}–${endTime}`;
+  }).format(new Date(startsAt));
+  const start = `${weekday} ${formatDate(startsAt, timeZone)} · ${formatTime(startsAt, timeZone)}`;
+  return endsAt ? `${start}–${formatTime(endsAt, timeZone)}` : start;
 }

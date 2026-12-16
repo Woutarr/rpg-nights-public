@@ -1,6 +1,6 @@
 'use client';
 
-import { useLocale, useTranslations } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { Link } from '@/i18n/routing';
 import { Badge, Card } from '@/components/ui';
 import type { HomePreviewTable } from '@/lib/api/endpoints/organizations';
@@ -19,7 +19,6 @@ export function HomePreviewTableCard({
   orgTimezone,
   previewOnly = false,
 }: HomePreviewTableCardProps) {
-  const locale = useLocale();
   const t = useTranslations('Nights');
   const tTable = useTranslations('NightTable');
   const tHome = useTranslations('Home');
@@ -28,11 +27,7 @@ export function HomePreviewTableCard({
   const isFull = available <= 0;
   const when =
     table.occurrence_starts_at &&
-    `${formatDate(table.occurrence_starts_at, locale, orgTimezone)} · ${formatTime(
-      table.occurrence_starts_at,
-      locale,
-      orgTimezone
-    )}`;
+    `${formatDate(table.occurrence_starts_at, orgTimezone)} · ${formatTime(table.occurrence_starts_at, orgTimezone)}`;
 
   const inner = (
     <Card variant={previewOnly ? 'default' : 'interactive'} className="h-full flex flex-col">

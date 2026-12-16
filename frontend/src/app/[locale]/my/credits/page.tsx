@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDate } from '@/lib/utils';
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/routing';
@@ -209,7 +210,7 @@ export default function MyCreditsPage() {
                 {history.map((row, idx) => (
                   <li key={idx} className="text-sm border-b pb-2" style={{ borderColor: 'var(--color-border)' }}>
                     <span className="text-muted mr-2">
-                      {new Date(row.date).toLocaleDateString()}
+                      {formatDate(row.date)}
                     </span>
                     {row.label}
                   </li>

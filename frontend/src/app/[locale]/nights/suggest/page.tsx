@@ -326,7 +326,7 @@ export default function SuggestNightTablePage() {
 
   const occurrenceOptions = occurrences.map((o) => ({
     value: o.id,
-    label: `${formatDate(o.starts_at, locale, o.organization_timezone)} · ${formatTime(o.starts_at, locale, o.organization_timezone)}`,
+    label: `${formatDate(o.starts_at, o.organization_timezone)} · ${formatTime(o.starts_at, o.organization_timezone)}`,
   }));
 
   if (superAdminBlocked) return null;

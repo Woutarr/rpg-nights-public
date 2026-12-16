@@ -470,6 +470,8 @@
     "frequencyMonthly": "Monthly",
     "frequencyOnce": "One-off",
     "startDate": "Start date",
+    "editSeries": "Edit series",
+    "closeSeriesEditor": "Close",
     "deleteSeries": "Delete series",
     "deleteSeriesConfirmTitle": "Delete “{name}”?",
     "deleteSeriesConfirmUnused": "This series has no sessions. It will be removed permanently.",

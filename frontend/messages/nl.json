@@ -522,6 +522,8 @@
     "changeLocation": "Wijzigen",
     "tableSeats": "{count, plural, one {# speler} other {# spelers}}",
     "startDate": "Startdatum",
+    "editSeries": "Reeks bewerken",
+    "closeSeriesEditor": "Sluiten",
     "deleteSeries": "Reeks verwijderen",
     "deleteSeriesConfirmTitle": "“{name}” verwijderen?",
     "deleteSeriesConfirmUnused": "Deze reeks heeft geen sessies en wordt definitief verwijderd.",

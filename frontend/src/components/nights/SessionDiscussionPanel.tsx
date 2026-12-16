@@ -21,7 +21,7 @@ function DiscussionBubble({
   isOwn: boolean;
   locale: string;
 }) {
-  const time = formatTime(post.created_at, locale);
+  const time = formatTime(post.created_at);
 
   if (isOwn) {
     return (

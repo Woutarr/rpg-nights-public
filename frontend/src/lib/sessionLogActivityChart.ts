@@ -61,7 +61,7 @@ export function formatPeriodLabel(periodStart: string, grain: ChartGrain): strin
   const d = new Date(`${periodStart}T12:00:00`);
   if (Number.isNaN(d.getTime())) return periodStart;
   if (grain === 'monthly') {
-    return d.toLocaleDateString(undefined, { month: 'short', year: '2-digit' });
+    return d.toLocaleDateString('en-GB', { month: '2-digit', year: 'numeric' });
   }
-  return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+  return d.toLocaleDateString('en-GB', { day: '2-digit', month: '2-digit' });
 }

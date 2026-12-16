@@ -14,17 +14,9 @@ import {
   type NightHistoryItem,
 } from '@/lib/api/endpoints/nights';
 import { SessionHistoryDetail } from '@/components/nights/SessionHistoryDetail';
-import { cn } from '@/lib/utils';
+import { cn, formatDateTime } from '@/lib/utils';
 
 const PAGE_SIZE = 20;
-
-function formatWhen(iso: string, timeZone?: string) {
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone: timeZone || undefined,
-  }).format(new Date(iso));
-}
 
 type Tab = 'upcoming' | 'played' | 'hosted';
 
@@ -146,7 +138,7 @@ export default function MyHistoryPage() {
                   <p className="font-medium text-slate-900 dark:text-white">{b.table_title}</p>
                   <p className="text-sm text-slate-600 dark:text-slate-300">
                     {b.organization_name} ·{' '}
-                    {formatWhen(b.occurrence_starts_at, b.organization_timezone)}
+                    {formatDateTime(b.occurrence_starts_at, b.organization_timezone)}
                   </p>
                   <p className="text-sm text-slate-500">
                     {b.status === 'WAITING_LIST' ? t('statusWaitlist') : t('statusConfirmed')}
@@ -206,7 +198,7 @@ export default function MyHistoryPage() {
                     <p className="font-medium text-slate-900 dark:text-white">{row.title}</p>
                     <p className="text-sm text-slate-600 dark:text-slate-300 mt-1">
                       {row.organization_name} ·{' '}
-                      {formatWhen(row.occurrence_starts_at, row.organization_timezone)}
+                      {formatDateTime(row.occurrence_starts_at, row.organization_timezone)}
                     </p>
                     {row.game_system_name && (
                       <p className="text-sm text-slate-500 dark:text-slate-400 mt-0.5">

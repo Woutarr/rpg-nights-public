@@ -9,38 +9,35 @@ export function cn(...inputs: ClassValue[]): string {
 }
 
 /**
- * Format a date for display.
+ * Format a date as dd/mm/yyyy.
  */
-export function formatDate(
-  date: string | Date,
-  locale: string = 'nl',
-  timeZone?: string
-): string {
+export function formatDate(date: string | Date, timeZone?: string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  const tag = locale === 'nl' ? 'nl-NL' : 'en-US';
-  return d.toLocaleDateString(tag, {
-    day: 'numeric',
-    month: 'long',
+  return d.toLocaleDateString('en-GB', {
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
     ...(timeZone ? { timeZone } : {}),
   });
 }
 
 /**
- * Format a time for display.
+ * Format a time on a 24-hour clock.
  */
-export function formatTime(
-  date: string | Date,
-  locale: string = 'nl',
-  timeZone?: string
-): string {
+export function formatTime(date: string | Date, timeZone?: string): string {
   const d = typeof date === 'string' ? new Date(date) : date;
-  const tag = locale === 'nl' ? 'nl-NL' : 'en-US';
-  return d.toLocaleTimeString(tag, {
+  return d.toLocaleTimeString('en-GB', {
     hour: '2-digit',
     minute: '2-digit',
     ...(timeZone ? { timeZone } : {}),
   });
+}
+
+/**
+ * Format as dd/mm/yyyy HH:mm.
+ */
+export function formatDateTime(date: string | Date, timeZone?: string): string {
+  return `${formatDate(date, timeZone)} ${formatTime(date, timeZone)}`;
 }
 
 /**
@@ -64,5 +61,5 @@ export function formatRelativeTime(
   if (diffHours < 24) return rtf.format(-diffHours, 'hour');
   if (diffDays < 7) return rtf.format(-diffDays, 'day');
 
-  return formatDate(d, locale);
+  return formatDate(d);
 }

@@ -26,8 +26,8 @@ export function DraftTableHoldDialog({
   const t = useTranslations('Nights');
   const locale = useLocale();
 
-  const holdDate = formatDate(holdEndsAt, locale, organizationTimezone);
-  const holdTime = formatTime(holdEndsAt, locale, organizationTimezone);
+  const holdDate = formatDate(holdEndsAt, organizationTimezone);
+  const holdTime = formatTime(holdEndsAt, organizationTimezone);
 
   return (
     <ConfirmDialog

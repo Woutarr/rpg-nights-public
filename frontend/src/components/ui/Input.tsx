@@ -2,6 +2,7 @@
 
 import { forwardRef, InputHTMLAttributes, useState } from 'react';
 import { cn } from '@/lib/utils';
+import { DateInput } from './DateInput';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -14,6 +15,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     const [showPassword, setShowPassword] = useState(false);
     const isPassword = type === 'password';
     const inputId = id || props.name;
+    const Field = type === 'date' ? DateInput : 'input';
 
     return (
       <div className="w-full">
@@ -26,7 +28,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
           </label>
         )}
         <div className="relative">
-          <input
+          <Field
             ref={ref}
             id={inputId}
             type={isPassword && showPassword ? 'text' : type}

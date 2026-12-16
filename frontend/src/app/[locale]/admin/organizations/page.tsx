@@ -150,7 +150,7 @@ export default function AdminOrganizationsPage() {
                   {t('archivedBadge')}
                 </Badge>
                 <span className="text-xs text-slate-500">
-                  {t('deletableFrom', { date: formatDate(org.purge_available_at, locale) })}
+                  {t('deletableFrom', { date: formatDate(org.purge_available_at) })}
                 </span>
               </div>
             ) : null}

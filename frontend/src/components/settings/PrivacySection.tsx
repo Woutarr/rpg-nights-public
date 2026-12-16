@@ -1,7 +1,8 @@
 'use client';
 
+import { formatDate } from '@/lib/utils';
 import { useState } from 'react';
-import { useTranslations, useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useAuth } from '@/contexts/AuthContext';
 import { Button, Checkbox } from '@/components/ui';
 import { userApi } from '@/lib/api/endpoints/user';
@@ -9,7 +10,6 @@ import { useToast } from '@/contexts/ToastContext';
 
 export function PrivacySection() {
   const t = useTranslations('Settings');
-  const locale = useLocale();
   const { user, refreshUser } = useAuth();
   const { showError, showSuccess } = useToast();
   const [exporting, setExporting] = useState(false);
@@ -20,14 +20,9 @@ export function PrivacySection() {
     user?.discussion_email_default !== false
   );
 
-  const formatDate = (dateString: string | null) => {
+  const acceptedOn = (dateString: string | null) => {
     if (!dateString) return t('notAccepted');
-    const date = new Date(dateString);
-    return date.toLocaleDateString(locale, {
-      year: 'numeric',
-      month: 'long',
-      day: 'numeric',
-    });
+    return formatDate(dateString);
   };
 
   return (
@@ -37,7 +32,7 @@ export function PrivacySection() {
         <p className="text-sm" style={{ color: 'var(--color-text-secondary)' }}>
           {t('privacyAcceptedOn')}:{' '}
           <span className="font-medium" style={{ color: 'var(--color-text-primary)' }}>
-            {formatDate(user?.privacy_accepted_at ?? null)}
+            {acceptedOn(user?.privacy_accepted_at ?? null)}
           </span>
         </p>
       </div>

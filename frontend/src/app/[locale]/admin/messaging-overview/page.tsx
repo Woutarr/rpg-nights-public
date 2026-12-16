@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDate } from '@/lib/utils';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useRouter } from '@/i18n/routing';
@@ -88,7 +89,7 @@ export default function MessagingOverviewPage() {
                   row.whatsapp_ui_status,
                   row.discord_enabled ? row.discord_status : t('discordOff'),
                   row.last_digest_date
-                    ? `${row.last_digest_date} (${row.last_digest_outcome})`
+                    ? `${formatDate(row.last_digest_date)} (${row.last_digest_outcome})`
                     : '',
                 ]),
                 'messaging-overview.csv'
@@ -152,7 +153,7 @@ export default function MessagingOverviewPage() {
                   </td>
                   <td>
                     {row.last_digest_date
-                      ? `${row.last_digest_date} (${row.last_digest_outcome})`
+                      ? `${formatDate(row.last_digest_date)} (${row.last_digest_outcome})`
                       : '—'}
                   </td>
                   <td className="py-2">

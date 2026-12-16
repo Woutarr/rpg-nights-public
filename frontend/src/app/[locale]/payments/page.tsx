@@ -100,7 +100,7 @@ export default function PaymentsPage() {
     const tz = night.organization_timezone;
     return night.dates.map((opt) => ({
       value: opt.date,
-      label: `${formatDate(opt.starts_at, locale, tz)} · ${formatTime(opt.starts_at, locale, tz)}`,
+      label: `${formatDate(opt.starts_at, tz)} · ${formatTime(opt.starts_at, tz)}`,
     }));
   }, [night?.dates, night?.organization_timezone, locale]);
 

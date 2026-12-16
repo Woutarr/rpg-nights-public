@@ -288,9 +288,7 @@ def format_datetime(
 
     if tz_name:
         dt = dt.astimezone(ZoneInfo(tz_name))
-    if locale in ("fr", "nl"):
-        return dt.strftime("%d/%m/%Y"), dt.strftime("%H:%M")
-    return dt.strftime("%B %d, %Y"), dt.strftime("%I:%M %p")
+    return dt.strftime("%d/%m/%Y"), dt.strftime("%H:%M")
 
 
 def render_email_template(

@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateTime } from '@/lib/utils';
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
@@ -365,7 +366,7 @@ export default function AdminUsersPage() {
         hideUntilXl: true,
         cell: (user) => (
           <span style={{ color: 'var(--color-text-muted)' }}>
-            {user.last_login ? new Date(user.last_login).toLocaleString() : '—'}
+            {user.last_login ? formatDateTime(user.last_login) : '—'}
           </span>
         ),
       },

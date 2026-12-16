@@ -124,7 +124,8 @@ describe('AdminNightSeriesPage', () => {
       data: { id: 'series-1', player_payments_enabled: false },
     });
     render(<AdminNightSeriesPage />);
-    const checkbox = await screen.findByLabelText('playerPaymentsEnabled');
+    fireEvent.click(await screen.findByText('editSeries'));
+    const checkbox = screen.getByLabelText('playerPaymentsEnabled');
     fireEvent.click(checkbox);
     await waitFor(() =>
       expect(updateSeries).toHaveBeenCalledWith('series-1', {
@@ -149,7 +150,31 @@ describe('AdminNightSeriesPage', () => {
     const today = new Date();
     const pad = (n: number) => String(n).padStart(2, '0');
     expect(screen.getByLabelText('startDate')).toHaveValue(
-      `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
+      `${pad(today.getDate())}/${pad(today.getMonth() + 1)}/${today.getFullYear()}`
     );
+  });
+
+  it('closes the series settings after saving or on close', async () => {
+    (nightsApi.updateSeries as jest.Mock).mockResolvedValue({ data: { id: 'series-1' } });
+    render(<AdminNightSeriesPage />);
+    expect(await screen.findByText('editSeries')).toBeInTheDocument();
+    expect(screen.queryByText('seriesLocationsLabel')).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('editSeries'));
+    fireEvent.click(screen.getByText('editSeriesSchedule'));
+    fireEvent.click(screen.getByText('saveSeriesSchedule'));
+    await waitFor(() =>
+      expect(screen.queryByText('seriesLocationsLabel')).not.toBeInTheDocument()
+    );
+
+    fireEvent.click(screen.getByText('editSeries'));
+    fireEvent.click(screen.getByText('save'));
+    await waitFor(() =>
+      expect(screen.queryByText('seriesLocationsLabel')).not.toBeInTheDocument()
+    );
+
+    fireEvent.click(screen.getByText('editSeries'));
+    fireEvent.click(screen.getByText('closeSeriesEditor'));
+    expect(screen.queryByText('seriesLocationsLabel')).not.toBeInTheDocument();
   });
 });

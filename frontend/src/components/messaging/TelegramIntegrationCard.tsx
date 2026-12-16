@@ -1,5 +1,6 @@
 'use client';
 
+import { formatDateTime } from '@/lib/utils';
 import { FormEvent, useCallback, useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Badge, Button, Card, Checkbox, Input } from '@/components/ui';
@@ -335,14 +336,14 @@ export function TelegramIntegrationCard({ organizationId }: TelegramIntegrationC
 
       {integration?.last_success_at && (
         <p className="text-xs text-slate-500 dark:text-slate-400">
-          {t('lastSuccess', { time: new Date(integration.last_success_at).toLocaleString() })}
+          {t('lastSuccess', { time: formatDateTime(integration.last_success_at) })}
         </p>
       )}
       {integration?.last_error && (
         <p className="text-xs text-red-600 dark:text-red-400">
           {t('lastError', {
             time: integration.last_error_at
-              ? new Date(integration.last_error_at).toLocaleString()
+              ? formatDateTime(integration.last_error_at)
               : '—',
             message: integration.last_error,
           })}

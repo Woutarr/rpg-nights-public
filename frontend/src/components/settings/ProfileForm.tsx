@@ -49,6 +49,8 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
 
   const {
     register,
+    setValue,
+    watch,
     handleSubmit,
     formState: { errors, isSubmitting },
   } = useForm<ProfileFormData>({
@@ -158,7 +160,9 @@ export function ProfileForm({ onSuccess }: ProfileFormProps) {
       />
 
       <Input
-        {...register('birth_date')}
+        name="birth_date"
+        value={watch('birth_date') ?? ''}
+        onChange={(e) => setValue('birth_date', e.target.value, { shouldDirty: true, shouldValidate: true })}
         type="date"
         label={t('birthDate')}
         helperText={t('birthDateHelper')}

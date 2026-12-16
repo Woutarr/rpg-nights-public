@@ -61,6 +61,8 @@ A series is the repeating (or one-off) night players see under **Game nights**.
 - **Dates open for players** (1–4): how many upcoming dates in that series are visible automatically.
 - **Players pay for sessions in this series**.
 
+**Edit series** opens a series' settings: dates open for players, payments, schedule and venues. The panel closes when you save the schedule or venues, or when you press **Close**. Dates are entered as dd/mm/yyyy.
+
 **Manage dates** on an existing series:
 
 - **Cancel date** cancels that occurrence and its published tables. Players are notified.

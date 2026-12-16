@@ -130,6 +130,7 @@ export default function AdminNightSeriesPage() {
   const [createStartTime, setCreateStartTime] = useState('19:00');
   const [createEndTime, setCreateEndTime] = useState('23:00');
   const [existingConflicts, setExistingConflicts] = useState<SeriesScheduleConflict[]>([]);
+  const [openSeriesId, setOpenSeriesId] = useState<string | null>(null);
   const [editingScheduleId, setEditingScheduleId] = useState<string | null>(null);
   const [scheduleFrequency, setScheduleFrequency] = useState<NightSeriesFrequency>('WEEKLY');
   const [scheduleWeekday, setScheduleWeekday] = useState('2');
@@ -235,6 +236,11 @@ export default function AdminNightSeriesPage() {
     setScheduleStartsOn(s.starts_on ?? '');
     setScheduleStartTime(timeInputFromApi(s.local_start_time));
     setScheduleEndTime(timeInputFromApi(s.local_end_time));
+  };
+
+  const closeSeriesEditor = () => {
+    setOpenSeriesId(null);
+    setEditingScheduleId(null);
   };
 
   const conflictsForSeries = (seriesId: string) =>
@@ -350,6 +356,7 @@ export default function AdminNightSeriesPage() {
       return;
     }
     setOverlapUi(null);
+    closeSeriesEditor();
     showSuccess(t('seriesLocationsSaved'));
     void load();
   };
@@ -388,7 +395,7 @@ export default function AdminNightSeriesPage() {
       return;
     }
     setOverlapUi(null);
-    setEditingScheduleId(null);
+    closeSeriesEditor();
     showSuccess(t('seriesScheduleSaved'));
     void load();
   };
@@ -630,6 +637,7 @@ export default function AdminNightSeriesPage() {
       <div className="space-y-3">
         {visibleSeries.map((s) => {
           const isExpanded = expandedSeriesId === s.id;
+          const isEditing = openSeriesId === s.id;
           const visibleCount = seriesVisibleCounts[s.id] ?? '1';
           const seriesConflicts = conflictsForSeries(s.id);
           return (
@@ -641,7 +649,7 @@ export default function AdminNightSeriesPage() {
                       {s.name}
                       <span className="ml-2 font-normal text-slate-500 dark:text-slate-400">
                         {s.frequency.toLowerCase()}
-                        {s.frequency === 'ONCE' && s.occurs_on ? ` · ${s.occurs_on}` : ''}
+                        {s.frequency === 'ONCE' && s.occurs_on ? ` · ${formatDate(s.occurs_on)}` : ''}
                         {' · '}
                         {timeInputFromApi(s.local_start_time)}–{timeInputFromApi(s.local_end_time)}
                       </span>
@@ -656,8 +664,11 @@ export default function AdminNightSeriesPage() {
                         })}
                       </p>
                     ) : null}
-                    <Card.Description className="mt-2">{t('visibleDatesHint')}</Card.Description>
+                    {isEditing ? (
+                      <Card.Description className="mt-2">{t('visibleDatesHint')}</Card.Description>
+                    ) : null}
                   </div>
+                  {isEditing ? (
                   <div className="flex flex-col gap-1 sm:items-end shrink-0">
                     <span className="text-xs font-medium text-slate-500 dark:text-slate-400">
                       {t('visibleDatesLabel')}
@@ -686,7 +697,10 @@ export default function AdminNightSeriesPage() {
                       ))}
                     </div>
                   </div>
+                  ) : null}
                 </div>
+                {isEditing ? (
+                  <>
                 <Checkbox
                   label={t('playerPaymentsEnabled')}
                   checked={seriesPlayerPaymentsEnabled[s.id] ?? s.player_payments_enabled !== false}
@@ -816,6 +830,17 @@ export default function AdminNightSeriesPage() {
                     {tCommon('save')}
                   </Button>
                 </div>
+                  </>
+                ) : null}
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="mr-2"
+                  onClick={() => (isEditing ? closeSeriesEditor() : setOpenSeriesId(s.id))}
+                >
+                  {isEditing ? t('closeSeriesEditor') : t('editSeries')}
+                </Button>
                 <Button
                   type="button"
                   size="sm"

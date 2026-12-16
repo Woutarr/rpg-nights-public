@@ -25,9 +25,7 @@ RenderStyle = Literal["whatsapp", "discord", "telegram"]
 
 
 def _format_date(lang: str, iso_date) -> str:
-    if lang == "nl":
-        return iso_date.strftime("%d-%m-%Y")
-    return iso_date.strftime("%Y-%m-%d")
+    return iso_date.strftime("%d/%m/%Y")
 
 
 def _cancellation_lines(digest: OrgMessageDigest, lang: str) -> List[str]:
