@@ -52,7 +52,8 @@ A series is the repeating (or one-off) night players see under **Game nights**.
 **Create series** with:
 
 - **Frequency**: weekly, every other week, monthly, or one-off.
-- **Anchor date**, weekday, or monthly rule (same day of month, or first/second/third/fourth/last weekday).
+- Weekday, or monthly rule (same day of month, or first/second/third/fourth/last weekday).
+- **Start date** (today unless you change it): no nights are scheduled before it. An every-other-week series starts on the first matching weekday from this date. A one-off series only has its date.
 - **Start time** and **end time** in the club timezone.
 - Optional series **minimum age** and **maximum age** (hosts can only tighten these on a table).
 - **Venues for this series**: all organisation venues, or selected tables only.
@@ -65,7 +66,9 @@ A series is the repeating (or one-off) night players see under **Game nights**.
 - **Cancel date** cancels that occurrence and its published tables. Players are notified.
 - **Restore date** puts back tables and seats that were cancelled with that date, where that is still possible.
 - **Close** a venue, a single room, or one physical table on that date (nested under each venue).
-- **Edit schedule** to change frequency, weekday, or start/end time.
+- **Edit schedule** to change frequency, weekday, start date, or start/end time. Moving the start date later removes empty nights before it; nights that already have tables stay.
+
+**Delete series** asks for confirmation. A series that never had a table is removed completely. Otherwise no new nights are scheduled, upcoming tables and bookings are cancelled and the people affected are emailed, and past sessions stay in history. This cannot be undone.
 
 Dates the club has not opened yet show as **Not open yet**. On each date you can **Show to players**, **Hide from players**, or **Follow series** again after an override.
 

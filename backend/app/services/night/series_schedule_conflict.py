@@ -40,7 +40,7 @@ SCHEDULE_LOCATION_FIELDS = frozenset(
         "weekday",
         "day_of_month",
         "occurs_on",
-        "anchor_date",
+        "starts_on",
         "week_of_month",
         "room_table_ids",
     }
@@ -104,7 +104,7 @@ def series_snapshot(
         "weekday": series.weekday,
         "day_of_month": series.day_of_month,
         "occurs_on": series.occurs_on,
-        "anchor_date": series.anchor_date,
+        "starts_on": series.starts_on,
         "week_of_month": series.week_of_month,
         "locations_restricted": series.locations_restricted,
     }
@@ -379,7 +379,10 @@ async def find_conflicts_for_candidate(
         return []
 
     all_series = await db.execute(
-        select(NightSeries).where(NightSeries.organization_id == org_id)
+        select(NightSeries).where(
+            NightSeries.organization_id == org_id,
+            NightSeries.deleted_at.is_(None),
+        )
     )
     others = [
         s for s in all_series.scalars().all() if candidate.id is None or s.id != candidate.id
@@ -733,7 +736,10 @@ async def list_org_conflicts(
     db: AsyncSession, organization_id: UUID
 ) -> list[dict]:
     result = await db.execute(
-        select(NightSeries).where(NightSeries.organization_id == organization_id)
+        select(NightSeries).where(
+            NightSeries.organization_id == organization_id,
+            NightSeries.deleted_at.is_(None),
+        )
     )
     all_conflicts: list[dict] = []
     seen_pairs: set[tuple[str, str]] = set()

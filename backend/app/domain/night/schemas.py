@@ -84,7 +84,7 @@ class NightSeriesCreate(BaseModel):
     weekday: Optional[int] = Field(None, ge=0, le=6)
     day_of_month: Optional[int] = Field(None, ge=1, le=31)
     week_of_month: Optional[int] = Field(None, ge=-1, le=4)
-    anchor_date: Optional[date] = None
+    starts_on: Optional[date] = None
     occurs_on: Optional[date] = None
     waitlist_enabled: bool = True
     visible_occurrence_count: int = Field(default=1, ge=1, le=4)
@@ -110,10 +110,8 @@ class NightSeriesCreate(BaseModel):
             if self.weekday is None:
                 raise ValueError("weekday is required for weekly series")
         elif self.frequency == NightSeriesFrequency.BIWEEKLY:
-            if self.weekday is None or self.anchor_date is None:
-                raise ValueError("weekday and anchor_date are required for biweekly series")
-            if self.anchor_date.weekday() != self.weekday:
-                raise ValueError("anchor_date must fall on the series weekday")
+            if self.weekday is None:
+                raise ValueError("weekday is required for biweekly series")
         elif self.frequency == NightSeriesFrequency.MONTHLY:
             if self.week_of_month is not None:
                 if self.weekday is None:
@@ -134,7 +132,7 @@ class NightSeriesUpdate(BaseModel):
     weekday: Optional[int] = Field(None, ge=0, le=6)
     day_of_month: Optional[int] = Field(None, ge=1, le=31)
     occurs_on: Optional[date] = None
-    anchor_date: Optional[date] = None
+    starts_on: Optional[date] = None
     week_of_month: Optional[int] = Field(None, ge=-1, le=4)
     waitlist_enabled: Optional[bool] = None
     visible_occurrence_count: Optional[int] = Field(None, ge=1, le=4)
@@ -161,7 +159,7 @@ class NightSeriesRead(BaseModel):
     weekday: Optional[int] = None
     day_of_month: Optional[int] = None
     occurs_on: Optional[date] = None
-    anchor_date: Optional[date] = None
+    starts_on: date
     week_of_month: Optional[int] = None
     waitlist_enabled: bool = True
     visible_occurrence_count: int = 1
@@ -170,6 +168,14 @@ class NightSeriesRead(BaseModel):
     max_age: Optional[int] = None
     locations_restricted: bool = False
     room_table_ids: Optional[list[UUID]] = None
+
+
+class NightSeriesDeletionPreview(BaseModel):
+    """What deleting a series would affect."""
+
+    permanent: bool
+    upcoming_table_count: int = 0
+    upcoming_booking_count: int = 0
 
 
 class NightOccurrenceRead(BaseModel):

@@ -8,7 +8,7 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException, status
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import delete, func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -19,6 +19,7 @@ from app.domain.night.entity import (
     NightBooking,
     NightOccurrence,
     NightSeries,
+    NightSeriesSpotClosure,
     NightTable,
     Room,
     RoomTable,
@@ -29,6 +30,7 @@ from app.domain.night.schemas import (
     GameSystemMergeRequest,
     NightOccurrenceRead,
     NightSeriesCreate,
+    NightSeriesDeletionPreview,
     NightSeriesRead,
     NightSeriesUpdate,
     NightTableAdminRead,
@@ -281,7 +283,7 @@ class NightService:
             weekday=data.weekday,
             day_of_month=data.day_of_month,
             occurs_on=data.occurs_on,
-            anchor_date=data.anchor_date,
+            starts_on=data.starts_on,
             week_of_month=data.week_of_month,
             waitlist_enabled=data.waitlist_enabled,
             visible_occurrence_count=data.visible_occurrence_count,
@@ -350,6 +352,10 @@ class NightService:
         )
 
         validate_series_age_bounds(data.min_age, data.max_age)
+        if data.starts_on is None:
+            tz_name = await self._get_org_timezone(data.organization_id)
+            today = datetime.now(tz=ZoneInfo(tz_name)).date()
+            data = data.model_copy(update={"starts_on": today})
         candidate = self._ephemeral_series_from_create(data)
         conflicts = await find_conflicts_for_candidate(self.db, candidate)
         if conflicts and data.overlap_resolution is None:
@@ -364,7 +370,7 @@ class NightService:
             weekday=data.weekday,
             day_of_month=data.day_of_month,
             occurs_on=data.occurs_on,
-            anchor_date=data.anchor_date,
+            starts_on=data.starts_on,
             week_of_month=data.week_of_month,
             waitlist_enabled=data.waitlist_enabled,
             visible_occurrence_count=data.visible_occurrence_count,
@@ -402,8 +408,10 @@ class NightService:
             raise_conflict_http,
         )
 
-        series = await self._get_series(series_id)
+        series = await self._get_active_series(series_id)
         payload = data.model_dump(exclude_unset=True)
+        if payload.get("starts_on") is None:
+            payload.pop("starts_on", None)
         overlap_resolution = payload.pop("overlap_resolution", None)
         room_table_ids = payload.pop("room_table_ids", "__unset__")
         schedule_touch = bool(
@@ -445,6 +453,104 @@ class NightService:
         await self._post_series_materialize(series.id)
         return series
 
+    async def _upcoming_occurrences(
+        self, series_id: UUID, now_utc: datetime
+    ) -> list[NightOccurrence]:
+        result = await self.db.execute(
+            select(NightOccurrence)
+            .where(
+                NightOccurrence.series_id == series_id,
+                NightOccurrence.starts_at > now_utc,
+            )
+            .order_by(NightOccurrence.starts_at)
+        )
+        return list(result.scalars().all())
+
+    async def _series_table_count(self, series_id: UUID) -> int:
+        result = await self.db.execute(
+            select(func.count())
+            .select_from(NightTable)
+            .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
+            .where(NightOccurrence.series_id == series_id)
+        )
+        return result.scalar_one()
+
+    async def _live_tables(self, occurrence_ids: list[UUID]) -> list[NightTable]:
+        if not occurrence_ids:
+            return []
+        result = await self.db.execute(
+            select(NightTable).where(
+                NightTable.occurrence_id.in_(occurrence_ids),
+                NightTable.status.in_(
+                    [NightTableStatus.DRAFT.value, NightTableStatus.PUBLISHED.value]
+                ),
+            )
+        )
+        return list(result.scalars().all())
+
+    async def series_deletion_preview(
+        self, series_id: UUID, now_utc: Optional[datetime] = None
+    ) -> NightSeriesDeletionPreview:
+        await self._get_active_series(series_id)
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        upcoming = await self._upcoming_occurrences(series_id, now_utc)
+        tables = await self._live_tables([o.id for o in upcoming])
+        booking_count = 0
+        if tables:
+            result = await self.db.execute(
+                select(func.count())
+                .select_from(NightBooking)
+                .where(
+                    NightBooking.night_table_id.in_([t.id for t in tables]),
+                    NightBooking.status != NightBookingStatus.CANCELLED.value,
+                )
+            )
+            booking_count = result.scalar_one()
+        return NightSeriesDeletionPreview(
+            permanent=await self._series_table_count(series_id) == 0,
+            upcoming_table_count=len(tables),
+            upcoming_booking_count=booking_count,
+        )
+
+    async def delete_series(
+        self, series_id: UUID, now_utc: Optional[datetime] = None
+    ) -> None:
+        """Remove an unused series; otherwise cancel upcoming nights and hide it."""
+        series = await self._get_active_series(series_id)
+        now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+        # Release the spots this series held or claimed against other series.
+        await self.db.execute(
+            delete(NightSeriesSpotClosure).where(
+                or_(
+                    NightSeriesSpotClosure.yielding_series_id == series_id,
+                    NightSeriesSpotClosure.kept_series_id == series_id,
+                )
+            )
+        )
+        if await self._series_table_count(series_id) == 0:
+            await self.db.execute(
+                delete(NightSeries).where(NightSeries.id == series_id)
+            )
+            await self.db.commit()
+            return
+
+        series.deleted_at = now_utc
+        upcoming = await self._upcoming_occurrences(series_id, now_utc)
+        live_tables = await self._live_tables([o.id for o in upcoming])
+        for occ in upcoming:
+            table_count = await self.db.execute(
+                select(func.count())
+                .select_from(NightTable)
+                .where(NightTable.occurrence_id == occ.id)
+            )
+            if table_count.scalar_one() == 0:
+                await self.db.delete(occ)
+            elif occ.status == NightOccurrenceStatus.SCHEDULED.value:
+                await self.cancel_occurrence(occ.id)
+        await self.db.commit()
+        for table in live_tables:
+            self._queue_email("series_cancelled_gm", table_id=str(table.id))
+
     async def list_series(
         self,
         organization_id: Optional[UUID] = None,
@@ -453,7 +559,10 @@ class NightService:
         query = (
             select(NightSeries)
             .join(Organization, NightSeries.organization_id == Organization.id)
-            .where(Organization.archived_at.is_(None))
+            .where(
+                Organization.archived_at.is_(None),
+                NightSeries.deleted_at.is_(None),
+            )
             .order_by(NightSeries.name)
         )
         if organization_id is not None:
@@ -480,7 +589,10 @@ class NightService:
         query = (
             select(Organization)
             .join(NightSeries, NightSeries.organization_id == Organization.id)
-            .where(Organization.archived_at.is_(None))
+            .where(
+                Organization.archived_at.is_(None),
+                NightSeries.deleted_at.is_(None),
+            )
             .distinct()
             .order_by(Organization.name)
         )
@@ -503,7 +615,10 @@ class NightService:
         result = await self.db.execute(
             select(Organization)
             .join(NightSeries, NightSeries.organization_id == Organization.id)
-            .where(Organization.id.in_(host_org_ids))
+            .where(
+                Organization.id.in_(host_org_ids),
+                NightSeries.deleted_at.is_(None),
+            )
             .distinct()
             .order_by(Organization.name)
         )
@@ -591,6 +706,7 @@ class NightService:
                 status_code=status.HTTP_409_CONFLICT,
                 detail="This night is not cancelled",
             )
+        await self._get_active_series(occ.series_id)
         block_svc = NightResourceBlockService(self.db)
         restored_booking_ids: list[str] = []
         skipped_table_ids: list[str] = []
@@ -641,7 +757,7 @@ class NightService:
     async def list_series_occurrences_admin(
         self, series_id: UUID, now_utc: Optional[datetime] = None
     ) -> list[tuple[NightOccurrence, bool]]:
-        series = await self._get_series(series_id)
+        series = await self._get_active_series(series_id)
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
         await self.materialize_open_occurrences(series.id, now_utc=now_utc)
         tz_name = await self._get_org_timezone(series.organization_id)
@@ -657,7 +773,8 @@ class NightService:
         rows: list[tuple[NightOccurrence, bool]] = []
         for occ in result.scalars().all():
             occ_date = occ.starts_at.astimezone(tz).date()
-            if occ_date not in planning_dates:
+            # Nights kept from before a later start date stay manageable.
+            if occ_date not in planning_dates and occ_date >= series.starts_on:
                 continue
             if occ.starts_at <= now_utc:
                 continue
@@ -692,6 +809,12 @@ class NightService:
             return False
         if visibility == NightOccurrencePlayerVisibility.OPEN.value:
             return True
+        # Empty nights before the start date are dropped, so one that remains
+        # has tables and must stay reachable.
+        local_date = occurrence.starts_at.astimezone(ZoneInfo(tz_name)).date()
+        if series.starts_on and local_date < series.starts_on:
+            if series.frequency != NightSeriesFrequency.ONCE.value:
+                return True
         horizon = self._series_visible_count(series)
         open_dates = self.open_local_dates_for_series(
             series, horizon, now_utc, tz_name
@@ -777,6 +900,8 @@ class NightService:
         self, series_id: UUID, now_utc: Optional[datetime] = None
     ) -> list[NightOccurrence]:
         series = await self._get_series(series_id)
+        if series.deleted_at is not None:
+            return []
         tz_name = await self._get_org_timezone(series.organization_id)
         now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
         planning_dates = self.open_local_dates_for_series(
@@ -3044,6 +3169,13 @@ class NightService:
             raise HTTPException(status_code=404, detail="Night series not found")
         return series
 
+    async def _get_active_series(self, series_id: UUID) -> NightSeries:
+        """Series that has not been deleted (history keeps using `_get_series`)."""
+        series = await self._get_series(series_id)
+        if series.deleted_at is not None:
+            raise HTTPException(status_code=404, detail="Night series not found")
+        return series
+
     async def _get_org_timezone(self, organization_id: UUID) -> str:
         org = await self.db.get(Organization, organization_id)
         if not org:
@@ -3081,7 +3213,7 @@ class NightService:
             weekday=series.weekday,
             day_of_month=series.day_of_month,
             occurs_on=series.occurs_on,
-            anchor_date=series.anchor_date,
+            starts_on=series.starts_on,
             week_of_month=series.week_of_month,
             waitlist_enabled=series.waitlist_enabled,
             visible_occurrence_count=series.visible_occurrence_count,

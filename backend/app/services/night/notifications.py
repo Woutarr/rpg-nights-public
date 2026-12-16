@@ -34,6 +34,7 @@ NIGHT_EMAIL_KINDS = frozenset(
         "booking_cancelled_gm",
         "table_cancelled",
         "occurrence_cancelled",
+        "series_cancelled_gm",
     }
 )
 
@@ -166,6 +167,42 @@ async def _send_email(
         logger.exception("Failed to send night booking email to %s", to_address)
 
 
+async def _send_series_cancelled_gm(session, table_id: UUID) -> None:
+    """Tell a table's GMs it was cancelled because its series was deleted."""
+    from app.services.night.co_gm_service import NightCoGmService
+
+    table = await session.get(NightTable, table_id)
+    if table is None:
+        return
+    occ = await session.get(
+        NightOccurrence,
+        table.occurrence_id,
+        options=[selectinload(NightOccurrence.series)],
+    )
+    if occ is None:
+        return
+    org = await session.get(Organization, occ.series.organization_id)
+    if org is None:
+        return
+    where_text = await _venue_path(session, table.room_table_id)
+    for gm_id in await NightCoGmService(session).gm_recipient_ids(table):
+        host = await session.get(User, gm_id)
+        if not host or not _user_wants_booking_email(host):
+            continue
+        locale = _resolve_locale(host)
+        date_str, time_str = format_datetime(occ.starts_at, locale, org.timezone)
+        subject, html = render_night_booking_email(
+            "series_cancelled_gm",
+            locale,
+            table_title=table.title,
+            when_text=f"{date_str} {time_str}",
+            where_text=where_text,
+            action_url=_table_url(org.slug, table.id, locale),
+            user_name=host.full_name,
+        )
+        await _send_email(host.email, subject, html, to_name=host.full_name)
+
+
 async def execute_night_email_task(kind: str, **payload: Any) -> None:
     if kind not in NIGHT_EMAIL_KINDS:
         logger.warning("Unknown night email kind: %s", kind)
@@ -231,6 +268,10 @@ async def execute_night_email_task(kind: str, **payload: Any) -> None:
                 to_name=player.full_name,
                 attachments=attachments,
             )
+            return
+
+        if kind == "series_cancelled_gm":
+            await _send_series_cancelled_gm(session, UUID(payload["table_id"]))
             return
 
         if kind == "occurrence_cancelled":

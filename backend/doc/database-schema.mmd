@@ -266,7 +266,8 @@ erDiagram
         enum frequency "WEEKLY|BIWEEKLY|MONTHLY|ONCE"
         int weekday "nullable"
         int day_of_month "nullable"
-        date anchor_date "nullable"
+        date starts_on
+        timestamptz deleted_at "nullable"
         int week_of_month "nullable"
         date occurs_on "nullable"
         boolean waitlist_enabled

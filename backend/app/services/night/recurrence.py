@@ -45,22 +45,20 @@ def _monthly_by_nth_weekday(year: int, month: int, weekday: int, week_of_month: 
         return _nth_weekday_in_month(year, month, weekday, -1)
 
 
-def _biweekly_dates_from_anchor(
-    anchor: date,
+def _biweekly_dates(
+    starts_on: date,
     weekday: int,
     range_start: date,
     range_end: date,
 ) -> Iterator[date]:
-    if anchor.weekday() != weekday:
-        raise ValueError("anchor_date must fall on the series weekday")
-    d = anchor
+    """Every other week, counted from the first `weekday` on or after `starts_on`."""
+    d = starts_on + timedelta(days=(weekday - starts_on.weekday()) % 7)
     if d < range_start:
         delta_days = (range_start - d).days
         steps = (delta_days + 13) // 14
         d = d + timedelta(days=14 * steps)
     while d <= range_end:
-        if d.weekday() == weekday:
-            yield d
+        yield d
         d += timedelta(days=14)
 
 
@@ -71,6 +69,8 @@ def iter_recurrence_dates_for_series(
 ) -> Iterator[date]:
     """Yield local calendar dates matching series recurrence within [range_start, range_end]."""
     frequency = series.frequency
+    if frequency != NightSeriesFrequency.ONCE.value and series.starts_on:
+        range_start = max(range_start, series.starts_on)
     if frequency == NightSeriesFrequency.WEEKLY.value:
         if series.weekday is None:
             raise ValueError("weekday is required for weekly series")
@@ -80,10 +80,10 @@ def iter_recurrence_dates_for_series(
                 yield current
             current += timedelta(days=1)
     elif frequency == NightSeriesFrequency.BIWEEKLY.value:
-        if series.weekday is None or series.anchor_date is None:
-            raise ValueError("weekday and anchor_date are required for biweekly series")
-        yield from _biweekly_dates_from_anchor(
-            series.anchor_date, series.weekday, range_start, range_end
+        if series.weekday is None or series.starts_on is None:
+            raise ValueError("weekday and starts_on are required for biweekly series")
+        yield from _biweekly_dates(
+            series.starts_on, series.weekday, range_start, range_end
         )
     elif frequency == NightSeriesFrequency.MONTHLY.value:
         if series.week_of_month is not None:
@@ -146,7 +146,7 @@ def next_open_occurrence_local_dates(
             return [series.occurs_on] if count >= 1 else []
         return [series.occurs_on][:count]
 
-    horizon_end = today + timedelta(days=366 * 3)
+    horizon_end = max(today, series.starts_on or today) + timedelta(days=366 * 3)
     candidates = list(
         iter_recurrence_dates_for_series(series, today, horizon_end)
     )

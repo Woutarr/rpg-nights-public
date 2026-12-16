@@ -77,6 +77,10 @@ jest.mock('@/lib/api', () => ({
     listResourceBlocks: jest.fn().mockResolvedValue({ data: [] }),
     createSeries: jest.fn(),
     updateSeries: jest.fn(),
+    previewSeriesDeletion: jest.fn().mockResolvedValue({
+      data: { permanent: false, upcoming_table_count: 2, upcoming_booking_count: 3 },
+    }),
+    deleteSeries: jest.fn().mockResolvedValue({}),
   },
 }));
 
@@ -126,6 +130,26 @@ describe('AdminNightSeriesPage', () => {
       expect(updateSeries).toHaveBeenCalledWith('series-1', {
         player_payments_enabled: false,
       })
+    );
+  });
+
+  it('deletes a series only after confirmation', async () => {
+    const deleteSeries = nightsApi.deleteSeries as jest.Mock;
+    render(<AdminNightSeriesPage />);
+    fireEvent.click(await screen.findByText('deleteSeries'));
+    expect(await screen.findByText('deleteSeriesConfirmUsed')).toBeInTheDocument();
+    expect(deleteSeries).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('delete'));
+    await waitFor(() => expect(deleteSeries).toHaveBeenCalledWith('series-1'));
+  });
+
+  it('defaults the start date of a new series to today', async () => {
+    render(<AdminNightSeriesPage />);
+    fireEvent.click(await screen.findByText('createSeries'));
+    const today = new Date();
+    const pad = (n: number) => String(n).padStart(2, '0');
+    expect(screen.getByLabelText('startDate')).toHaveValue(
+      `${today.getFullYear()}-${pad(today.getMonth() + 1)}-${pad(today.getDate())}`
     );
   });
 });

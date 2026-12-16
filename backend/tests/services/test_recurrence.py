@@ -39,7 +39,7 @@ def test_biweekly_anchor_phase():
     series = _series(
         frequency=NightSeriesFrequency.BIWEEKLY.value,
         weekday=2,
-        anchor_date=date(2026, 1, 7),
+        starts_on=date(2026, 1, 5),
     )
     dates = list(
         iter_recurrence_dates_for_series(series, date(2026, 1, 1), date(2026, 2, 1))
@@ -67,3 +67,10 @@ def test_horizon_returns_n_dates():
     assert len(out) == 4
     assert out[0] == date(2026, 12, 2)
     assert (out[1] - out[0]).days == 7
+
+def test_start_date_bounds_weekly_dates():
+    series = _series(starts_on=date(2026, 1, 20))
+    dates = list(
+        iter_recurrence_dates_for_series(series, date(2026, 1, 1), date(2026, 2, 1))
+    )
+    assert dates == [date(2026, 1, 21), date(2026, 1, 28)]

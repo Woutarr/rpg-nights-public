@@ -17,6 +17,7 @@ export type {
   NightOccurrencePlayerVisibility,
   NightResourceBlock,
   NightSeries,
+  NightSeriesDeletionPreview,
   NightSeriesFrequency,
   GameSystem,
   GameSystemAdmin,

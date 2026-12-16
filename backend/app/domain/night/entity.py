@@ -159,7 +159,7 @@ class NightSeries(Base, UUIDMixin, TimestampMixin):
     weekday: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     day_of_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     occurs_on: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
-    anchor_date: Mapped[Optional[date]] = mapped_column(Date, nullable=True)
+    starts_on: Mapped[date] = mapped_column(Date, default=date.today)
     week_of_month: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     waitlist_enabled: Mapped[bool] = mapped_column(Boolean, default=True)
     visible_occurrence_count: Mapped[int] = mapped_column(Integer, default=1)
@@ -167,6 +167,10 @@ class NightSeries(Base, UUIDMixin, TimestampMixin):
     min_age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     max_age: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
     locations_restricted: Mapped[bool] = mapped_column(Boolean, default=False)
+    # Set when a series with sessions is deleted; the row stays for history.
+    deleted_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     organization: Mapped["Organization"] = relationship()
     occurrences: Mapped[list["NightOccurrence"]] = relationship(

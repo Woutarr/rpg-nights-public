@@ -29,6 +29,7 @@ import {
   NightOccurrencePlayerVisibility,
   NightResourceBlock,
   NightSeries,
+  NightSeriesDeletionPreview,
   NightSeriesFrequency,
 } from '@/lib/api';
 import { useToast } from '@/contexts/ToastContext';
@@ -55,6 +56,13 @@ const HORIZON_OPTIONS = [
   { value: '4', label: '4' },
 ];
 
+/** Today as YYYY-MM-DD in the browser's timezone. */
+function todayIso(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
 function defaultOccursOn(): string {
   const d = new Date();
   d.setDate(d.getDate() + 7);
@@ -67,7 +75,13 @@ export default function AdminNightSeriesPage() {
   const tCommon = useTranslations('Common');
   const { lockedOrgId, showOrgPicker } = useAdminOrgScope();
   const { showError, showSuccess } = useToast();
-  const [anchorDate, setAnchorDate] = useState(defaultOccursOn);
+  const [startsOn, setStartsOn] = useState(todayIso);
+  const [scheduleStartsOn, setScheduleStartsOn] = useState('');
+  const [deleteTarget, setDeleteTarget] = useState<{
+    series: NightSeries;
+    preview: NightSeriesDeletionPreview;
+  } | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
   const [monthlyMode, setMonthlyMode] = useState<'day' | 'nth'>('day');
   const [weekOfMonth, setWeekOfMonth] = useState('1');
   const [occurrencesBySeries, setOccurrencesBySeries] = useState<Record<string, NightOccurrence[]>>({});
@@ -218,6 +232,7 @@ export default function AdminNightSeriesPage() {
     setEditingScheduleId(s.id);
     setScheduleFrequency(s.frequency);
     setScheduleWeekday(String(s.weekday ?? 2));
+    setScheduleStartsOn(s.starts_on ?? '');
     setScheduleStartTime(timeInputFromApi(s.local_start_time));
     setScheduleEndTime(timeInputFromApi(s.local_end_time));
   };
@@ -237,7 +252,7 @@ export default function AdminNightSeriesPage() {
       frequency === 'WEEKLY' || frequency === 'BIWEEKLY' || (frequency === 'MONTHLY' && monthlyMode === 'nth')
         ? Number(weekday)
         : undefined,
-    anchor_date: frequency === 'BIWEEKLY' ? anchorDate : undefined,
+    starts_on: frequency === 'ONCE' ? undefined : startsOn || undefined,
     day_of_month:
       frequency === 'MONTHLY' && monthlyMode === 'day' ? Number(dayOfMonth) : undefined,
     week_of_month:
@@ -348,6 +363,7 @@ export default function AdminNightSeriesPage() {
       local_start_time: toApiTime(scheduleStartTime),
       local_end_time: toApiTime(scheduleEndTime),
       frequency: scheduleFrequency,
+      starts_on: scheduleStartsOn || undefined,
       weekday:
         scheduleFrequency === 'WEEKLY' || scheduleFrequency === 'BIWEEKLY'
           ? Number(scheduleWeekday)
@@ -414,6 +430,29 @@ export default function AdminNightSeriesPage() {
       return;
     }
     showSuccess(t('playerPaymentsSaved'));
+    void load();
+  };
+
+  const requestDeleteSeries = async (target: NightSeries) => {
+    const res = await nightsApi.previewSeriesDeletion(target.id);
+    if (!res.data) {
+      showError(res.error?.message ?? '');
+      return;
+    }
+    setDeleteTarget({ series: target, preview: res.data });
+  };
+
+  const confirmDeleteSeries = async () => {
+    if (!deleteTarget) return;
+    setIsDeleting(true);
+    const res = await nightsApi.deleteSeries(deleteTarget.series.id);
+    setIsDeleting(false);
+    setDeleteTarget(null);
+    if (res.error) {
+      showError(res.error.message);
+      return;
+    }
+    showSuccess(t('seriesDeleted'));
     void load();
   };
 
@@ -689,6 +728,15 @@ export default function AdminNightSeriesPage() {
                           options={WEEKDAYS}
                         />
                       )}
+                      {s.frequency !== 'ONCE' && (
+                        <Input
+                          id={`series-start-date-${s.id}`}
+                          label={t('startDate')}
+                          type="date"
+                          value={scheduleStartsOn}
+                          onChange={(e) => setScheduleStartsOn(e.target.value)}
+                        />
+                      )}
                       <span className="flex flex-wrap gap-3">
                         <Input
                           label={t('seriesStartTime')}
@@ -775,6 +823,15 @@ export default function AdminNightSeriesPage() {
                   onClick={() => void toggleManageDates(s.id)}
                 >
                   {isExpanded ? t('hideDates') : t('manageDates')}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="danger"
+                  className="ml-2"
+                  onClick={() => void requestDeleteSeries(s)}
+                >
+                  {t('deleteSeries')}
                 </Button>
               </Card.Header>
               {isExpanded && occurrencesBySeries[s.id]?.length ? (
@@ -887,6 +944,25 @@ export default function AdminNightSeriesPage() {
         onClose={() => setOccurrenceAction(null)}
       />
 
+      <ConfirmDialog
+        isOpen={deleteTarget !== null}
+        title={t('deleteSeriesConfirmTitle', { name: deleteTarget?.series.name ?? '' })}
+        message={
+          deleteTarget?.preview.permanent
+            ? t('deleteSeriesConfirmUnused')
+            : t('deleteSeriesConfirmUsed', {
+                tables: deleteTarget?.preview.upcoming_table_count ?? 0,
+                bookings: deleteTarget?.preview.upcoming_booking_count ?? 0,
+              })
+        }
+        confirmLabel={tCommon('delete')}
+        cancelLabel={tCommon('cancel')}
+        variant="danger"
+        isLoading={isDeleting}
+        onConfirm={() => void confirmDeleteSeries()}
+        onClose={() => setDeleteTarget(null)}
+      />
+
       <Modal
         isOpen={showCreateModal}
         onClose={closeModal}
@@ -955,14 +1031,6 @@ export default function AdminNightSeriesPage() {
               options={WEEKDAYS}
             />
           )}
-          {frequency === 'BIWEEKLY' && (
-            <Input
-              label={t('anchorDate')}
-              type="date"
-              value={anchorDate}
-              onChange={(e) => setAnchorDate(e.target.value)}
-            />
-          )}
           {frequency === 'MONTHLY' && (
             <>
               <Select
@@ -1011,6 +1079,15 @@ export default function AdminNightSeriesPage() {
               type="date"
               value={occursOn}
               onChange={(e) => setOccursOn(e.target.value)}
+            />
+          )}
+          {frequency !== 'ONCE' && (
+            <Input
+              id="create-series-start-date"
+              label={t('startDate')}
+              type="date"
+              value={startsOn}
+              onChange={(e) => setStartsOn(e.target.value)}
             />
           )}
           <div className="flex flex-wrap gap-3">

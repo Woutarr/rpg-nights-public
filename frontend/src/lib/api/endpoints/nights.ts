@@ -129,7 +129,7 @@ export interface NightSeries {
   weekday?: number | null;
   day_of_month?: number | null;
   occurs_on?: string | null;
-  anchor_date?: string | null;
+  starts_on?: string;
   week_of_month?: number | null;
   waitlist_enabled: boolean;
   visible_occurrence_count: number;
@@ -138,6 +138,12 @@ export interface NightSeries {
   max_age?: number | null;
   locations_restricted?: boolean;
   room_table_ids?: string[] | null;
+}
+
+export interface NightSeriesDeletionPreview {
+  permanent: boolean;
+  upcoming_table_count: number;
+  upcoming_booking_count: number;
 }
 
 export interface GameSystem {
@@ -418,7 +424,7 @@ export const nightsApi = {
     weekday?: number;
     day_of_month?: number;
     occurs_on?: string;
-    anchor_date?: string;
+    starts_on?: string;
     week_of_month?: number;
     waitlist_enabled?: boolean;
     visible_occurrence_count?: number;
@@ -436,6 +442,9 @@ export const nightsApi = {
     }
   ) =>
     api.patch<NightSeries>(`/api/v1/nights/series/${id}`, data),
+  previewSeriesDeletion: (id: string) =>
+    api.get<NightSeriesDeletionPreview>(`/api/v1/nights/series/${id}/deletion-preview`),
+  deleteSeries: (id: string) => api.delete<void>(`/api/v1/nights/series/${id}`),
   listSeriesOccurrences: (seriesId: string) =>
     api.get<NightOccurrence[]>(`/api/v1/nights/series/${seriesId}/occurrences`),
   cancelOccurrence: (id: string) =>

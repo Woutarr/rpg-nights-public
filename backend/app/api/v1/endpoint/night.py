@@ -60,6 +60,8 @@ from app.domain.night.schemas import (
     NightResourceBlockDeleteResponse,
     NightResourceBlockRead,
     NightSeriesCreate,
+    NightSeriesDeletionPreview,
+    NightSeriesDeletionPreview,
     NightSeriesRead,
     SeriesScheduleConflictsResponse,
     NightSeriesUpdate,
@@ -519,6 +521,90 @@ async def update_series(
     )
     await db.commit()
     return await service.build_series_read(updated)
+
+
+@router.get(
+    "/series/{series_id}/deletion-preview",
+    response_model=NightSeriesDeletionPreview,
+)
+async def preview_series_deletion(
+    series_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    series = await service._get_series(series_id)
+    await assert_same_organization(current_user, series.organization_id, db)
+    return await service.series_deletion_preview(series_id)
+
+
+@router.delete("/series/{series_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_series(
+    series_id: UUID,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    series = await service._get_series(series_id)
+    organization_id, name = series.organization_id, series.name
+    await assert_same_organization(current_user, organization_id, db)
+    await service.delete_series(series_id)
+    _dispatch_night_emails(background_tasks, service)
+    from app.services.audit_service import AuditService
+
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="DELETE",
+        entity_type="night_series",
+        entity_id=series_id,
+        old_data={"name": name},
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get(
+    "/series/{series_id}/deletion-preview",
+    response_model=NightSeriesDeletionPreview,
+)
+async def preview_series_deletion(
+    series_id: UUID,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    series = await service._get_series(series_id)
+    await assert_same_organization(current_user, series.organization_id, db)
+    return await service.series_deletion_preview(series_id)
+
+
+@router.delete("/series/{series_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_series(
+    series_id: UUID,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(require_admin),
+    db: AsyncSession = Depends(get_db),
+    service: NightService = Depends(get_night_service),
+):
+    series = await service._get_series(series_id)
+    organization_id, name = series.organization_id, series.name
+    await assert_same_organization(current_user, organization_id, db)
+    await service.delete_series(series_id)
+    _dispatch_night_emails(background_tasks, service)
+    from app.services.audit_service import AuditService
+
+    await AuditService(db).record_org_action(
+        actor_id=current_user.id,
+        organization_id=organization_id,
+        action="DELETE",
+        entity_type="night_series",
+        entity_id=series_id,
+        old_data={"name": name},
+    )
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post("/occurrences/{occurrence_id}/cancel", response_model=NightOccurrenceRead)

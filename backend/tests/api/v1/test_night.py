@@ -758,6 +758,7 @@ async def test_weekly_series_keeps_a_single_open_night(
         local_end_time=time(23, 0),
         frequency=NightSeriesFrequency.WEEKLY.value,
         weekday=2,
+        starts_on=date(2026, 12, 1),
     )
     later = datetime(2026, 12, 9, 19, 0, tzinfo=tz)
     db_session.add(series)
