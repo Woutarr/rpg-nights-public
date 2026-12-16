@@ -646,7 +646,7 @@
       "waitlistInvalid": "Enter a whole number from 0 to 99.",
       "waitlistSaved": "Waitlist limit updated",
       "timezoneTitle": "Event timezone",
-      "hint": "Upload a square logo (PNG, JPEG, or WebP, max 512 KB). It is shown at 40×40 px in the top-left header.",
+      "hint": "Upload a square logo (PNG, JPEG, or WebP, max 2 MB). It is shown at 40×40 px in the top-left header.",
       "noIcon": "No icon uploaded yet",
       "upload": "Upload icon",
       "replace": "Replace icon",

@@ -646,7 +646,7 @@
       "waitlistInvalid": "Vul een geheel getal tussen 0 en 99 in.",
       "waitlistSaved": "Wachtlijstlimiet bijgewerkt",
       "timezoneTitle": "Tijdzone clubavonden",
-      "hint": "Upload een vierkant logo (PNG, JPEG of WebP, max. 512 KB). Wordt getoond als 40×40 px linksboven.",
+      "hint": "Upload een vierkant logo (PNG, JPEG of WebP, max. 2 MB). Wordt getoond als 40×40 px linksboven.",
       "noIcon": "Nog geen icoon geüpload",
       "upload": "Icoon uploaden",
       "replace": "Icoon vervangen",

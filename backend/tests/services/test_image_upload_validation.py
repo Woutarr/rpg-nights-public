@@ -1,5 +1,7 @@
 """Unit tests for raster image upload validation."""
 import base64
+import io
+import os
 
 import pytest
 from fastapi import HTTPException
@@ -36,3 +38,18 @@ def test_accepts_valid_png():
     body, mime = validate_and_reencode_image(MINI_PNG)
     assert mime == "image/png"
     assert len(body) > 0
+
+def test_size_limit_message_is_readable():
+    with pytest.raises(HTTPException) as exc:
+        validate_and_reencode_image(b"x" * 2_000_001)
+    assert exc.value.detail == "Image must be at most 2 MB"
+
+
+def test_accepts_an_image_of_about_one_megabyte():
+    buf = io.BytesIO()
+    Image.frombytes("RGB", (600, 600), os.urandom(600 * 600 * 3)).save(buf, format="PNG")
+    assert len(buf.getvalue()) > 1_000_000
+
+    _, mime = validate_and_reencode_image(buf.getvalue())
+
+    assert mime == "image/png"

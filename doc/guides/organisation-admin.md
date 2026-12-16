@@ -114,7 +114,7 @@ Hosts spend credits from **My credits**. See the [game master guide](gm.md).
 **Organisation** in the sidebar:
 
 - **Display name** — shown in the header and on club pages. Saving a new name also regenerates the invite **slug** (`/{language}/{slug}/…`), so existing invite links change.
-- **Header icon** — square PNG, JPEG, or WebP, up to 512 KB, shown at 40×40 pixels beside the club name. Without an icon, a generated dice icon is used.
+- **Header icon** — square PNG, JPEG, or WebP, up to 2 MB, shown at 40×40 pixels beside the club name. Without an icon, a generated dice icon is used.
 - **Waitlist size** — maximum players who can join the waitlist when a table is full (0–99). Default is 99.
 - **Event timezone** — night times are stored in UTC and shown in this timezone.
 - **Homepage visibility** — **Public on game nights** lists the club for guests on the home page. **Hidden from game nights** shows it only to members and super admins.

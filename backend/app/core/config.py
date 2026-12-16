@@ -71,7 +71,7 @@ class Settings(BaseSettings):
     WHATSAPP_INTERNAL_TOKEN: str = "change-me-whatsapp-internal"
 
     MEDIA_ROOT: str = "/app/media"
-    MEDIA_MAX_ICON_BYTES: int = 512_000
+    MEDIA_MAX_ICON_BYTES: int = 2_000_000
     MEDIA_MAX_IMAGE_DIMENSION: int = 4096
 
     def superadmin_mfa_enforced(self) -> bool:
