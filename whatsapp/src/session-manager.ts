@@ -12,6 +12,7 @@ import { postEvent } from "./backend-client.js";
 import pino from "pino";
 
 const logger = pino({ level: "silent" });
+const log = pino({ level: process.env.LOG_LEVEL || "info" });
 
 export type SessionPublic = {
   state: "linking" | "linked" | "disconnected" | "reconnect_needed";
@@ -29,6 +30,13 @@ type ManagedSession = {
   reconnectTimer?: ReturnType<typeof setTimeout>;
   pendingPairingPhone?: string;
   pairingRequested?: boolean;
+  credsSaved?: Promise<void>;
+};
+
+/** Network-facing dependencies, replaced in tests. */
+export const socketDeps = {
+  makeSocket: makeWASocket,
+  fetchVersion: fetchLatestBaileysVersion,
 };
 
 const sessions = new Map<string, ManagedSession>();
@@ -86,19 +94,27 @@ function waitForLinkPayload(session: ManagedSession, timeoutMs: number): Promise
   });
 }
 
+/** Detach before ending: `end` reports the close synchronously. */
+function closeSocket(session: ManagedSession): void {
+  const sock = session.sock;
+  session.sock = null;
+  sock?.end(undefined);
+}
+
 async function openSocket(
   orgId: string,
   session: ManagedSession,
   options?: { pairingPhone?: string },
 ): Promise<void> {
-  if (session.sock) {
-    session.sock.end(undefined);
-    session.sock = null;
-  }
+  closeSocket(session);
   const pairingPhone = options?.pairingPhone ?? session.pendingPairingPhone;
-  const { version } = await fetchLatestBaileysVersion();
+  const { version } = await socketDeps.fetchVersion();
+  // A reconnect right after pairing must read the creds that were just written.
+  await session.credsSaved;
   const { state, saveCreds } = await useRemoteAuthState(orgId);
-  const sock = makeWASocket({
+  // Another call may have opened a socket while this one was waiting.
+  closeSocket(session);
+  const sock = socketDeps.makeSocket({
     version,
     auth: {
       creds: state.creds,
@@ -113,9 +129,18 @@ async function openSocket(
     session.public.state = "linking";
   }
 
-  sock.ev.on("creds.update", saveCreds);
+  // Replaced and logged-out sockets must not touch the session any more.
+  const isStale = () => sessions.get(orgId) !== session || session.sock !== sock;
+
+  sock.ev.on("creds.update", () => {
+    if (isStale()) return;
+    session.credsSaved = saveCreds().catch((err) => {
+      log.error({ err, orgId }, "Saving WhatsApp creds failed");
+    });
+  });
 
   sock.ev.on("connection.update", async (update) => {
+    if (isStale()) return;
     const { connection, lastDisconnect, qr } = update;
     if (qr) {
       session.public = {
@@ -289,11 +314,12 @@ export async function sendToGroup(orgId: string, jid: string, text: string) {
 
 export async function logoutSession(orgId: string) {
   const session = sessions.get(orgId);
-  if (session?.sock) {
-    await session.sock.logout();
-    session.sock = null;
-  }
+  // Forget the session first, so the close caused by logging out is ignored.
   sessions.delete(orgId);
+  if (session?.reconnectTimer) {
+    clearTimeout(session.reconnectTimer);
+  }
+  await session?.sock?.logout();
 }
 
 export async function reconnectAllLinked(orgIds: string[]) {

@@ -202,6 +202,19 @@ class WhatsAppIntegrationService:
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Disclosure must be acknowledged first",
             )
+        # ERROR only means a send failed, so that session is still worth keeping.
+        if integration.status not in (
+            IntegrationStatus.CONNECTED.value,
+            IntegrationStatus.ERROR.value,
+        ):
+            await self._auth.discard_session(organization_id)
+            cfg = dict(cfg)
+            cfg.pop("phone_number", None)
+            cfg.pop("revoked_at", None)
+            integration.config = cfg
+            integration.status = IntegrationStatus.NOT_CONNECTED.value
+            # Commit first: the sidecar reads the creds while handling the request.
+            await self.db.commit()
         try:
             data = await self._sidecar.start_link(
                 str(organization_id),

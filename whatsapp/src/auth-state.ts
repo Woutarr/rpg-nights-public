@@ -1,5 +1,6 @@
 import {
   initAuthCreds,
+  proto,
   type AuthenticationCreds,
   type SignalDataTypeMap,
 } from "@whiskeysockets/baileys";
@@ -40,7 +41,11 @@ function makeKeyStore(orgId: string) {
       for (const id of ids) {
         const val = byId.get(id);
         if (val) {
-          result[id] = val as SignalDataTypeMap[T];
+          const restored =
+            type === "app-state-sync-key"
+              ? proto.Message.AppStateSyncKeyData.fromObject(val)
+              : val;
+          result[id] = restored as SignalDataTypeMap[T];
         }
       }
       return result;
