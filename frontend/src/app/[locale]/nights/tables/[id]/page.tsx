@@ -287,6 +287,7 @@ export default function NightTableDetailPage() {
           onCancelBooking={handleCancel}
           isLoading={bookingLoading}
           currentUserId={user?.id}
+          hasBirthDate={Boolean(user?.birth_date)}
         />
       </Card>
       )}

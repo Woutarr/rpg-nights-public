@@ -1,6 +1,6 @@
 import { render, screen } from '@testing-library/react';
 import { NightBookingButton } from '../NightBookingButton';
-import type { NightTable } from '@/lib/api/endpoints/nights';
+import type { NightBooking, NightTable } from '@/lib/api/endpoints/nights';
 
 jest.mock('next-intl', () => ({
   useTranslations: () => (key: string) => key,
@@ -90,5 +90,51 @@ describe('NightBookingButton', () => {
       />
     );
     expect(screen.getByText('youAreHost')).toBeInTheDocument();
+  });
+
+  describe('age-limited table without a birth date', () => {
+    const ageTable = { ...baseTable, min_age: 18 };
+
+    it.each([
+      ['minimum age', ageTable],
+      ['maximum age', { ...baseTable, max_age: 17 }],
+      ['full table with a waitlist', { ...ageTable, confirmed_count: 4 }],
+    ])('sends the player to account settings (%s)', (_name, table) => {
+      render(
+        <NightBookingButton table={table} isAuthenticated hasBirthDate={false} />
+      );
+      expect(screen.getByText('birthDateRequired')).toBeInTheDocument();
+      expect(
+        screen.getByRole('link', { name: 'goToAccountSettings' })
+      ).toHaveAttribute('href', '/my/settings');
+      expect(screen.queryByText('bookSeat')).not.toBeInTheDocument();
+      expect(screen.queryByText('joinWaitlist')).not.toBeInTheDocument();
+    });
+
+    it('keeps the book button when the birth date is filled in', () => {
+      render(<NightBookingButton table={ageTable} isAuthenticated hasBirthDate />);
+      expect(screen.getByText('bookSeat')).toBeInTheDocument();
+      expect(screen.queryByText('birthDateRequired')).not.toBeInTheDocument();
+    });
+
+    it('keeps the book button when the table has no age limit', () => {
+      render(
+        <NightBookingButton table={baseTable} isAuthenticated hasBirthDate={false} />
+      );
+      expect(screen.getByText('bookSeat')).toBeInTheDocument();
+    });
+
+    it('still lets an already booked player cancel', () => {
+      render(
+        <NightBookingButton
+          table={ageTable}
+          isAuthenticated
+          hasBirthDate={false}
+          userBooking={{ id: 'b1', status: 'CONFIRMED' } as NightBooking}
+        />
+      );
+      expect(screen.getByText('cancelBooking', { selector: 'button' })).toBeInTheDocument();
+      expect(screen.queryByText('birthDateRequired')).not.toBeInTheDocument();
+    });
   });
 });
