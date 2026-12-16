@@ -6,6 +6,7 @@ export type GroupInfo = {
   isCommunityAnnounce: boolean;
   linkedParent?: string;
   selfIsAdmin: boolean;
+  participantCount: number;
 };
 
 function selfIdsMatch(
@@ -42,5 +43,6 @@ export function classifyGroup(
     isCommunityAnnounce: Boolean(announceFlag),
     linkedParent,
     selfIsAdmin,
+    participantCount: participants?.length ?? 0,
   };
 }

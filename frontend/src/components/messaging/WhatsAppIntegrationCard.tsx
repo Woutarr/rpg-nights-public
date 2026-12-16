@@ -11,6 +11,7 @@ import {
   WhatsAppLinkStatus,
 } from '@/lib/api/endpoints/messaging';
 import { apiErrorMessage } from '@/lib/api/client';
+import { whatsAppGroupOptions } from '@/lib/whatsappGroups';
 import { scheduleScrollToFirstFieldError } from '@/lib/forms/scrollToFirstFieldError';
 import { useScrollToFieldErrors } from '@/lib/forms/useScrollToFieldErrors';
 
@@ -20,6 +21,7 @@ interface WhatsAppIntegrationCardProps {
 
 export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationCardProps) {
   const t = useTranslations('Messaging.whatsapp');
+  const tMessaging = useTranslations('Messaging');
   const { user, orgMemberships } = useAuth();
   const isOrgAdminMember = orgMemberships.some(
     (m) => m.organization_id === organizationId && m.role === 'ADMIN'
@@ -314,9 +316,13 @@ export function WhatsAppIntegrationCard({ organizationId }: WhatsAppIntegrationC
             value={selectedJid}
             onChange={(e) => setSelectedJid(e.target.value)}
             placeholder={t('chooseGroup')}
-            options={candidates.map((c) => ({
-              value: c.jid,
-              label: `${c.name}${!c.selfIsAdmin ? ` ${t('notAdminSuffix')}` : ''}`,
+            options={whatsAppGroupOptions(candidates, (parts) =>
+              tMessaging('duplicateGroup', parts)
+            ).map((option, index) => ({
+              ...option,
+              label: candidates[index].selfIsAdmin
+                ? option.label
+                : `${option.label} ${t('notAdminSuffix')}`,
             }))}
           />
           <Button type="button" disabled={!selectedJid || busy} onClick={() => void onSelectGroup()}>

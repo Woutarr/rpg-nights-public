@@ -12,6 +12,7 @@ import {
   WhatsAppGroupCandidate,
 } from '@/lib/api/endpoints/messaging';
 import { apiErrorMessage } from '@/lib/api/client';
+import { whatsAppGroupOptions } from '@/lib/whatsappGroups';
 
 interface MessageScheduleFormProps {
   organizationId: string;
@@ -162,7 +163,7 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
   }
 
   const webhookOptions = webhooks.map((w) => ({ value: w.id, label: w.label }));
-  const groupOptions = waGroups.map((g) => ({ value: g.jid, label: g.name || g.jid }));
+  const groupOptions = whatsAppGroupOptions(waGroups, (parts) => t('duplicateGroup', parts));
   const telegramOptions = tgChats.map((c) => ({
     value: c.id,
     label: `${c.label} (${c.chat_id})`,

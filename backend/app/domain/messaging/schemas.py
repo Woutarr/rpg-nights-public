@@ -197,6 +197,7 @@ class WhatsAppGroupCandidate(BaseModel):
     isCommunityAnnounce: bool = False
     linkedParent: Optional[str] = None
     selfIsAdmin: bool = False
+    participantCount: int = 0
 
 
 class WhatsAppGroupList(BaseModel):
