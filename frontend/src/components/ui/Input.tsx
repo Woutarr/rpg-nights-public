@@ -3,6 +3,7 @@
 import { forwardRef, InputHTMLAttributes, useState } from 'react';
 import { cn } from '@/lib/utils';
 import { DateInput } from './DateInput';
+import { TimeInput } from './TimeInput';
 
 export interface InputProps extends InputHTMLAttributes<HTMLInputElement> {
   label?: string;
@@ -15,7 +16,7 @@ const Input = forwardRef<HTMLInputElement, InputProps>(
     const [showPassword, setShowPassword] = useState(false);
     const isPassword = type === 'password';
     const inputId = id || props.name;
-    const Field = type === 'date' ? DateInput : 'input';
+    const Field = type === 'date' ? DateInput : type === 'time' ? TimeInput : 'input';
 
     return (
       <div className="w-full">
