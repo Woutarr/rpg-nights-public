@@ -1,7 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import { useTranslations, useLocale } from 'next-intl';
+import { useTranslations } from 'next-intl';
 import { useSearchParams } from 'next/navigation';
 import { useRouter } from '@/i18n/routing';
 import { Button, Card, Select } from '@/components/ui';
@@ -50,7 +50,6 @@ const emptyForm: NightTableFormValues = {
 export default function SuggestNightTablePage() {
   const t = useTranslations('Nights');
   const tc = useTranslations('Common');
-  const locale = useLocale();
   const router = useRouter();
   const { user, isAuthenticated, isLoading: authLoading } = useAuth();
   const org = useOptionalOrg();
