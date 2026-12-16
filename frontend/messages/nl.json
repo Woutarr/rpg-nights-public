@@ -1162,6 +1162,8 @@
     "chooseDiscordWebhook": "Kies webhook…",
     "whatsappGroupTarget": "WhatsApp-groep",
     "duplicateGroup": "{name} ({count} leden, ID …{id})",
+    "savedGroup": "{name} (opgeslagen, ID …{id})",
+    "whatsappDisconnected": "WhatsApp is niet verbonden, dus andere groepen kunnen niet worden getoond.",
     "chooseWhatsappGroup": "Kies groep…",
     "telegramChatTarget": "Telegram-chat",
     "chooseTelegramChat": "Kies chat…",

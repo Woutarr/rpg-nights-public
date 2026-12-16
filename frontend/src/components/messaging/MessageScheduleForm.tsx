@@ -42,6 +42,7 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
   const [schedule, setSchedule] = useState<MessageSchedule | null>(null);
   const [webhooks, setWebhooks] = useState<DiscordWebhook[]>([]);
   const [waGroups, setWaGroups] = useState<WhatsAppGroupCandidate[]>([]);
+  const [waUnavailable, setWaUnavailable] = useState(false);
   const [langEn, setLangEn] = useState(true);
   const [langNl, setLangNl] = useState(false);
   const [sendTime, setSendTime] = useState('15:00');
@@ -75,6 +76,7 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
       if (hooksRes.data) {
         setWebhooks(hooksRes.data);
       }
+      setWaUnavailable(Boolean(groupsRes.error));
       if (groupsRes.data) {
         const list = [...groupsRes.data.candidates];
         if (groupsRes.data.auto_selected) {
@@ -164,6 +166,17 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
 
   const webhookOptions = webhooks.map((w) => ({ value: w.id, label: w.label }));
   const groupOptions = whatsAppGroupOptions(waGroups, (parts) => t('duplicateGroup', parts));
+  const savedJid = schedule?.whatsapp_group_jid;
+  if (savedJid && !waGroups.some((g) => g.jid === savedJid)) {
+    // The list comes from the live session, so keep the stored choice visible without it.
+    groupOptions.push({
+      value: savedJid,
+      label: t('savedGroup', {
+        name: schedule.whatsapp_group_name || savedJid,
+        id: savedJid.split('@')[0].slice(-4),
+      }),
+    });
+  }
   const telegramOptions = tgChats.map((c) => ({
     value: c.id,
     label: `${c.label} (${c.chat_id})`,
@@ -218,11 +231,13 @@ export function MessageScheduleForm({ organizationId, messageType }: MessageSche
 
         {channels.includes('WHATSAPP') ? (
           <Select
+            name="whatsappGroup"
             label={t('whatsappGroupTarget')}
             value={whatsappGroupJid}
             onChange={(e) => setWhatsappGroupJid(e.target.value)}
             options={groupOptions}
             placeholder={t('chooseWhatsappGroup')}
+            helperText={waUnavailable ? t('whatsappDisconnected') : undefined}
           />
         ) : null}
 
