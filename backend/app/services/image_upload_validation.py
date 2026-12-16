@@ -23,6 +23,10 @@ _FORMAT_SAVE_KWARGS: dict[str, dict] = {
 }
 
 
+def _too_large_detail() -> str:
+    return f"Image must be at most {settings.MEDIA_MAX_ICON_BYTES / 1_000_000:g} MB"
+
+
 def validate_and_reencode_image(file_bytes: bytes) -> tuple[bytes, str]:
     """Decode image bytes, enforce limits, and return re-encoded bytes and mime type."""
     if not file_bytes:
@@ -33,7 +37,7 @@ def validate_and_reencode_image(file_bytes: bytes) -> tuple[bytes, str]:
     if len(file_bytes) > settings.MEDIA_MAX_ICON_BYTES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Image must be at most {settings.MEDIA_MAX_ICON_BYTES} bytes",
+            detail=_too_large_detail(),
         )
     try:
         with Image.open(io.BytesIO(file_bytes)) as img:
@@ -74,6 +78,6 @@ def validate_and_reencode_image(file_bytes: bytes) -> tuple[bytes, str]:
     if len(out) > settings.MEDIA_MAX_ICON_BYTES:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Image must be at most {settings.MEDIA_MAX_ICON_BYTES} bytes",
+            detail=_too_large_detail(),
         )
     return out, _FORMAT_TO_MIME[fmt]
