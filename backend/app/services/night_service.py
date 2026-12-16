@@ -450,7 +450,12 @@ class NightService:
         organization_id: Optional[UUID] = None,
         organization_ids: Optional[set[UUID]] = None,
     ) -> list[NightSeries]:
-        query = select(NightSeries).order_by(NightSeries.name)
+        query = (
+            select(NightSeries)
+            .join(Organization, NightSeries.organization_id == Organization.id)
+            .where(Organization.archived_at.is_(None))
+            .order_by(NightSeries.name)
+        )
         if organization_id is not None:
             query = query.where(NightSeries.organization_id == organization_id)
         elif organization_ids is not None:
@@ -475,6 +480,7 @@ class NightService:
         query = (
             select(Organization)
             .join(NightSeries, NightSeries.organization_id == Organization.id)
+            .where(Organization.archived_at.is_(None))
             .distinct()
             .order_by(Organization.name)
         )
@@ -871,8 +877,10 @@ class NightService:
                 continue
             if table.occurrence_id is None:
                 continue
-            occ = await self._get_occurrence(table.occurrence_id)
+            occ = await self._load_occurrence(table.occurrence_id)
             org_id = occ.series.organization_id
+            if await OrganizationMembershipService(self.db).is_archived(org_id):
+                continue
             if org_id not in org_tz_cache:
                 org_tz_cache[org_id] = await self._get_org_timezone(org_id)
             tz_name = org_tz_cache[org_id]
@@ -1053,7 +1061,7 @@ class NightService:
         orgs: list[Organization]
         if organization_id is not None:
             org = await self.db.get(Organization, organization_id)
-            if org is None:
+            if org is None or org.archived_at is not None:
                 raise HTTPException(
                     status_code=status.HTTP_404_NOT_FOUND,
                     detail="Organization not found",
@@ -1075,7 +1083,10 @@ class NightService:
         else:
             result = await self.db.execute(
                 select(Organization)
-                .where(Organization.is_public.is_(True))
+                .where(
+                    Organization.is_public.is_(True),
+                    Organization.archived_at.is_(None),
+                )
                 .order_by(Organization.name)
             )
             orgs = list(result.scalars().all())
@@ -2427,6 +2438,7 @@ class NightService:
                 NightBooking.user_id == user.id,
                 NightBooking.status != NightBookingStatus.CANCELLED.value,
                 NightTable.status != NightTableStatus.CANCELLED.value,
+                Organization.archived_at.is_(None),
             )
             .order_by(NightOccurrence.starts_at.desc())
         )
@@ -2586,6 +2598,7 @@ class NightService:
             .outerjoin(NightSeries, NightOccurrence.series_id == NightSeries.id)
             .outerjoin(Organization, NightSeries.organization_id == Organization.id)
             .outerjoin(GameSystem, NightTable.game_system_id == GameSystem.id)
+            .where(Organization.archived_at.is_(None))
             .order_by(NightOccurrence.starts_at.desc().nullslast(), NightTable.title)
         )
 
@@ -2949,6 +2962,7 @@ class NightService:
         from app.domain.shared.entity import NightTableCoGmStatus
 
         window = (
+            NightOccurrence.series_id.in_(self._active_series_ids()),
             NightTable.status.in_(NightTableStatus.holds_seat()),
             NightOccurrence.starts_at < end,
             NightOccurrence.ends_at > start,
@@ -2984,6 +2998,14 @@ class NightService:
         co_hit = await self.db.execute(q_co.limit(1))
         return co_hit.scalar_one_or_none()
 
+    @staticmethod
+    def _active_series_ids():
+        return (
+            select(NightSeries.id)
+            .join(Organization, NightSeries.organization_id == Organization.id)
+            .where(Organization.archived_at.is_(None))
+        )
+
     async def _player_time_overlap(
         self,
         user_id: UUID,
@@ -3003,6 +3025,7 @@ class NightService:
                         NightBookingStatus.WAITING_LIST.value,
                     ]
                 ),
+                NightOccurrence.series_id.in_(self._active_series_ids()),
                 NightOccurrence.starts_at < end,
                 NightOccurrence.ends_at > start,
             )
@@ -3104,6 +3127,15 @@ class NightService:
         )
 
     async def _get_occurrence(self, occurrence_id: UUID) -> NightOccurrence:
+        """Occurrence for request handling; 404 when its organisation is archived."""
+        occ = await self._load_occurrence(occurrence_id)
+        if await OrganizationMembershipService(self.db).is_archived(
+            occ.series.organization_id
+        ):
+            raise HTTPException(status_code=404, detail="Night occurrence not found")
+        return occ
+
+    async def _load_occurrence(self, occurrence_id: UUID) -> NightOccurrence:
         result = await self.db.execute(
             select(NightOccurrence)
             .options(selectinload(NightOccurrence.series))
@@ -3130,4 +3162,7 @@ class NightService:
         table = result.scalar_one_or_none()
         if not table:
             raise HTTPException(status_code=404, detail="Night table not found")
+        if table.occurrence_id:
+            # Raises for occurrences of archived organisations.
+            await self._get_occurrence(table.occurrence_id)
         return table

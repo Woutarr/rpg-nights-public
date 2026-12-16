@@ -236,7 +236,9 @@ async def run_discussion_digest_sweeps(
 ) -> int:
     """Send pending discussion digests for orgs in the 08:00–22:00 local window."""
     now_utc = now_utc or datetime.now(tz=timezone.utc)
-    orgs = await db.execute(select(Organization))
+    orgs = await db.execute(
+        select(Organization).where(Organization.archived_at.is_(None))
+    )
     sent = 0
     dirty = False
     for org in orgs.scalars().all():

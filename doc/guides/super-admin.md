@@ -41,6 +41,14 @@ You cannot change your own global role from **Super Admin** to **Player**. Anoth
 
 After the club exists, org admins (and you) can rename it, change timezone, icon, and homepage visibility under **Admin → Organisation**. Renaming regenerates the slug. Use the sidebar with that club selected to add venues, a series, and members. See the [organisation admin guide](organisation-admin.md).
 
+### Archiving and deleting a club
+
+**Archive** hides a club from everyone except super admins: public pages, invite links, game nights, the organisation menu, club admin, and members' bookings and history. Nobody can join, host, or book, and the club's messages stop. **Players with upcoming bookings are not emailed**, so tell them yourself.
+
+Turn on **Show archived** to see archived clubs. **Restore** brings a club back with all its data.
+
+**Delete permanently** unlocks 90 days after archiving and asks you to type the club's slug. It removes venues, series, sessions, bookings, GM credits, and messaging setup, and cannot be undone. User accounts and audit logs are kept. Export any payment records the club needs before deleting. Archiving a restored club again restarts the 90 days, and the slug stays reserved until deletion.
+
 ## Game systems
 
 **Game systems** is the shared catalogue hosts pick from when they host a session. New names that hosts type when publishing appear here.

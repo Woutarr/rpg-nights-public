@@ -74,6 +74,8 @@ class OrganizationRead(OrganizationBase):
     gm_credit_per_session: int = 1
     max_waitlist: int = 99
     icon_url: Optional[str] = None
+    archived_at: Optional[datetime] = None
+    purge_available_at: Optional[datetime] = None
     created_at: datetime
     updated_at: Optional[datetime] = None
 

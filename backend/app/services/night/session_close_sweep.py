@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.night.entity import NightBooking, NightOccurrence, NightSeries, NightTable
+from app.domain.organization.entity import Organization
 from app.domain.shared.entity import NightBookingStatus, NightTableStatus
 
 
@@ -81,7 +82,9 @@ async def reconcile_session_close_status(
         )
         .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
         .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
+        .join(Organization, NightSeries.organization_id == Organization.id)
         .where(
+            Organization.archived_at.is_(None),
             NightTable.status.in_(eligible),
             NightTable.occurrence_id.isnot(None),
         )

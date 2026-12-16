@@ -113,6 +113,8 @@ With org **GM** or **ADMIN** membership: suggest and host club night tables for 
 
 Full platform access: all orgs, user global roles (**USER** / **SUPER_ADMIN**), organisation memberships, and unrestricted night operations where implemented. Can email password-reset links to activated users from **Admin → Users** (`POST /api/v1/admin/users/{id}/password-reset`); pending invites use **Resend invite** instead.
 
+**Archiving organisations:** only **SUPER_ADMIN** can archive (`POST /api/v1/organizations/{id}/archive`), restore (`POST .../restore`), and permanently delete (`DELETE /api/v1/organizations/{id}?confirm_slug=...`) an organisation. Deletion is refused until it has been archived for 90 days. While archived, members lose all access to it.
+
 **Personal player UI:** Header links **My history** and **My credits** are hidden; direct visits to `/my/history` and `/my/credits` redirect to `/admin`. Session history and GM credit management use **Admin → Sessions** (`/admin/sessions`) and **Admin → GM credits** (`/admin/credits`).
 
 ---

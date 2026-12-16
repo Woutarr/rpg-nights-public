@@ -3,10 +3,11 @@ Organization domain entities.
 
 Contains: Organization, OrganizationMembership
 """
+from datetime import datetime
 from typing import List, Optional, TYPE_CHECKING
 import uuid
 
-from sqlalchemy import Boolean, ForeignKey, Integer, String, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String, UniqueConstraint
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
@@ -45,6 +46,10 @@ class Organization(Base, TimestampMixin):
     gm_credit_per_session: Mapped[int] = mapped_column(Integer, default=1)
     max_waitlist: Mapped[int] = mapped_column(
         Integer, default=99, server_default="99"
+    )
+    # Set while archived: hidden from everyone but super admins.
+    archived_at: Mapped[Optional[datetime]] = mapped_column(
+        DateTime(timezone=True), nullable=True
     )
 
     organization_memberships: Mapped[List["OrganizationMembership"]] = relationship(

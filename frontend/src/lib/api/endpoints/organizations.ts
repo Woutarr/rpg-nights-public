@@ -12,6 +12,8 @@ export interface Organization {
   gm_credits_enabled?: boolean;
   max_waitlist?: number;
   icon_url?: string | null;
+  archived_at?: string | null;
+  purge_available_at?: string | null;
   created_at: string;
   updated_at?: string | null;
 }
@@ -85,7 +87,21 @@ export const organizationsApi = {
     return api.get<HomePreviewOrgRow[]>(`/api/v1/organizations/home-preview${qs}`);
   },
 
-  listAdmin: () => api.get<Organization[]>('/api/v1/organizations/'),
+  listAdmin: (includeArchived = false) =>
+    api.get<Organization[]>(
+      `/api/v1/organizations/${includeArchived ? '?include_archived=true' : ''}`
+    ),
+
+  archive: (id: string) =>
+    api.post<Organization>(`/api/v1/organizations/${id}/archive`, {}),
+
+  restore: (id: string) =>
+    api.post<Organization>(`/api/v1/organizations/${id}/restore`, {}),
+
+  purge: (id: string, confirmSlug: string) =>
+    api.delete<void>(
+      `/api/v1/organizations/${id}?confirm_slug=${encodeURIComponent(confirmSlug)}`
+    ),
 
   get: (id: string) => api.get<Organization>(`/api/v1/organizations/${id}`),
 

@@ -12,7 +12,12 @@ from app.core.config import settings
 from app.core.email import EmailMessage, get_email_backend
 from app.core.i18n import resolve_ui_locale
 from app.core.templates import format_datetime, render_night_booking_email
-from app.domain.night.entity import NightOccurrence, NightTable, NightTableCoGm
+from app.domain.night.entity import (
+    NightOccurrence,
+    NightSeries,
+    NightTable,
+    NightTableCoGm,
+)
 from app.domain.night.schemas import NightTableCoGmInviteRead, NightTableCoGmRead
 from app.domain.organization.entity import Organization
 from app.domain.shared.entity import GlobalRole, NightTableCoGmStatus, NightTableStatus
@@ -209,9 +214,13 @@ class NightCoGmService:
         result = await self._db.execute(
             select(NightTableCoGm, NightTable)
             .join(NightTable, NightTableCoGm.night_table_id == NightTable.id)
+            .join(NightOccurrence, NightTable.occurrence_id == NightOccurrence.id)
+            .join(NightSeries, NightOccurrence.series_id == NightSeries.id)
+            .join(Organization, NightSeries.organization_id == Organization.id)
             .where(
                 NightTableCoGm.user_id == user_id,
                 NightTableCoGm.status == NightTableCoGmStatus.PENDING.value,
+                Organization.archived_at.is_(None),
             )
         )
         return [

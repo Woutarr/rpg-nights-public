@@ -67,6 +67,7 @@ class NightHistoryService:
             .join(Organization, NightSeries.organization_id == Organization.id)
             .join(User, NightTable.created_by_user_id == User.id)
             .outerjoin(GameSystem, NightTable.game_system_id == GameSystem.id)
+            .where(Organization.archived_at.is_(None))
         )
 
     def _booking_stats_subquery(self):

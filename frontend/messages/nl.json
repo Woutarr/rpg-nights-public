@@ -952,7 +952,21 @@
       "makePublic": "Openbaar maken",
       "makePrivate": "Privé maken",
       "created": "Organisatie aangemaakt",
-      "timezone": "Tijdzone voor spelavonden"
+      "timezone": "Tijdzone voor spelavonden",
+      "showArchived": "Gearchiveerde tonen",
+      "archive": "Archiveren",
+      "archiveTitle": "{name} archiveren?",
+      "archiveWarning": "De organisatie verdwijnt voor iedereen behalve superbeheerders en berichten stoppen. Spelers met komende boekingen krijgen geen e-mail. Je kunt de organisatie later herstellen.",
+      "archived": "Organisatie gearchiveerd",
+      "archivedBadge": "Gearchiveerd",
+      "deletableFrom": "Te verwijderen vanaf {date}",
+      "restore": "Herstellen",
+      "restored": "Organisatie hersteld",
+      "deletePermanently": "Definitief verwijderen",
+      "deleteTitle": "{name} definitief verwijderen?",
+      "deleteWarning": "Hiermee verdwijnen de locaties, reeksen, sessies, boekingen, GM-credits en berichtinstellingen. Dit kan niet ongedaan worden gemaakt. Exporteer eerst de betaalgegevens die je nodig hebt.",
+      "typeSlug": "Typ {slug} om te bevestigen",
+      "deleted": "Organisatie definitief verwijderd"
     },
     "stats": {
       "totalUsers": "Totaal gebruikers",
