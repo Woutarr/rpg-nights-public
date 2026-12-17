@@ -105,6 +105,9 @@ class OrgMessageRun(Base, UUIDMixin, TimestampMixin):
     )
     parts: Mapped[Optional[list[Any]]] = mapped_column(JSONB, nullable=True)
     parts_sent: Mapped[int] = mapped_column(Integer, default=0)
+    is_test: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=sa.false()
+    )
 
     organization: Mapped["Organization"] = relationship()
 
