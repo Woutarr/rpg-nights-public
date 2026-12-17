@@ -475,3 +475,37 @@ async def test_scheduler_due_run_sends_discord(db_session: AsyncSession):
 
     await run_due_digests(db_session, now_utc=datetime.now(tz=ZoneInfo("UTC")))
     clear_dispatchers()
+
+@pytest.mark.asyncio
+async def test_purge_old_runs_deletes_only_older_than_90_days(
+    db_session: AsyncSession, sched_org: Organization
+):
+    from app.services.messaging.scheduler import purge_old_runs
+
+    now = datetime.now(tz=ZoneInfo("UTC"))
+    for days in (91, 89):
+        db_session.add(
+            OrgMessageRun(
+                organization_id=sched_org.id,
+                message_type=MessageType.OPEN_SEAT_DIGEST.value,
+                channel=MessageChannel.DISCORD.value,
+                run_local_date=(now - timedelta(days=days)).date(),
+                window_start=now,
+                window_end=now,
+                table_ids=[],
+                outcome=RunOutcome.SENT.value,
+                error=f"{days}d",
+                created_at=now - timedelta(days=days),
+            )
+        )
+    await db_session.commit()
+
+    deleted = await purge_old_runs(db_session, now_utc=now)
+
+    assert deleted == 1
+    remaining = (
+        await db_session.execute(
+            select(OrgMessageRun).where(OrgMessageRun.organization_id == sched_org.id)
+        )
+    ).scalars().all()
+    assert [r.error for r in remaining] == ["89d"]

@@ -367,6 +367,12 @@ class MessagingRepository:
         )
         return list(result.scalars().all()), total
 
+    async def delete_runs_before(self, cutoff: datetime) -> int:
+        result = await self.db.execute(
+            delete(OrgMessageRun).where(OrgMessageRun.created_at < cutoff)
+        )
+        return result.rowcount or 0
+
     async def list_runs(
         self, organization_id: UUID, limit: int = 50
     ) -> List[OrgMessageRun]:
