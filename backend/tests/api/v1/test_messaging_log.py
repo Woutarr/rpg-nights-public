@@ -54,6 +54,9 @@ def _url(org_id: str) -> str:
 async def test_log_excludes_internal_by_default(
     org_admin_client: AsyncClient, db_session: AsyncSession, test_organization: dict
 ):
+    org = await db_session.get(Organization, UUID(test_organization["id"]))
+    org.timezone = "Europe/Amsterdam"
+    await db_session.commit()
     await _seed_run(db_session, test_organization["id"], channel=MessageChannel.INTERNAL)
     await _seed_run(db_session, test_organization["id"], channel=MessageChannel.DISCORD)
     response = await org_admin_client.get(_url(test_organization["id"]))
@@ -61,6 +64,7 @@ async def test_log_excludes_internal_by_default(
     body = response.json()
     assert body["total"] == 1
     assert [item["channel"] for item in body["items"]] == ["DISCORD"]
+    assert body["organization_timezone"] == "Europe/Amsterdam"
 
 
 @pytest.mark.asyncio

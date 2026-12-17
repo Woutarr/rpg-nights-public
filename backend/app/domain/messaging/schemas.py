@@ -297,3 +297,4 @@ class MessageRunRead(BaseModel):
 class MessageRunPage(BaseModel):
     items: List[MessageRunRead]
     total: int
+    organization_timezone: str

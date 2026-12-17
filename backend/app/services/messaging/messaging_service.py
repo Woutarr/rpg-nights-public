@@ -310,5 +310,7 @@ class MessagingService:
             offset=offset,
         )
         return MessageRunPage(
-            items=[MessageRunRead.model_validate(run) for run in runs], total=total
+            items=[MessageRunRead.model_validate(run) for run in runs],
+            total=total,
+            organization_timezone=org.timezone,
         )

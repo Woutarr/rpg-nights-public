@@ -122,6 +122,7 @@ export function AdminSidebar() {
       items: [
         { href: '/admin/messaging/channels', label: t('messagingChannelsNav') },
         { href: '/admin/messaging/messages', label: t('messagingMessagesNav') },
+        { href: '/admin/messaging/log', label: t('messagingLogNav') },
       ],
     };
 

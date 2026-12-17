@@ -803,6 +803,7 @@
     "messagingNav": "Berichten",
     "messagingChannelsNav": "Kanalen",
     "messagingMessagesNav": "Berichten",
+    "messagingLogNav": "Logboek",
     "messagingOverviewNav": "Berichtenoverzicht",
     "paymentLogNav": "Betalingslog",
     "sessionLogNav": "Sessielog",
@@ -1309,5 +1310,51 @@
     },
     "orgSettingsWhatsappLink": "Berichten & WhatsApp",
     "sendTimeShort": "Verstuurt om {time}"
+  },
+  "MessagingLog": {
+    "description": "Elk bericht dat naar je kanalen is gestuurd: wat er verstuurd is, wanneer, en wat er misging.",
+    "loading": "Laden…",
+    "empty": "Er is nog niets verstuurd. Geplande berichten en testberichten verschijnen hier.",
+    "filterChannel": "Kanaal",
+    "filterOutcome": "Resultaat",
+    "filterMessageType": "Bericht",
+    "filterAll": "Alle",
+    "colTime": "Tijd",
+    "colChannel": "Kanaal",
+    "colMessageType": "Bericht",
+    "colOutcome": "Resultaat",
+    "colError": "Probleem",
+    "loadMore": "Meer laden ({shown} van {total})",
+    "testBadge": "Test",
+    "detailTitle": "Berichtdetails",
+    "close": "Sluiten",
+    "partsLabel": "Delen",
+    "partsSent": "{sent}/{total} verstuurd",
+    "attemptsLabel": "Pogingen",
+    "nextAttemptLabel": "Volgende poging",
+    "errorLabel": "Wat er misging",
+    "messageText": "Berichttekst",
+    "noMessageText": "Voor deze regel is geen bericht verstuurd.",
+    "channels": {
+      "WHATSAPP": "WhatsApp",
+      "DISCORD": "Discord",
+      "TELEGRAM": "Telegram",
+      "INTERNAL": "Intern"
+    },
+    "outcomes": {
+      "SENT": "Verstuurd",
+      "FAILED": "Mislukt",
+      "RETRYING": "Opnieuw proberen",
+      "PREPARED": "Bezig",
+      "SKIPPED_CHANNEL": "Overgeslagen",
+      "SKIPPED_EMPTY": "Niets te versturen"
+    },
+    "messageTypes": {
+      "OPEN_SEAT_DIGEST": "Vrije plekken",
+      "NEW_TABLES": "Nieuwe tafels",
+      "CANCELLATIONS": "Annuleringen",
+      "AVAILABLE_SESSIONS": "Beschikbare sessies",
+      "DAY_BEFORE_REMINDER": "Herinnering dag ervoor"
+    }
   }
 }

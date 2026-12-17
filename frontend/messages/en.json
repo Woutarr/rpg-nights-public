@@ -803,6 +803,7 @@
     "messagingNav": "Messaging",
     "messagingChannelsNav": "Channels",
     "messagingMessagesNav": "Messages",
+    "messagingLogNav": "Log",
     "messagingOverviewNav": "Messaging overview",
     "paymentLogNav": "Payment log",
     "sessionLogNav": "Session log",
@@ -1309,5 +1310,51 @@
       "phoneAccessRequired": "Linking must be completed by someone with access to the phone (an org admin)."
     },
     "orgSettingsWhatsappLink": "Messaging & WhatsApp"
+  },
+  "MessagingLog": {
+    "description": "Every message sent to your channels: what went out, when, and anything that went wrong.",
+    "loading": "Loading…",
+    "empty": "Nothing has been sent yet. Scheduled messages and test sends will show up here.",
+    "filterChannel": "Channel",
+    "filterOutcome": "Outcome",
+    "filterMessageType": "Message",
+    "filterAll": "All",
+    "colTime": "Time",
+    "colChannel": "Channel",
+    "colMessageType": "Message",
+    "colOutcome": "Outcome",
+    "colError": "Problem",
+    "loadMore": "Load more ({shown} of {total})",
+    "testBadge": "Test",
+    "detailTitle": "Message details",
+    "close": "Close",
+    "partsLabel": "Parts",
+    "partsSent": "{sent}/{total} sent",
+    "attemptsLabel": "Attempts",
+    "nextAttemptLabel": "Next retry",
+    "errorLabel": "What went wrong",
+    "messageText": "Message text",
+    "noMessageText": "No message was sent for this entry.",
+    "channels": {
+      "WHATSAPP": "WhatsApp",
+      "DISCORD": "Discord",
+      "TELEGRAM": "Telegram",
+      "INTERNAL": "Internal"
+    },
+    "outcomes": {
+      "SENT": "Sent",
+      "FAILED": "Failed",
+      "RETRYING": "Retrying",
+      "PREPARED": "Sending",
+      "SKIPPED_CHANNEL": "Skipped",
+      "SKIPPED_EMPTY": "Nothing to send"
+    },
+    "messageTypes": {
+      "OPEN_SEAT_DIGEST": "Open seats",
+      "NEW_TABLES": "New tables",
+      "CANCELLATIONS": "Cancellations",
+      "AVAILABLE_SESSIONS": "Available sessions",
+      "DAY_BEFORE_REMINDER": "Day-before reminder"
+    }
   }
 }

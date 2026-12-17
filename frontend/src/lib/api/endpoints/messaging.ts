@@ -54,6 +54,25 @@ export interface MessageRun {
   outcome: string;
   error?: string | null;
   created_at: string;
+  parts: string[];
+  parts_sent: number;
+  attempts: number;
+  next_attempt_at?: string | null;
+  is_test: boolean;
+}
+
+export interface MessageRunPage {
+  items: MessageRun[];
+  total: number;
+  organization_timezone: string;
+}
+
+export interface MessageRunFilters {
+  channel?: string;
+  outcome?: string;
+  messageType?: string;
+  limit?: number;
+  offset?: number;
 }
 
 export interface DiscordWebhook {
@@ -157,10 +176,17 @@ export const messagingApi = {
       `/api/v1/organizations/${organizationId}/messaging/messages/${messageType}/runs?limit=${limit}`
     ),
 
-  listRuns: (organizationId: string, limit = 50) =>
-    api.get<MessageRun[]>(
-      `/api/v1/organizations/${organizationId}/messaging/runs?limit=${limit}`
-    ),
+  listRuns: (organizationId: string, filters: MessageRunFilters = {}) => {
+    const params = new URLSearchParams();
+    if (filters.channel) params.set('channel', filters.channel);
+    if (filters.outcome) params.set('outcome', filters.outcome);
+    if (filters.messageType) params.set('message_type', filters.messageType);
+    params.set('limit', String(filters.limit ?? 50));
+    params.set('offset', String(filters.offset ?? 0));
+    return api.get<MessageRunPage>(
+      `/api/v1/organizations/${organizationId}/messaging/runs?${params.toString()}`
+    );
+  },
 
   getDiscordIntegration: (organizationId: string) =>
     api.get<DiscordIntegration>(

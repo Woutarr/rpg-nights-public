@@ -59,6 +59,7 @@ Admin menu visibility and org-scoped admin actions use the **active organisation
 - **Logs:** payment log and session log (org admins and super admins); **email log**, organisation activity, and platform activity (**SUPER_ADMIN** only).
 - **Messaging → Channels:** Discord, WhatsApp, and Telegram integrations (`/admin/messaging/channels`).
 - **Messaging → Messages:** per-message schedules and previews (`/admin/messaging/messages`).
+- **Messaging → Log:** every channel send, scheduled or test, with outcome, error and the exact text sent; filter by channel, outcome and message type (`/admin/messaging/log`, `GET /api/v1/organizations/{id}/messaging/runs`). Org **ADMIN** and **SUPER_ADMIN** only; entries are kept for 90 days.
 - **SUPER_ADMIN → Platform:** users (`POST /api/v1/admin/users` invite-by-email; `POST /api/v1/admin/users/{id}/password-reset` emails a reset link for activated users), organisations, **game systems catalog** (merge, image URL or upload, accept or dismiss host-suggested default images when a system has no catalog image yet), messaging overview.
 
 **Messaging:** Org **ADMIN** links channels and configures each message type (languages, send time, target channels). **SUPER_ADMIN** can request WhatsApp setup, revoke sessions, override opt-out, and edit group/send time via `GET/POST /api/v1/admin/messaging/*`; org admins complete QR linking on the phone.
