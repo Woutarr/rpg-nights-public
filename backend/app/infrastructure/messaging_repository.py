@@ -5,7 +5,7 @@ from datetime import date, datetime, time
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.messaging.entity import (
@@ -331,6 +331,41 @@ class MessagingRepository:
         self.db.add(run)
         await self.db.flush()
         return run
+
+    async def list_runs_page(
+        self,
+        organization_id: UUID,
+        *,
+        channel: Optional[str] = None,
+        outcome: Optional[str] = None,
+        message_type: Optional[str] = None,
+        include_internal: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[List[OrgMessageRun], int]:
+        conditions = [OrgMessageRun.organization_id == organization_id]
+        if channel:
+            conditions.append(OrgMessageRun.channel == channel)
+        elif not include_internal:
+            conditions.append(OrgMessageRun.channel.isnot(None))
+            conditions.append(OrgMessageRun.channel != MessageChannel.INTERNAL.value)
+        if outcome:
+            conditions.append(OrgMessageRun.outcome == outcome)
+        if message_type:
+            conditions.append(OrgMessageRun.message_type == message_type)
+        total = (
+            await self.db.execute(
+                select(func.count()).select_from(OrgMessageRun).where(*conditions)
+            )
+        ).scalar_one()
+        result = await self.db.execute(
+            select(OrgMessageRun)
+            .where(*conditions)
+            .order_by(OrgMessageRun.created_at.desc(), OrgMessageRun.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.scalars().all()), total
 
     async def list_runs(
         self, organization_id: UUID, limit: int = 50

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.domain.messaging.enums import MessageChannel, MessageType, ScheduleCadence
 from app.domain.messaging.schemas import (
     DigestPreviewRead,
+    MessageRunPage,
     MessageRunRead,
     MessageScheduleRead,
     MessageScheduleUpdate,
@@ -284,3 +285,30 @@ class MessagingService:
         if message_type is not None:
             runs = [r for r in runs if r.message_type == message_type.value]
         return [MessageRunRead.model_validate(run) for run in runs]
+
+    async def list_run_page(
+        self,
+        organization_id: UUID,
+        *,
+        channel: Optional[str] = None,
+        outcome: Optional[str] = None,
+        message_type: Optional[str] = None,
+        include_internal: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> MessageRunPage:
+        org = await self.repo.get_organization(organization_id)
+        if not org:
+            raise HTTPException(status_code=404, detail="Organization not found")
+        runs, total = await self.repo.list_runs_page(
+            organization_id,
+            channel=channel,
+            outcome=outcome,
+            message_type=message_type,
+            include_internal=include_internal,
+            limit=limit,
+            offset=offset,
+        )
+        return MessageRunPage(
+            items=[MessageRunRead.model_validate(run) for run in runs], total=total
+        )
