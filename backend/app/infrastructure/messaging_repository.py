@@ -237,6 +237,7 @@ class MessagingRepository:
                 OrgMessageRun.message_type == message_type.value,
                 OrgMessageRun.channel == channel.value,
                 OrgMessageRun.run_local_date == run_local_date,
+                OrgMessageRun.is_test.is_(False),
             )
         )
         return result.scalar_one_or_none()
@@ -251,6 +252,7 @@ class MessagingRepository:
         q = select(OrgMessageRun).where(
             OrgMessageRun.organization_id == organization_id,
             OrgMessageRun.message_type == message_type.value,
+            OrgMessageRun.is_test.is_(False),
         )
         if channel is not None:
             q = q.where(OrgMessageRun.channel == channel.value)
@@ -272,6 +274,7 @@ class MessagingRepository:
                 OrgMessageRun.message_type == message_type.value,
                 OrgMessageRun.channel == channel.value,
                 OrgMessageRun.outcome == RunOutcome.RETRYING.value,
+                OrgMessageRun.is_test.is_(False),
             )
             .order_by(OrgMessageRun.created_at.desc())
             .limit(1)
@@ -307,6 +310,7 @@ class MessagingRepository:
         attempts: int = 0,
         parts_sent: int = 0,
         next_attempt_at: Optional[datetime] = None,
+        is_test: bool = False,
     ) -> OrgMessageRun:
         run = OrgMessageRun(
             organization_id=organization_id,
@@ -322,6 +326,7 @@ class MessagingRepository:
             attempts=attempts,
             parts_sent=parts_sent,
             next_attempt_at=next_attempt_at,
+            is_test=is_test,
         )
         self.db.add(run)
         await self.db.flush()

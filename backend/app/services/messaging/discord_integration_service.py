@@ -19,6 +19,7 @@ from app.domain.messaging.schemas import (
 from app.domain.user.entity import User
 from app.infrastructure.discord_client import DiscordWebhookClient
 from app.infrastructure.messaging_repository import MessagingRepository
+from app.services.messaging.test_send_log import record_test_send
 from app.services.messaging.discord.dispatcher import DiscordDispatcher
 from app.services.messaging.discord.webhook import mask_webhook_url
 
@@ -200,11 +201,29 @@ class DiscordIntegrationService:
             integration.last_success_at = now_utc
             integration.last_error = None
             integration.last_error_at = None
+            await record_test_send(
+                self.repo,
+                organization_id=organization_id,
+                channel=MessageChannel.DISCORD,
+                tz_name=org.timezone,
+                content=content,
+                error=None,
+                now_utc=now_utc,
+            )
             await self.db.commit()
             return DiscordTestResult(ok=True, error=None)
         except Exception as exc:
             integration.status = IntegrationStatus.ERROR.value
             integration.last_error = str(exc)
             integration.last_error_at = now_utc
+            await record_test_send(
+                self.repo,
+                organization_id=organization_id,
+                channel=MessageChannel.DISCORD,
+                tz_name=org.timezone,
+                content=content,
+                error=str(exc),
+                now_utc=now_utc,
+            )
             await self.db.commit()
             return DiscordTestResult(ok=False, error=str(exc))
