@@ -1,14 +1,14 @@
 """Organisation messaging API (open-seat digest settings and preview)."""
-from typing import List
+from typing import List, Optional
 from uuid import UUID
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, Query
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps.auth import get_current_active_user
 from app.api.deps.permissions import assert_same_organization
 from app.core.database import get_db
-from app.domain.messaging.enums import MessageType
+from app.domain.messaging.enums import MessageChannel, MessageType, RunOutcome
 from app.domain.messaging.schemas import (
     DigestPreviewRead,
     DiscordIntegrationRead,
@@ -23,6 +23,7 @@ from app.domain.messaging.schemas import (
     TelegramIntegrationUpdate,
     TelegramTestRequest,
     TelegramTestResult,
+    MessageRunPage,
     MessageRunRead,
     MessageScheduleRead,
     MessageScheduleUpdate,
@@ -137,16 +138,30 @@ async def list_message_runs(
 
 @router.get(
     "/{organization_id}/messaging/runs",
-    response_model=List[MessageRunRead],
+    response_model=MessageRunPage,
 )
 async def list_messaging_runs(
     organization_id: UUID,
-    limit: int = 50,
+    channel: Optional[MessageChannel] = None,
+    outcome: Optional[RunOutcome] = None,
+    message_type: Optional[MessageType] = None,
+    include_internal: bool = False,
+    limit: int = Query(50, ge=1, le=200),
+    offset: int = Query(0, ge=0),
     db: AsyncSession = Depends(get_db),
     current_user: User = Depends(get_current_active_user),
 ):
+    """Messaging log: channel sends (scheduled and test), newest first."""
     await assert_same_organization(current_user, organization_id, db)
-    return await MessagingService(db).list_runs(organization_id, limit=limit)
+    return await MessagingService(db).list_run_page(
+        organization_id,
+        channel=channel.value if channel else None,
+        outcome=outcome.value if outcome else None,
+        message_type=message_type.value if message_type else None,
+        include_internal=include_internal,
+        limit=limit,
+        offset=offset,
+    )
 
 
 @router.get(

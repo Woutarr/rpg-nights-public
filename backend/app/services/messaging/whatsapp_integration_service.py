@@ -6,6 +6,7 @@ from typing import Any, List, Optional
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -23,6 +24,7 @@ from app.domain.messaging.schemas import (
 from app.domain.shared.entity import GlobalRole
 from app.domain.user.entity import User
 from app.infrastructure.messaging_repository import MessagingRepository
+from app.services.messaging.test_send_log import record_test_send
 from app.infrastructure.whatsapp_client import WhatsAppSidecarClient, WhatsAppSidecarError
 from app.services.messaging.digest_renderer import render_open_seat_digest
 from app.services.messaging.whatsapp.dispatcher import WhatsAppDispatcher
@@ -404,12 +406,31 @@ class WhatsAppIntegrationService:
             integration.last_success_at = now_utc
             integration.last_error = None
             integration.last_error_at = None
+            await record_test_send(
+                self.repo,
+                organization_id=organization_id,
+                channel=MessageChannel.WHATSAPP,
+                tz_name=org.timezone,
+                content=text,
+                error=None,
+                now_utc=now_utc,
+            )
             await self.db.commit()
             return WhatsAppTestResult(ok=True, error=None)
-        except WhatsAppSidecarError as exc:
+        except (WhatsAppSidecarError, httpx.HTTPError) as exc:
+            # Network failures (sidecar down, timeout) must be logged too.
             integration.status = IntegrationStatus.ERROR.value
             integration.last_error = str(exc)
             integration.last_error_at = now_utc
+            await record_test_send(
+                self.repo,
+                organization_id=organization_id,
+                channel=MessageChannel.WHATSAPP,
+                tz_name=org.timezone,
+                content=text,
+                error=str(exc),
+                now_utc=now_utc,
+            )
             await self.db.commit()
             return WhatsAppTestResult(ok=False, error=str(exc))
 

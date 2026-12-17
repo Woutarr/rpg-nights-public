@@ -36,7 +36,11 @@ async def _gdpr_deletion_worker() -> None:
 
 
 async def _messaging_scheduler_worker() -> None:
-    from app.services.messaging.scheduler import run_due_digests, run_due_retries
+    from app.services.messaging.scheduler import (
+        purge_old_runs,
+        run_due_digests,
+        run_due_retries,
+    )
     from app.services.night.gm_credit_sweep import award_due_session_credits
     from app.services.night.night_table_image_cleanup import (
         purge_expired_night_table_uploads,
@@ -52,6 +56,7 @@ async def _messaging_scheduler_worker() -> None:
             async with AsyncSessionLocal() as session:
                 await run_due_digests(session)
                 await run_due_retries(session)
+                await purge_old_runs(session)
                 await reconcile_session_close_status(session)
                 await purge_expired_night_table_uploads(session)
                 await award_due_session_credits(session)

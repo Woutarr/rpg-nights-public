@@ -5,7 +5,8 @@ from datetime import date, datetime, time
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import delete, select
+from sqlalchemy import and_, delete, exists, func, not_, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.messaging.entity import (
@@ -237,6 +238,7 @@ class MessagingRepository:
                 OrgMessageRun.message_type == message_type.value,
                 OrgMessageRun.channel == channel.value,
                 OrgMessageRun.run_local_date == run_local_date,
+                OrgMessageRun.is_test.is_(False),
             )
         )
         return result.scalar_one_or_none()
@@ -251,6 +253,7 @@ class MessagingRepository:
         q = select(OrgMessageRun).where(
             OrgMessageRun.organization_id == organization_id,
             OrgMessageRun.message_type == message_type.value,
+            OrgMessageRun.is_test.is_(False),
         )
         if channel is not None:
             q = q.where(OrgMessageRun.channel == channel.value)
@@ -272,6 +275,7 @@ class MessagingRepository:
                 OrgMessageRun.message_type == message_type.value,
                 OrgMessageRun.channel == channel.value,
                 OrgMessageRun.outcome == RunOutcome.RETRYING.value,
+                OrgMessageRun.is_test.is_(False),
             )
             .order_by(OrgMessageRun.created_at.desc())
             .limit(1)
@@ -307,6 +311,7 @@ class MessagingRepository:
         attempts: int = 0,
         parts_sent: int = 0,
         next_attempt_at: Optional[datetime] = None,
+        is_test: bool = False,
     ) -> OrgMessageRun:
         run = OrgMessageRun(
             organization_id=organization_id,
@@ -322,10 +327,73 @@ class MessagingRepository:
             attempts=attempts,
             parts_sent=parts_sent,
             next_attempt_at=next_attempt_at,
+            is_test=is_test,
         )
         self.db.add(run)
         await self.db.flush()
         return run
+
+    async def list_runs_page(
+        self,
+        organization_id: UUID,
+        *,
+        channel: Optional[str] = None,
+        outcome: Optional[str] = None,
+        message_type: Optional[str] = None,
+        include_internal: bool = False,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> tuple[List[OrgMessageRun], int]:
+        conditions = [OrgMessageRun.organization_id == organization_id]
+        if channel:
+            conditions.append(OrgMessageRun.channel == channel)
+        elif not include_internal:
+            conditions.append(OrgMessageRun.channel.isnot(None))
+            conditions.append(OrgMessageRun.channel != MessageChannel.INTERNAL.value)
+        if outcome:
+            conditions.append(OrgMessageRun.outcome == outcome)
+        if message_type:
+            conditions.append(OrgMessageRun.message_type == message_type)
+        total = (
+            await self.db.execute(
+                select(func.count()).select_from(OrgMessageRun).where(*conditions)
+            )
+        ).scalar_one()
+        result = await self.db.execute(
+            select(OrgMessageRun)
+            .where(*conditions)
+            .order_by(OrgMessageRun.created_at.desc(), OrgMessageRun.id)
+            .limit(limit)
+            .offset(offset)
+        )
+        return list(result.scalars().all()), total
+
+    async def delete_runs_before(self, cutoff: datetime) -> int:
+        """Delete old runs, keeping the newest INTERNAL run per org and type.
+
+        That row anchors the next digest window (resolve_message_window);
+        without it a long-paused schedule would re-announce old tables.
+        """
+        newer = aliased(OrgMessageRun)
+        is_window_anchor = and_(
+            OrgMessageRun.channel == MessageChannel.INTERNAL.value,
+            OrgMessageRun.is_test.is_(False),
+            not_(
+                exists().where(
+                    newer.organization_id == OrgMessageRun.organization_id,
+                    newer.message_type == OrgMessageRun.message_type,
+                    newer.channel == MessageChannel.INTERNAL.value,
+                    newer.is_test.is_(False),
+                    newer.created_at > OrgMessageRun.created_at,
+                )
+            ),
+        )
+        result = await self.db.execute(
+            delete(OrgMessageRun).where(
+                OrgMessageRun.created_at < cutoff, not_(is_window_anchor)
+            )
+        )
+        return result.rowcount or 0
 
     async def list_runs(
         self, organization_id: UUID, limit: int = 50

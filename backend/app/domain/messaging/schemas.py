@@ -266,6 +266,11 @@ class MessageRunRead(BaseModel):
     outcome: str
     error: Optional[str] = None
     created_at: datetime
+    parts: List[str] = []
+    parts_sent: int = 0
+    attempts: int = 0
+    next_attempt_at: Optional[datetime] = None
+    is_test: bool = False
 
     model_config = {"from_attributes": True}
 
@@ -275,3 +280,21 @@ class MessageRunRead(BaseModel):
         if value is None:
             return []
         return [str(item) for item in value]
+
+    @field_validator("parts", mode="before")
+    @classmethod
+    def coerce_parts(cls, value: object) -> List[str]:
+        if value is None:
+            return []
+        return [str(item) for item in value]
+
+    @field_validator("parts_sent", "attempts", mode="before")
+    @classmethod
+    def coerce_counts(cls, value: object) -> int:
+        return int(value or 0)
+
+
+class MessageRunPage(BaseModel):
+    items: List[MessageRunRead]
+    total: int
+    organization_timezone: str

@@ -71,6 +71,15 @@ describe('AdminSidebar', () => {
     expect(screen.getByText('messagingChannelsNav')).toBeInTheDocument();
   });
 
+  it('links to the messaging log for org admins', () => {
+    mockedUseAuth.mockReturnValue({ user: { global_role: 'USER' } });
+    render(<AdminSidebar />);
+    expect(screen.getByText('messagingLogNav').closest('a')).toHaveAttribute(
+      'href',
+      '/admin/messaging/log'
+    );
+  });
+
   it('does not link to the public payments page', () => {
     mockedUseAuth.mockReturnValue({ user: { global_role: 'USER' } });
     render(<AdminSidebar />);

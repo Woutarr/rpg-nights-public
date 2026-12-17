@@ -34,6 +34,7 @@ from app.services.messaging.schedule_due import (
 logger = logging.getLogger(__name__)
 
 RETRY_DELAY = timedelta(minutes=5)
+RUN_RETENTION = timedelta(days=90)
 
 
 def _schedule_languages(schedule) -> list[str]:
@@ -320,6 +321,14 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
                 schedule.message_type,
             )
             await db.rollback()
+
+
+async def purge_old_runs(db: AsyncSession, now_utc: datetime | None = None) -> int:
+    """Delete messaging log rows older than RUN_RETENTION."""
+    now_utc = now_utc or datetime.now(tz=ZoneInfo("UTC"))
+    deleted = await MessagingRepository(db).delete_runs_before(now_utc - RUN_RETENTION)
+    await db.commit()
+    return deleted
 
 
 async def run_due_retries(db: AsyncSession, now_utc: datetime | None = None) -> None:

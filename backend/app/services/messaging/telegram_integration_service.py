@@ -18,6 +18,7 @@ from app.domain.messaging.schemas import (
 )
 from app.domain.user.entity import User
 from app.infrastructure.messaging_repository import MessagingRepository
+from app.services.messaging.test_send_log import record_test_send
 from app.infrastructure.telegram_client import TelegramBotClient, TelegramBotError
 from app.services.messaging.telegram.dispatcher import TelegramDispatcher
 from app.services.messaging.telegram.token import mask_bot_token, validate_bot_token
@@ -231,11 +232,29 @@ class TelegramIntegrationService:
             integration.last_success_at = now_utc
             integration.last_error = None
             integration.last_error_at = None
+            await record_test_send(
+                self.repo,
+                organization_id=organization_id,
+                channel=MessageChannel.TELEGRAM,
+                tz_name=org.timezone,
+                content=content,
+                error=None,
+                now_utc=now_utc,
+            )
             await self.db.commit()
             return TelegramTestResult(ok=True, error=None)
         except Exception as exc:
             integration.status = IntegrationStatus.ERROR.value
             integration.last_error = str(exc)
             integration.last_error_at = now_utc
+            await record_test_send(
+                self.repo,
+                organization_id=organization_id,
+                channel=MessageChannel.TELEGRAM,
+                tz_name=org.timezone,
+                content=content,
+                error=str(exc),
+                now_utc=now_utc,
+            )
             await self.db.commit()
             return TelegramTestResult(ok=False, error=str(exc))
