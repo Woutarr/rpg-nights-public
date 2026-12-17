@@ -187,7 +187,28 @@ async def _dispatch_channels_for_org(
             )
             continue
 
-        parts = dispatcher.render(digest, languages)
+        try:
+            parts = dispatcher.render(digest, languages)
+        except Exception as exc:
+            logger.exception(
+                "Rendering failed for org %s channel %s",
+                organization_id,
+                channel.value,
+            )
+            await repo.create_run(
+                organization_id=organization_id,
+                message_type=message_type,
+                channel=channel,
+                run_local_date=run_local_date,
+                window_start=window_start,
+                window_end=window_end,
+                table_ids=table_ids,
+                outcome=RunOutcome.FAILED.value,
+                error=f"render failed: {exc}",
+            )
+            await repo.db.commit()
+            continue
+
         run = await repo.create_run(
             organization_id=organization_id,
             message_type=message_type,
@@ -209,6 +230,10 @@ async def _dispatch_channels_for_org(
                 organization_id,
                 channel.value,
             )
+        # Persist each channel's outcome right away: once a message has left
+        # the building, a later failure must not roll back the record of it
+        # (that is what made the scheduler resend every minute).
+        await repo.db.commit()
 
 
 async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> None:
@@ -267,6 +292,9 @@ async def run_due_digests(db: AsyncSession, now_utc: datetime | None = None) -> 
                 table_ids=table_ids,
                 outcome=outcome,
             )
+            # Claim today's run before contacting any channel, so an error in
+            # one channel cannot make the next tick send everything again.
+            await db.commit()
 
             if has_content:
                 await _dispatch_channels_for_org(

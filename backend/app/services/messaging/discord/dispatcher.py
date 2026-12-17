@@ -23,7 +23,6 @@ class DiscordDispatcher:
     def render(self, digest: OrgMessageDigest, languages: List[str]) -> List[str]:
         return render_org_message(
             digest,
-            digest,
             languages=languages,
             style="discord",
             char_limit=DISCORD_CHAR_LIMIT,

@@ -475,3 +475,112 @@ async def test_scheduler_due_run_sends_discord(db_session: AsyncSession):
 
     await run_due_digests(db_session, now_utc=datetime.now(tz=ZoneInfo("UTC")))
     clear_dispatchers()
+
+class _WhatsAppFake(FakeDispatcher):
+    channel = MessageChannel.WHATSAPP
+
+    def can_send(self, integration, *, target=None) -> bool:
+        return True
+
+
+class _BrokenRenderDispatcher(FakeDispatcher):
+    channel = MessageChannel.DISCORD
+
+    def render(self, digest, languages):
+        raise TypeError("render exploded")
+
+
+@pytest.mark.asyncio
+async def test_failing_channel_does_not_cause_resend_on_other_channel(
+    db_session: AsyncSession, sched_org: Organization, monkeypatch
+):
+    """Regression: a Discord render error rolled back the day's runs, so the
+    scheduler resent the WhatsApp digest on every tick."""
+    import dataclasses
+
+    from app.domain.organization.entity import Organization as _Org  # noqa: F401
+    from app.services.messaging import scheduler as scheduler_module
+    from app.services.messaging.digest_types import DigestTableRow, DigestVenueGroup
+
+    clear_dispatchers()
+    whatsapp = _WhatsAppFake(parts=["wa"])
+    register_dispatcher(whatsapp)
+    register_dispatcher(_BrokenRenderDispatcher())
+
+    schedule = (
+        await db_session.execute(
+            select(OrgMessageSchedule).where(
+                OrgMessageSchedule.organization_id == sched_org.id
+            )
+        )
+    ).scalar_one()
+    schedule.whatsapp_group_jid = "123@g.us"
+    db_session.add_all(
+        [
+            OrgChannelIntegration(
+                organization_id=sched_org.id,
+                channel=MessageChannel.WHATSAPP.value,
+                enabled=True,
+                secret_encrypted=encrypt_secret("session"),
+                status=IntegrationStatus.CONNECTED.value,
+            ),
+            OrgChannelIntegration(
+                organization_id=sched_org.id,
+                channel=MessageChannel.DISCORD.value,
+                enabled=True,
+                status=IntegrationStatus.NOT_CONNECTED.value,
+            ),
+        ]
+    )
+    await db_session.commit()
+
+    venue_id = uuid4()
+    digest = _empty_digest(sched_org.id)
+    digest.venue_groups = [
+        DigestVenueGroup(
+            venue_id=venue_id,
+            venue_name="Hall",
+            tables=[
+                DigestTableRow(
+                    table_id=uuid4(),
+                    title="T",
+                    confirmed_count=1,
+                    max_players=4,
+                    venue_id=venue_id,
+                    venue_name="Hall",
+                    room_name=None,
+                    table_label=None,
+                )
+            ],
+        )
+    ]
+
+    class _Builder:
+        async def build(self, organization_id, *, now_utc):
+            return digest
+
+    real_get = scheduler_module.get_message_definition
+
+    def _patched(message_type):
+        definition = real_get(message_type)
+        return dataclasses.replace(definition, build_digest=lambda db: _Builder())
+
+    monkeypatch.setattr(scheduler_module, "get_message_definition", _patched)
+
+    now = datetime.now(tz=ZoneInfo("UTC"))
+    await run_due_digests(db_session, now_utc=now)
+    await run_due_digests(db_session, now_utc=now + timedelta(minutes=1))
+    await run_due_digests(db_session, now_utc=now + timedelta(minutes=2))
+
+    assert whatsapp.sent == ["wa"]
+    runs = (
+        await db_session.execute(
+            select(OrgMessageRun).where(OrgMessageRun.organization_id == sched_org.id)
+        )
+    ).scalars().all()
+    by_channel = {r.channel: r for r in runs}
+    assert by_channel[MessageChannel.INTERNAL.value].outcome == RunOutcome.PREPARED.value
+    assert by_channel[MessageChannel.WHATSAPP.value].outcome == RunOutcome.SENT.value
+    assert by_channel[MessageChannel.DISCORD.value].outcome == RunOutcome.FAILED.value
+    assert "render exploded" in (by_channel[MessageChannel.DISCORD.value].error or "")
+    clear_dispatchers()
