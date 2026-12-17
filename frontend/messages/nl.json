@@ -1355,6 +1355,7 @@
       "CANCELLATIONS": "Annuleringen",
       "AVAILABLE_SESSIONS": "Beschikbare sessies",
       "DAY_BEFORE_REMINDER": "Herinnering dag ervoor"
-    }
+    },
+    "loadError": "Het logboek kon niet worden geladen. Probeer het opnieuw, of controleer of je beheerder van deze organisatie bent."
   }
 }

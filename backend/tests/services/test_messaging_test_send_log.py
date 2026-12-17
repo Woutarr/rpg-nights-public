@@ -144,3 +144,45 @@ async def test_discord_send_test_logs_run(db_session: AsyncSession, org: Organiz
     assert "Webhook not found" in run.error
     assert run.parts[0].startswith("[Test] ")
     assert WEBHOOK not in run.parts[0]
+
+
+class _DownSidecar:
+    async def send_message(self, org_id: str, *, jid: str, text: str) -> None:
+        import httpx
+
+        raise httpx.ConnectError("sidecar unreachable")
+
+
+@pytest.mark.asyncio
+async def test_whatsapp_send_test_logs_run_when_sidecar_is_down(
+    db_session: AsyncSession, org: Organization
+):
+    from app.domain.messaging.enums import IntegrationStatus
+    from app.services.messaging.whatsapp_integration_service import (
+        WhatsAppIntegrationService,
+    )
+
+    db_session.add(
+        OrgChannelIntegration(
+            organization_id=org.id,
+            channel=MessageChannel.WHATSAPP.value,
+            enabled=True,
+            secret_encrypted=encrypt_secret("session"),
+            status=IntegrationStatus.CONNECTED.value,
+            config={"group_jid": "123@g.us"},
+        )
+    )
+    await db_session.commit()
+
+    service = WhatsAppIntegrationService(db_session, sidecar=_DownSidecar())
+    result = await service.send_test(org.id, MessagingService(db_session))
+    assert result.ok is False
+
+    run = (
+        await db_session.execute(
+            select(OrgMessageRun).where(OrgMessageRun.organization_id == org.id)
+        )
+    ).scalar_one()
+    assert run.is_test is True
+    assert run.outcome == RunOutcome.FAILED.value
+    assert "sidecar unreachable" in run.error

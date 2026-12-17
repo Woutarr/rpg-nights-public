@@ -5,7 +5,8 @@ from datetime import date, datetime, time
 from typing import List, Optional
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import and_, delete, exists, func, not_, select
+from sqlalchemy.orm import aliased
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.domain.messaging.entity import (
@@ -368,8 +369,29 @@ class MessagingRepository:
         return list(result.scalars().all()), total
 
     async def delete_runs_before(self, cutoff: datetime) -> int:
+        """Delete old runs, keeping the newest INTERNAL run per org and type.
+
+        That row anchors the next digest window (resolve_message_window);
+        without it a long-paused schedule would re-announce old tables.
+        """
+        newer = aliased(OrgMessageRun)
+        is_window_anchor = and_(
+            OrgMessageRun.channel == MessageChannel.INTERNAL.value,
+            OrgMessageRun.is_test.is_(False),
+            not_(
+                exists().where(
+                    newer.organization_id == OrgMessageRun.organization_id,
+                    newer.message_type == OrgMessageRun.message_type,
+                    newer.channel == MessageChannel.INTERNAL.value,
+                    newer.is_test.is_(False),
+                    newer.created_at > OrgMessageRun.created_at,
+                )
+            ),
+        )
         result = await self.db.execute(
-            delete(OrgMessageRun).where(OrgMessageRun.created_at < cutoff)
+            delete(OrgMessageRun).where(
+                OrgMessageRun.created_at < cutoff, not_(is_window_anchor)
+            )
         )
         return result.rowcount or 0
 

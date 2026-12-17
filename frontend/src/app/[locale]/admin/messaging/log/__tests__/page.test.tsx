@@ -54,6 +54,13 @@ describe('AdminMessagingLogPage', () => {
     expect(await screen.findByText('empty')).toBeInTheDocument();
   });
 
+  it('shows a load error instead of the empty state when the request fails', async () => {
+    listRuns.mockResolvedValue({ error: { message: 'Forbidden' } });
+    render(<AdminMessagingLogPage />);
+    expect(await screen.findByText('loadError')).toBeInTheDocument();
+    expect(screen.queryByText('empty')).not.toBeInTheDocument();
+  });
+
   it('lists runs with channel, outcome and error', async () => {
     listRuns.mockResolvedValue({
       data: { items: [discordFailed], total: 1, organization_timezone: 'Europe/Amsterdam' },

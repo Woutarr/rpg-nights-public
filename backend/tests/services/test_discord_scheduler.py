@@ -509,3 +509,39 @@ async def test_purge_old_runs_deletes_only_older_than_90_days(
         )
     ).scalars().all()
     assert [r.error for r in remaining] == ["89d"]
+
+
+@pytest.mark.asyncio
+async def test_purge_keeps_latest_internal_run_per_message_type(
+    db_session: AsyncSession, sched_org: Organization
+):
+    """The newest INTERNAL run anchors the next digest window; purging it
+    would make a long-paused schedule re-announce old tables."""
+    from app.services.messaging.scheduler import purge_old_runs
+
+    now = datetime.now(tz=ZoneInfo("UTC"))
+    for days in (120, 100):
+        db_session.add(
+            OrgMessageRun(
+                organization_id=sched_org.id,
+                message_type=MessageType.NEW_TABLES.value,
+                channel=MessageChannel.INTERNAL.value,
+                run_local_date=(now - timedelta(days=days)).date(),
+                window_start=now - timedelta(days=days + 1),
+                window_end=now - timedelta(days=days),
+                table_ids=[],
+                outcome=RunOutcome.PREPARED.value,
+                error=f"{days}d",
+                created_at=now - timedelta(days=days),
+            )
+        )
+    await db_session.commit()
+
+    await purge_old_runs(db_session, now_utc=now)
+
+    remaining = (
+        await db_session.execute(
+            select(OrgMessageRun).where(OrgMessageRun.organization_id == sched_org.id)
+        )
+    ).scalars().all()
+    assert [r.error for r in remaining] == ["100d"]

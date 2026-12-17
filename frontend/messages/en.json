@@ -1355,6 +1355,7 @@
       "CANCELLATIONS": "Cancellations",
       "AVAILABLE_SESSIONS": "Available sessions",
       "DAY_BEFORE_REMINDER": "Day-before reminder"
-    }
+    },
+    "loadError": "The log could not be loaded. Try again, or check that you are an admin of this organisation."
   }
 }

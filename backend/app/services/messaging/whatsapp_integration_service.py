@@ -6,6 +6,7 @@ from typing import Any, List, Optional
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+import httpx
 from fastapi import HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -416,7 +417,8 @@ class WhatsAppIntegrationService:
             )
             await self.db.commit()
             return WhatsAppTestResult(ok=True, error=None)
-        except WhatsAppSidecarError as exc:
+        except (WhatsAppSidecarError, httpx.HTTPError) as exc:
+            # Network failures (sidecar down, timeout) must be logged too.
             integration.status = IntegrationStatus.ERROR.value
             integration.last_error = str(exc)
             integration.last_error_at = now_utc

@@ -33,6 +33,7 @@ export default function AdminMessagingLogPage() {
   const [total, setTotal] = useState(0);
   const [timeZone, setTimeZone] = useState('UTC');
   const [loading, setLoading] = useState(true);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
   const load = useCallback(
@@ -46,6 +47,7 @@ export default function AdminMessagingLogPage() {
         limit: PAGE_SIZE,
         offset,
       });
+      setLoadFailed(!res.data);
       if (res.data) {
         const page = res.data;
         setRuns((prev) => (offset === 0 ? page.items : [...prev, ...page.items]));
@@ -115,7 +117,12 @@ export default function AdminMessagingLogPage() {
 
       <div className={selected ? 'grid gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,28rem)]' : ''}>
         <div className="space-y-3">
-          {loading && runs.length === 0 ? (
+          {loadFailed ? (
+            <Card className="p-6 text-center text-sm text-red-700 dark:text-red-300" role="alert">
+              {t('loadError')}
+            </Card>
+          ) : null}
+          {loadFailed && runs.length === 0 ? null : loading && runs.length === 0 ? (
             <p className="text-sm text-slate-600 dark:text-slate-300">{t('loading')}</p>
           ) : runs.length === 0 ? (
             <Card className="p-6 text-center text-sm text-slate-600 dark:text-slate-300">
